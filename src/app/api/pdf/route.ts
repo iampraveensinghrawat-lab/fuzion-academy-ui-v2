@@ -71,7 +71,7 @@ async function proxyCloudPdf(
     'Content-Disposition': isDownload
       ? `attachment; filename="${encodeURIComponent(actualName)}"`
       : `inline; filename="${encodeURIComponent(actualName)}"`,
-    'Content-Security-Policy': "default-src 'none'; frame-ancestors 'self'; sandbox;",
+    'Content-Security-Policy': "default-src 'none'; object-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'self';",
     'Cache-Control': 'private, max-age=3600',
     'X-Content-Type-Options': 'nosniff',
   };
@@ -232,7 +232,7 @@ export async function GET(req: NextRequest) {
         'Content-Disposition': isDownload
           ? `attachment; filename="${encodeURIComponent(actualName)}"`
           : `inline; filename="${encodeURIComponent(actualName)}"`,
-        'Content-Security-Policy': "default-src 'none'; frame-ancestors 'self'; sandbox;",
+        'Content-Security-Policy': "default-src 'none'; object-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'self';",
         'Cache-Control': 'private, max-age=3600',
         'X-Content-Type-Options': 'nosniff',
       },

@@ -1154,41 +1154,62 @@ export default function DashboardTab() {
             </div>
 
             <div className="space-y-2">
-              {topMaterials.map((mat) => (
-                <a
-                  key={mat.id}
-                  href={
-                    typeof mat.filePath === 'string' &&
-                    (mat.filePath.startsWith('/api/pdf') || mat.filePath.startsWith('https://'))
-                      ? mat.filePath
-                      : '#'
-                  }
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex items-center justify-between gap-3 p-2.5 rounded-2xl hover:bg-slate-50 dark:hover:bg-white/[0.04] border border-transparent hover:border-slate-200/70 dark:hover:border-white/10 transition-colors"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div
-                      style={{
-                        backgroundColor: 'var(--accent-soft, #ECFDF5)',
-                        color: 'var(--accent, #0F5132)',
-                      }}
-                      className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
-                    >
-                      <FileText className="w-4 h-4" />
+              {topMaterials.map((mat) => {
+                const safeHref =
+                  currentUser &&
+                  typeof mat.filePath === 'string' &&
+                  (mat.filePath.startsWith('/api/pdf') || mat.filePath.startsWith('https://'))
+                    ? mat.filePath
+                    : null;
+
+                const inner = (
+                  <>
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div
+                        style={{
+                          backgroundColor: 'var(--accent-soft, #ECFDF5)',
+                          color: 'var(--accent, #0F5132)',
+                        }}
+                        className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
+                      >
+                        <FileText className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-slate-800 dark:text-slate-100 truncate">
+                          {mat.title}
+                        </p>
+                        <p className="text-xs text-neutral-500 dark:text-slate-400 truncate">
+                          {mat.level} &bull; {mat.category}
+                        </p>
+                      </div>
                     </div>
-                    <div className="min-w-0">
-                      <p className="text-sm font-semibold text-slate-800 dark:text-slate-100 truncate">
-                        {mat.title}
-                      </p>
-                      <p className="text-xs text-neutral-500 dark:text-slate-400 truncate">
-                        {mat.level} &bull; {mat.category}
-                      </p>
-                    </div>
-                  </div>
-                  <ArrowUpRight className="w-4 h-4 text-slate-400 shrink-0" />
-                </a>
-              ))}
+                    <ArrowUpRight className="w-4 h-4 text-slate-400 shrink-0" />
+                  </>
+                );
+
+                const rowClass =
+                  'flex items-center justify-between gap-3 p-2.5 rounded-2xl hover:bg-slate-50 dark:hover:bg-white/[0.04] border border-transparent hover:border-slate-200/70 dark:hover:border-white/10 transition-colors';
+
+                if (!safeHref) {
+                  return (
+                    <Link key={mat.id} href="/auth/student/login" className={rowClass}>
+                      {inner}
+                    </Link>
+                  );
+                }
+
+                return (
+                  <a
+                    key={mat.id}
+                    href={safeHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={rowClass}
+                  >
+                    {inner}
+                  </a>
+                );
+              })}
             </div>
           </div>
 

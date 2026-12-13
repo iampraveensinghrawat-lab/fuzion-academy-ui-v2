@@ -1,14 +1,16 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import Link from 'next/link';
 import { STUDY_MATERIALS, StudyMaterial } from '@/lib/materialsData';
 import { useAppStore } from '@/lib/store';
 import { useAuthStore } from '@/lib/authStore';
-import { FileText, Download, Eye, Search, Filter, X, Sparkles, Upload, Plus, CheckCircle, ExternalLink, Trash2, RefreshCw, Loader2 } from 'lucide-react';
+import { FileText, Download, Eye, Search, Filter, X, Sparkles, Upload, Plus, CheckCircle, ExternalLink, Trash2, RefreshCw, Loader2, Lock, LogIn } from 'lucide-react';
 
 export default function MaterialsTab() {
   const { customMaterials, setActiveTab, addMaterial, deleteMaterial, updateMaterial, deletedMaterialIds } = useAppStore();
   const { currentUser } = useAuthStore();
+  const isSignedIn = Boolean(currentUser);
   const activeRole = currentUser?.role;
   const isStaff = activeRole === 'teacher' || activeRole === 'admin';
   const [cloudMaterials, setCloudMaterials] = useState<StudyMaterial[]>([]);
@@ -422,14 +424,25 @@ export default function MaterialsTab() {
                 <span>Preview PDF</span>
               </button>
 
-              <a
-                href={getPdfUrl(mat.filePath, mat.fileName, true)}
-                download={mat.fileName}
-                className="py-2 px-3 bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold text-xs rounded-xl flex items-center justify-center gap-1 transition-colors"
-                title="Download PDF"
-              >
-                <Download className="w-3.5 h-3.5" />
-              </a>
+              {isSignedIn ? (
+                <a
+                  href={getPdfUrl(mat.filePath, mat.fileName, true)}
+                  download={mat.fileName}
+                  className="py-2 px-3 bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold text-xs rounded-xl flex items-center justify-center gap-1 transition-colors"
+                  title="Download PDF"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                </a>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setViewingMaterial(mat)}
+                  className="py-2 px-3 bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold text-xs rounded-xl flex items-center justify-center gap-1 transition-colors"
+                  title="Sign in to download PDF"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                </button>
+              )}
 
               {/* Teacher Management: Replace & Delete */}
               {isStaff && (
@@ -472,25 +485,29 @@ export default function MaterialsTab() {
                 <span className="font-bold text-sm line-clamp-1">{viewingMaterial.title}</span>
               </div>
               <div className="flex items-center gap-2">
-                <a
-                  href={getPdfUrl(viewingMaterial.filePath, viewingMaterial.fileName, false)}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="px-3 py-1 bg-white/10 hover:bg-white/20 text-indigo-100 rounded-lg text-xs font-bold flex items-center gap-1 transition-colors"
-                  title="Open in Full Browser Tab"
-                >
-                  <ExternalLink className="w-3.5 h-3.5" />
-                  <span>Open in Tab</span>
-                </a>
+                {isSignedIn && (
+                  <>
+                    <a
+                      href={getPdfUrl(viewingMaterial.filePath, viewingMaterial.fileName, false)}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="px-3 py-1 bg-white/10 hover:bg-white/20 text-indigo-100 rounded-lg text-xs font-bold flex items-center gap-1 transition-colors"
+                      title="Open in Full Browser Tab"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      <span>Open in Tab</span>
+                    </a>
 
-                <a
-                  href={getPdfUrl(viewingMaterial.filePath, viewingMaterial.fileName, true)}
-                  download={viewingMaterial.fileName}
-                  className="px-3 py-1 bg-pink-600 hover:bg-pink-700 text-white rounded-lg text-xs font-bold flex items-center gap-1 shadow-sm transition-colors"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>Download</span>
-                </a>
+                    <a
+                      href={getPdfUrl(viewingMaterial.filePath, viewingMaterial.fileName, true)}
+                      download={viewingMaterial.fileName}
+                      className="px-3 py-1 bg-pink-600 hover:bg-pink-700 text-white rounded-lg text-xs font-bold flex items-center gap-1 shadow-sm transition-colors"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>Download</span>
+                    </a>
+                  </>
+                )}
 
                 {isStaff && (
                   <>
@@ -527,13 +544,63 @@ export default function MaterialsTab() {
               </div>
             </div>
 
-            <div className="flex-1 w-full bg-slate-800 relative flex flex-col">
-              <iframe
-                src={getPdfUrl(viewingMaterial.filePath, viewingMaterial.fileName, false)}
-                title={viewingMaterial.title}
-                referrerPolicy="no-referrer"
-                className="w-full h-full border-0 flex-1"
-              />
+            <div className="flex-1 w-full bg-slate-900 relative flex flex-col">
+              {!isSignedIn ? (
+                <div className="flex-1 flex items-center justify-center p-6 sm:p-10 bg-gradient-to-br from-slate-900 via-[#0f1f18] to-slate-900">
+                  <div className="max-w-md w-full bg-white rounded-3xl p-6 sm:p-8 text-center shadow-2xl border border-slate-200 space-y-5">
+                    <div className="w-14 h-14 rounded-2xl bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center justify-center mx-auto">
+                      <Lock className="w-7 h-7" />
+                    </div>
+
+                    <div className="space-y-2">
+                      <h3 className="text-lg sm:text-xl font-extrabold text-slate-900">
+                        Sign in to preview &amp; download this PDF
+                      </h3>
+                      <div className="inline-flex flex-wrap items-center justify-center gap-1.5 px-3 py-1 rounded-full bg-slate-100 text-slate-700 text-xs font-semibold">
+                        <span className="max-w-[200px] truncate">{viewingMaterial.title}</span>
+                        <span>&bull;</span>
+                        <span>{viewingMaterial.level}</span>
+                        <span>&bull;</span>
+                        <span>{viewingMaterial.category}</span>
+                      </div>
+                      <p className="text-xs sm:text-sm text-slate-600 leading-relaxed pt-1">
+                        Study Library PDFs and worksheets are exclusively available to signed-in Fuzion Academy students, teachers, and parents.
+                      </p>
+                    </div>
+
+                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-2.5 pt-1">
+                      <Link
+                        href="/auth/student/login"
+                        className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white text-xs sm:text-sm font-bold shadow-sm transition-colors"
+                      >
+                        <LogIn className="w-4 h-4" />
+                        <span>Student Login</span>
+                      </Link>
+                      <Link
+                        href="/auth"
+                        className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs sm:text-sm font-bold transition-colors"
+                      >
+                        <span>All Portals (Teacher / Parent / Admin)</span>
+                      </Link>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setViewingMaterial(null)}
+                      className="text-xs font-semibold text-slate-500 hover:text-slate-700 transition-colors"
+                    >
+                      Maybe Later
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <iframe
+                  src={getPdfUrl(viewingMaterial.filePath, viewingMaterial.fileName, false)}
+                  title={viewingMaterial.title}
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full border-0 flex-1"
+                />
+              )}
             </div>
           </div>
         </div>
