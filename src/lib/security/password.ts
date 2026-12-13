@@ -20,11 +20,12 @@ export function verifyPasswordHash(password: string, storedHash: string): boolea
   if (parts.length !== 3 || parts[0] !== SCRYPT_PREFIX) return false;
 
   const [, salt, expectedHex] = parts;
-  if (!salt || !expectedHex) return false;
+  if (!salt || !expectedHex || !/^[0-9a-f]{128}$/i.test(expectedHex)) return false;
 
   try {
     const expectedBuf = Buffer.from(expectedHex, 'hex');
-    const actualBuf = crypto.scryptSync(password, salt, expectedBuf.length);
+    if (expectedBuf.length !== 64) return false;
+    const actualBuf = crypto.scryptSync(password, salt, 64);
     if (actualBuf.length !== expectedBuf.length) return false;
     return crypto.timingSafeEqual(actualBuf, expectedBuf);
   } catch {

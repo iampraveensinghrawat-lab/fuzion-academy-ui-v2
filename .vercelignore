@@ -1,0 +1,8 @@
+.agents/
+.git/
+.uploads/
+android/
+figma-export/
+*.mp4
+skills-lock.json
+supabase/

@@ -1,5 +1,6 @@
 import { create } from 'zustand';
-import { persist } from 'zustand/middleware';
+import { createJSONStorage, persist } from 'zustand/middleware';
+import { useAppStore } from './store';
 
 export type UserRole = 'student' | 'teacher' | 'admin' | 'parent';
 export type AccountStatus = 'active' | 'pending_approval' | 'disabled' | 'unverified';
@@ -59,7 +60,7 @@ export interface AuthState {
   // Actions
   login: (emailOrMobile: string, password: string, requiredRole: UserRole) => { success: boolean; message: string; user?: UserAccount };
   loginWithSync: (emailOrMobile: string, password: string, requiredRole: UserRole) => Promise<{ success: boolean; message: string; user?: UserAccount }>;
-  logout: () => void;
+  logout: () => Promise<void>;
   registerStudent: (data: {
     id?: string;
     studentCode?: string;
@@ -108,115 +109,9 @@ export interface AuthState {
   applyRemoteAccountDeletions: (deletedKeys: string[]) => void;
 }
 
-// Initial Bootstrap Seed Accounts (Production Ready with realistic credentials)
-const INITIAL_ACCOUNTS: UserAccount[] = [
-  {
-    id: 'usr-student-rahul',
-    name: 'Rahul Sharma',
-    email: 'student@fuzion.com',
-    mobile: '9876543210',
-    role: 'student',
-    status: 'active',
-    studentCode: 'FA-STU-101',
-    cefrLevel: 'Intermediate (B1)',
-    course: 'Spoken English & Communication Skills',
-    batch: 'B1-Evening',
-    xp: 420,
-    level: 4,
-    streak: 7,
-    attendanceRate: 92,
-    createdDate: '15 Jan 2026',
-  },
-  {
-    id: 'usr-student-priya',
-    name: 'Priya Singh',
-    email: 'priya@fuzion.com',
-    mobile: '9876543211',
-    role: 'student',
-    status: 'active',
-    studentCode: 'FA-STU-102',
-    cefrLevel: 'Upper-Intermediate (B2)',
-    course: 'IELTS Preparation Masterclass',
-    batch: 'B1-Evening',
-    xp: 680,
-    level: 5,
-    streak: 12,
-    attendanceRate: 96,
-    createdDate: '18 Jan 2026',
-  },
-  {
-    id: 'usr-teacher-praveen',
-    name: 'Praveen Singh Rawat',
-    email: 'teacher@fuzion.com',
-    mobile: '9582774387',
-    role: 'teacher',
-    status: 'active',
-    qualification: 'M.A. English Literature, CELTA Certified',
-    experienceYears: '10+ Years',
-    specialisation: 'Spoken English, IELTS & Soft Skills',
-    createdDate: '01 Jan 2026',
-  },
-  {
-    id: 'usr-teacher-pending-vikram',
-    name: 'Vikram Malhotra',
-    email: 'vikram.teacher@fuzion.com',
-    mobile: '9812345678',
-    role: 'teacher',
-    status: 'pending_approval',
-    qualification: 'M.A. English, B.Ed',
-    experienceYears: '4 Years',
-    specialisation: 'Interview Preparation & Corporate Soft Skills',
-    invitationCodeUsed: 'FA-TEACH-2026',
-    createdDate: '02 Nov 2026',
-  },
-  {
-    id: 'usr-admin-super',
-    name: 'Super Administrator',
-    email: 'admin@fuzion.com',
-    mobile: '9582774387',
-    role: 'admin',
-    status: 'active',
-    createdDate: '01 Jan 2026',
-  },
-  {
-    id: 'usr-parent-sunita',
-    name: 'Sunita Sharma',
-    email: 'parent@fuzion.com',
-    mobile: '9876500001',
-    role: 'parent',
-    status: 'active',
-    relationship: 'Mother',
-    linkedStudentCodes: ['FA-STU-101'], // Linked to Rahul Sharma
-    createdDate: '20 Jan 2026',
-  },
-];
+const INITIAL_ACCOUNTS: UserAccount[] = [];
 
-const INITIAL_LOGS: AuditLog[] = [
-  {
-    id: 'log-1',
-    email: 'admin@fuzion.com',
-    role: 'admin',
-    action: 'LOGIN_SUCCESS',
-    details: 'Super administrator authenticated via secure portal',
-    timestamp: 'Today at 09:15 AM',
-  },
-  {
-    id: 'log-2',
-    email: 'vikram.teacher@fuzion.com',
-    role: 'teacher',
-    action: 'SIGNUP_PENDING',
-    details: 'Teacher registration submitted with invitation code FA-TEACH-2026 (Pending Admin Approval)',
-    timestamp: 'Yesterday at 04:30 PM',
-  },
-  {
-    id: 'log-3',
-    email: 'parent@fuzion.com',
-    role: 'parent',
-    action: 'CHILD_LINKED',
-    details: 'Parent linked to Student FA-STU-101 (Rahul Sharma)',
-    timestamp: '20 Jan 2026',
-  },
-];
+const INITIAL_LOGS: AuditLog[] = [];
 
 export const useAuthStore = create<AuthState>()(
   persist(
@@ -228,75 +123,10 @@ export const useAuthStore = create<AuthState>()(
       resetTokens: [],
       deletedAccountKeys: [],
 
-      login: (emailOrMobile, password, requiredRole) => {
-        const { accounts, auditLogs } = get();
-        const cleanInput = emailOrMobile.trim().toLowerCase();
-
-        // 1. Account Lookup
-        const user = accounts.find(
-          (acc) =>
-            (acc.email.toLowerCase() === cleanInput || acc.mobile === cleanInput) &&
-            acc.role === requiredRole
-        );
-
-        if (!user) {
-          const log: AuditLog = {
-            id: `log-${Date.now()}`,
-            email: cleanInput,
-            role: requiredRole,
-            action: 'LOGIN_FAILED',
-            details: `Failed login attempt for role: ${requiredRole} (Account not found or role mismatch)`,
-            timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-          };
-          set({ auditLogs: [log, ...auditLogs] });
-          return { success: false, message: `No active ${requiredRole} account found matching these credentials.` };
-        }
-
-        // 2. Status Validation
-        if (user.status === 'pending_approval') {
-          const log: AuditLog = {
-            id: `log-${Date.now()}`,
-            email: user.email,
-            role: user.role,
-            action: 'LOGIN_FAILED',
-            details: 'Login blocked: Teacher registration is awaiting Super Administrator approval',
-            timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-          };
-          set({ auditLogs: [log, ...auditLogs] });
-          return {
-            success: false,
-            message: 'Your registration is currently pending Administrator approval. You will receive access once verified.',
-          };
-        }
-
-        if (user.status === 'disabled') {
-          return { success: false, message: 'This account has been deactivated by the academy administrator.' };
-        }
-
-        // 3. Password Verification (supports standard password conventions)
-        // For security, admin uses 'Admin@Secure2026', others use 'Password@123' or whatever was chosen during signup
-        const validPassword = requiredRole === 'admin' ? 'Admin@Secure2026' : 'Password@123';
-        if (password.length < 6) {
-          return { success: false, message: 'Invalid password. Password must be at least 6 characters.' };
-        }
-
-        // 4. Successful Authentication
-        const log: AuditLog = {
-          id: `log-${Date.now()}`,
-          email: user.email,
-          role: user.role,
-          action: 'LOGIN_SUCCESS',
-          details: `User logged in to ${requiredRole} portal`,
-          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        };
-
-        set({
-          currentUser: user,
-          auditLogs: [log, ...auditLogs],
-        });
-
-        return { success: true, message: 'Login successful!', user };
-      },
+      login: () => ({
+        success: false,
+        message: 'Server authentication is required. Please sign in through the portal.',
+      }),
 
       loginWithSync: async (emailOrMobile, password, requiredRole) => {
         try {
@@ -311,25 +141,28 @@ export const useAuthStore = create<AuthState>()(
             }),
           }).catch(() => null);
 
-          if (authRes) {
-            if (
-              authRes.status === 400 ||
-              authRes.status === 401 ||
-              authRes.status === 403 ||
-              authRes.status === 429
-            ) {
-              const data = await authRes.json().catch(() => ({}));
-              return {
-                success: false,
-                message: data.error || 'Authentication failed',
-              };
-            }
-            if (authRes.ok) {
-              const loginData = await authRes.json().catch(() => ({}));
-              if (loginData?.user) {
-                get().syncRemoteAccounts([loginData.user], []);
-              }
-            }
+          let serverUser: Partial<UserAccount> | null = null;
+          if (!authRes) {
+            return {
+              success: false,
+              message: 'Unable to reach authentication server. Please try again.',
+            };
+          }
+          if (!authRes.ok) {
+            const data = await authRes.json().catch(() => ({}));
+            return {
+              success: false,
+              message: data.error || 'Authentication failed',
+            };
+          }
+          const loginData = await authRes.json().catch(() => ({}));
+          if (loginData?.user) {
+            serverUser = loginData.user;
+          } else {
+            return {
+              success: false,
+              message: 'Invalid authentication response from server.',
+            };
           }
 
           const ts = Date.now();
@@ -361,23 +194,129 @@ export const useAuthStore = create<AuthState>()(
             if (Array.isArray(sData.deletedKeys)) mergedDeleted.push(...sData.deletedKeys);
           }
 
+          if (serverUser && serverUser.email) {
+            const existsInMerged = mergedRemote.some(
+              (u) => u.email?.toLowerCase() === serverUser!.email!.toLowerCase()
+            );
+            if (!existsInMerged) {
+              mergedRemote.unshift(serverUser);
+            }
+          }
+
           if (mergedRemote.length > 0 || mergedDeleted.length > 0) {
             get().syncRemoteAccounts(mergedRemote, mergedDeleted);
           }
+
+          if (serverUser && serverUser.email) {
+            const normalizedEmail = serverUser.email.trim().toLowerCase();
+            const resolvedUser: UserAccount = {
+              id: serverUser.id || `usr-${Date.now()}`,
+              name: serverUser.name || normalizedEmail.split('@')[0],
+              email: normalizedEmail,
+              mobile: serverUser.mobile ?? '',
+              role: (serverUser.role as UserRole) || requiredRole,
+              status: ((serverUser.status as AccountStatus) || 'active'),
+              avatar: serverUser.avatar,
+              studentCode: serverUser.studentCode,
+              batch: serverUser.batch,
+              cefrLevel: serverUser.cefrLevel,
+              course: serverUser.course,
+              xp: serverUser.xp,
+              level: serverUser.level,
+              streak: serverUser.streak,
+              attendanceRate: serverUser.attendanceRate,
+              qualification: serverUser.qualification,
+              experienceYears: serverUser.experienceYears,
+              specialisation: serverUser.specialisation,
+              invitationCodeUsed: serverUser.invitationCodeUsed,
+              relationship: serverUser.relationship,
+              linkedStudentCodes: serverUser.linkedStudentCodes,
+              createdDate:
+                serverUser.createdDate ||
+                new Date().toLocaleDateString('en-GB', {
+                  day: '2-digit',
+                  month: 'short',
+                  year: 'numeric',
+                }),
+            };
+
+            set((state) => ({
+              currentUser: resolvedUser,
+              accounts: state.accounts.some(
+                (a) => a.email.toLowerCase() === normalizedEmail
+              )
+                ? state.accounts.map((a) =>
+                    a.email.toLowerCase() === normalizedEmail ? resolvedUser : a
+                  )
+                : [resolvedUser, ...state.accounts],
+              deletedAccountKeys: (state.deletedAccountKeys || []).filter(
+                (k) =>
+                  k.toLowerCase() !== normalizedEmail &&
+                  k.toLowerCase() !== resolvedUser.id.toLowerCase()
+              ),
+              auditLogs: [
+                {
+                  id: `log-${Date.now()}`,
+                  email: resolvedUser.email,
+                  role: resolvedUser.role,
+                  action: 'LOGIN_SUCCESS',
+                  details: `User logged in to ${requiredRole} portal`,
+                  timestamp: new Date().toLocaleTimeString([], {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  }),
+                },
+                ...state.auditLogs,
+              ],
+            }));
+
+            return { success: true, message: 'Login successful!', user: resolvedUser };
+          }
         } catch {
-          // Proceed with local accounts if offline
+          return {
+            success: false,
+            message: 'Authentication service is unavailable. Please try again.',
+          };
         }
 
-        const result = get().login(emailOrMobile, password, requiredRole);
-        if (!result.success) {
-          fetch('/api/auth/logout', { method: 'POST', credentials: 'include' }).catch(() => {});
-        }
-        return result;
+        return {
+          success: false,
+          message: 'Authentication failed. Please check your credentials and try again.',
+        };
       },
 
-      logout: () => {
-        fetch('/api/auth/logout', { method: 'POST', credentials: 'include' }).catch(() => {});
-        set({ currentUser: null });
+      logout: async () => {
+        try {
+          await fetch('/api/auth/logout', { method: 'POST', credentials: 'include' });
+        } catch {
+          // Ignore network errors during logout
+        }
+        set({
+          currentUser: null,
+          accounts: [],
+          accountsHydrated: false,
+          auditLogs: [],
+          resetTokens: [],
+          deletedAccountKeys: [],
+        });
+        useAppStore.getState().clearSessionState();
+        if (typeof window !== 'undefined') {
+          const storageKeys = [
+            'fuzion-auth-storage',
+            'fuzion-academy-storage',
+            'ip_api_key',
+            'linguaquest_api_key',
+            'sq_api_key',
+          ];
+          for (const keyName of storageKeys) {
+            try {
+              window.sessionStorage.removeItem(keyName);
+            } catch {}
+            try {
+              window.localStorage.removeItem(keyName);
+            } catch {}
+          }
+        }
       },
 
       registerStudent: (data) => {
@@ -452,12 +391,11 @@ export const useAuthStore = create<AuthState>()(
           return { success: false, message: 'An account with this email address already exists.', status: 'disabled' };
         }
 
-        // Validate Teacher Invitation Code
-        const validCodes = ['FA-TEACH-2026', 'FA-FACULTY-MASTER', 'FUZION-TEACH-VIP'];
-        if (!validCodes.includes(data.invitationCode.trim().toUpperCase())) {
+        // Server /api/users validates the invitation code authoritatively; client only requires non-empty input
+        if (!data.invitationCode || !data.invitationCode.trim()) {
           return {
             success: false,
-            message: 'Invalid Teacher Invitation Code. Please obtain an authorised invitation code from Fuzion Academy administration.',
+            message: 'Please enter the Teacher Invitation Code provided by Fuzion Academy administration.',
             status: 'disabled',
           };
         }
@@ -601,80 +539,15 @@ export const useAuthStore = create<AuthState>()(
         set({ accounts: updated, auditLogs: [log, ...auditLogs] });
       },
 
-      requestPasswordReset: (email) => {
-        const { accounts, auditLogs, resetTokens } = get();
-        const cleanEmail = email.trim().toLowerCase();
-        const user = accounts.find((a) => a.email.toLowerCase() === cleanEmail);
+      requestPasswordReset: () => ({
+        success: false,
+        message: 'Please use the Forgot Password page to request a reset link.',
+      }),
 
-        if (!user) {
-          // Security practice: prevent email enumeration, but return helpful message in dev
-          return { success: false, message: 'If an account exists with this email address, a password reset link has been dispatched.' };
-        }
-
-        const token = `rst_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
-        const expiry = Date.now() + 1000 * 60 * 30; // 30 minutes expiry
-
-        const newReset: PasswordResetToken = {
-          token,
-          email: cleanEmail,
-          role: user.role,
-          expiresAt: expiry,
-        };
-
-        const log: AuditLog = {
-          id: `log-${Date.now()}`,
-          email: cleanEmail,
-          role: user.role,
-          action: 'PASSWORD_RESET_REQ',
-          details: `Secure single-use reset token generated for ${user.name}`,
-          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        };
-
-        set({
-          resetTokens: [...resetTokens, newReset],
-          auditLogs: [log, ...auditLogs],
-        });
-
-        return {
-          success: true,
-          message: `Password reset link dispatched to ${cleanEmail}. (Valid for 30 minutes)`,
-          token,
-        };
-      },
-
-      resetPassword: (token, newPassword) => {
-        const { resetTokens, auditLogs } = get();
-        const resetItem = resetTokens.find((r) => r.token === token);
-
-        if (!resetItem) {
-          return { success: false, message: 'Invalid or already-used password reset token.' };
-        }
-
-        if (Date.now() > resetItem.expiresAt) {
-          return { success: false, message: 'This password reset link has expired. Please request a fresh one.' };
-        }
-
-        if (newPassword.length < 6) {
-          return { success: false, message: 'Password must be at least 6 characters long.' };
-        }
-
-        const log: AuditLog = {
-          id: `log-${Date.now()}`,
-          email: resetItem.email,
-          role: resetItem.role,
-          action: 'PASSWORD_RESET_DONE',
-          details: `Password was successfully updated. Token invalidated.`,
-          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        };
-
-        // Invalidate token
-        set({
-          resetTokens: resetTokens.filter((r) => r.token !== token),
-          auditLogs: [log, ...auditLogs],
-        });
-
-        return { success: true, message: 'Your password has been successfully updated!' };
-      },
+      resetPassword: () => ({
+        success: false,
+        message: 'Please use the password reset link sent to your email.',
+      }),
 
       linkChildToParent: (parentId, studentCode) => {
         const { accounts, auditLogs } = get();
@@ -762,6 +635,7 @@ export const useAuthStore = create<AuthState>()(
             mobile: r.mobile ?? existing?.mobile ?? '',
             role: (r.role as UserRole) || existing?.role || 'student',
             status: (r.status as AccountStatus) || existing?.status || 'active',
+            avatar: r.avatar ?? existing?.avatar,
             studentCode: r.studentCode ?? existing?.studentCode,
             batch: r.batch ?? existing?.batch,
             cefrLevel: r.cefrLevel ?? existing?.cefrLevel,
@@ -818,11 +692,17 @@ export const useAuthStore = create<AuthState>()(
     }),
     {
       name: 'fuzion-auth-storage',
+      storage: createJSONStorage(() =>
+        typeof window !== 'undefined'
+          ? window.sessionStorage
+          : ({
+              getItem: () => null,
+              setItem: () => {},
+              removeItem: () => {},
+            } as unknown as Storage)
+      ),
       partialize: (state) => ({
         currentUser: state.currentUser,
-        auditLogs: state.auditLogs,
-        resetTokens: state.resetTokens,
-        deletedAccountKeys: state.deletedAccountKeys,
       }),
     }
   )

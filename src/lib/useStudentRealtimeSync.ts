@@ -2,11 +2,10 @@
 
 import { useEffect } from 'react';
 import { useAppStore } from '@/lib/store';
-import { supabase } from '@/lib/supabase';
 
 /**
- * Keeps student records synchronized across all devices and sessions in real time
- * via Supabase Realtime, periodic API polling (5s), and window focus refresh.
+ * Keeps student records synchronized across all devices and sessions
+ * via authenticated periodic API polling and window focus refresh.
  */
 export function useStudentRealtimeSync() {
   const { reconcileStudentsFromServer, applyRemoteStudentDeletions } = useAppStore();
@@ -14,7 +13,10 @@ export function useStudentRealtimeSync() {
   useEffect(() => {
     const syncAll = async () => {
       try {
-        const res = await fetch(`/api/students?t=${Date.now()}`, { cache: 'no-store' });
+        const res = await fetch(`/api/students?t=${Date.now()}`, {
+          cache: 'no-store',
+          credentials: 'include',
+        });
         if (!res.ok) return;
         const data = await res.json();
         const remoteStudents = Array.isArray(data.students) ? data.students : null;
@@ -33,44 +35,20 @@ export function useStudentRealtimeSync() {
 
     syncAll();
 
-    // Refresh on window focus, visibility change, and every 5 seconds for near-instant cross-device sync
     const onFocus = () => syncAll();
     const onVisibility = () => {
       if (document.visibilityState === 'visible') syncAll();
     };
     window.addEventListener('focus', onFocus);
     document.addEventListener('visibilitychange', onVisibility);
-    const interval = setInterval(syncAll, 5000);
-
-    // Subscribe to Supabase Realtime Postgres Changes if configured
-    let channel: any = null;
-    if (supabase) {
-      channel = supabase
-        .channel('students-realtime-sync')
-        .on(
-          'postgres_changes',
-          { event: '*', schema: 'public', table: 'students' },
-          (payload: any) => {
-            if (payload.eventType === 'DELETE' && payload.old) {
-              const keys: string[] = [];
-              if (payload.old.id) keys.push(payload.old.id);
-              if (payload.old.email) keys.push(payload.old.email);
-              applyRemoteStudentDeletions(keys);
-            } else {
-              syncAll();
-            }
-          }
-        )
-        .subscribe();
-    }
+    const interval = setInterval(() => {
+      if (document.visibilityState === 'visible') syncAll();
+    }, 30000);
 
     return () => {
       window.removeEventListener('focus', onFocus);
       document.removeEventListener('visibilitychange', onVisibility);
       clearInterval(interval);
-      if (channel && supabase) {
-        supabase.removeChannel(channel);
-      }
     };
   }, [reconcileStudentsFromServer, applyRemoteStudentDeletions]);
 }

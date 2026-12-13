@@ -148,16 +148,51 @@ CREATE TABLE IF NOT EXISTS certificates (
 
 -- Row Level Security (RLS)
 ALTER TABLE profiles ENABLE ROW LEVEL SECURITY;
+ALTER TABLE batches ENABLE ROW LEVEL SECURITY;
+ALTER TABLE games ENABLE ROW LEVEL SECURITY;
 ALTER TABLE game_attempts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE speaking_assessments ENABLE ROW LEVEL SECURITY;
+ALTER TABLE study_materials ENABLE ROW LEVEL SECURITY;
+ALTER TABLE quizzes ENABLE ROW LEVEL SECURITY;
+ALTER TABLE quiz_attempts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE assignments ENABLE ROW LEVEL SECURITY;
 ALTER TABLE attendance ENABLE ROW LEVEL SECURITY;
 ALTER TABLE certificates ENABLE ROW LEVEL SECURITY;
 
--- Standard Policies: Users can read own profile & public content
-CREATE POLICY "Public profiles are viewable by everyone" ON profiles FOR SELECT USING (true);
+-- Restrictive Policies: Users access only own records; service_role manages backend operations
+CREATE POLICY "Users view own profile" ON profiles FOR SELECT USING (auth.uid() = id);
 CREATE POLICY "Users can update own profile" ON profiles FOR UPDATE USING (auth.uid() = id);
+CREATE POLICY "Service role full access profiles" ON profiles FOR ALL TO service_role USING (true) WITH CHECK (true);
+
+CREATE POLICY "Authenticated users view batches" ON batches FOR SELECT TO authenticated USING (true);
+CREATE POLICY "Service role full access batches" ON batches FOR ALL TO service_role USING (true) WITH CHECK (true);
+
+CREATE POLICY "Authenticated users view published games" ON games FOR SELECT TO authenticated USING (is_published = true);
+CREATE POLICY "Service role full access games" ON games FOR ALL TO service_role USING (true) WITH CHECK (true);
+
 CREATE POLICY "Users view own game attempts" ON game_attempts FOR SELECT USING (auth.uid() = user_id);
 CREATE POLICY "Users insert own game attempts" ON game_attempts FOR INSERT WITH CHECK (auth.uid() = user_id);
+CREATE POLICY "Service role full access game attempts" ON game_attempts FOR ALL TO service_role USING (true) WITH CHECK (true);
+
 CREATE POLICY "Users view own speaking assessments" ON speaking_assessments FOR SELECT USING (auth.uid() = user_id);
 CREATE POLICY "Users insert own speaking assessments" ON speaking_assessments FOR INSERT WITH CHECK (auth.uid() = user_id);
+CREATE POLICY "Service role full access speaking assessments" ON speaking_assessments FOR ALL TO service_role USING (true) WITH CHECK (true);
+
+CREATE POLICY "Authenticated users view study materials" ON study_materials FOR SELECT TO authenticated USING (true);
+CREATE POLICY "Service role full access study materials" ON study_materials FOR ALL TO service_role USING (true) WITH CHECK (true);
+
+CREATE POLICY "Authenticated users view quizzes" ON quizzes FOR SELECT TO authenticated USING (true);
+CREATE POLICY "Service role full access quizzes" ON quizzes FOR ALL TO service_role USING (true) WITH CHECK (true);
+
+CREATE POLICY "Users view own quiz attempts" ON quiz_attempts FOR SELECT USING (auth.uid() = user_id);
+CREATE POLICY "Users insert own quiz attempts" ON quiz_attempts FOR INSERT WITH CHECK (auth.uid() = user_id);
+CREATE POLICY "Service role full access quiz attempts" ON quiz_attempts FOR ALL TO service_role USING (true) WITH CHECK (true);
+
+CREATE POLICY "Authenticated users view assignments" ON assignments FOR SELECT TO authenticated USING (true);
+CREATE POLICY "Service role full access assignments" ON assignments FOR ALL TO service_role USING (true) WITH CHECK (true);
+
+CREATE POLICY "Users view own attendance" ON attendance FOR SELECT USING (auth.uid() = user_id);
+CREATE POLICY "Service role full access attendance" ON attendance FOR ALL TO service_role USING (true) WITH CHECK (true);
+
 CREATE POLICY "Users view own certificates" ON certificates FOR SELECT USING (auth.uid() = user_id);
+CREATE POLICY "Service role full access certificates" ON certificates FOR ALL TO service_role USING (true) WITH CHECK (true);

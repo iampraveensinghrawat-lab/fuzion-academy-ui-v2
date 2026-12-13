@@ -1,41 +1,70 @@
 /** @type {import('next').NextConfig} */
+function resolveSupabaseHost() {
+  const raw = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  if (raw) {
+    try {
+      return new URL(raw).hostname.toLowerCase();
+    } catch {
+      // fallback below
+    }
+  }
+  return 'sohjuzelzhfzygtmkzkt.supabase.co';
+}
+
+const SUPABASE_HOST = resolveSupabaseHost();
+
 const nextConfig = {
   reactStrictMode: true,
   poweredByHeader: false, // Disables 'X-Powered-By: Next.js' to prevent framework fingerprinting
   productionBrowserSourceMaps: false,
 
+  experimental: {
+    optimizePackageImports: ['lucide-react', 'framer-motion', 'recharts'],
+  },
+
   images: {
     dangerouslyAllowSVG: false, // Mitigates SVG XSS / RCE vulnerabilities
     contentDispositionType: 'attachment',
     contentSecurityPolicy: "default-src 'self'; script-src 'none'; sandbox;",
-    domains: [
-      'placehold.co',
-      'images.unsplash.com',
-      'amzptluvdjlhwluolufa.supabase.co',
+    remotePatterns: [
+      { protocol: 'https', hostname: 'placehold.co' },
+      { protocol: 'https', hostname: 'images.unsplash.com' },
+      { protocol: 'https', hostname: SUPABASE_HOST },
     ],
   },
 
   async headers() {
+    const gameSandboxCsp =
+      "default-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.tailwindcss.com https://fonts.googleapis.com https://fonts.gstatic.com https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://unpkg.com data: blob:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; sandbox allow-scripts allow-forms;";
+
     return [
       {
-        source: '/games/:path*',
+        source: '/:path*',
         headers: [
           { key: 'X-Frame-Options', value: 'SAMEORIGIN' },
           {
             key: 'Content-Security-Policy',
             value:
-              "default-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.tailwindcss.com https://fonts.googleapis.com https://fonts.gstatic.com https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://unpkg.com data: blob:",
+              `default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' https: data: blob:; connect-src 'self' https://${SUPABASE_HOST} wss://${SUPABASE_HOST} https://generativelanguage.googleapis.com; frame-src 'self' https://${SUPABASE_HOST} blob:; frame-ancestors 'self'; object-src 'none'; base-uri 'self'; form-action 'self';`,
           },
-        ],
-      },
-      {
-        source: '/:path*',
-        headers: [
           { key: 'X-Content-Type-Options', value: 'nosniff' },
           { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
           { key: 'Permissions-Policy', value: 'camera=(), microphone=(self), geolocation=()' },
-          { key: 'X-XSS-Protection', value: '1; mode=block' },
           { key: 'Strict-Transport-Security', value: 'max-age=63072000; includeSubDomains; preload' },
+        ],
+      },
+      {
+        source: '/games/:path*',
+        headers: [
+          { key: 'X-Frame-Options', value: 'SAMEORIGIN' },
+          { key: 'Content-Security-Policy', value: gameSandboxCsp },
+        ],
+      },
+      {
+        source: '/api/game-runner',
+        headers: [
+          { key: 'X-Frame-Options', value: 'SAMEORIGIN' },
+          { key: 'Content-Security-Policy', value: gameSandboxCsp },
         ],
       },
     ];

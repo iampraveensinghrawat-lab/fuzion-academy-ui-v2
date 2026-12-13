@@ -1,12 +1,21 @@
 import crypto from 'crypto';
 import { NextResponse } from 'next/server';
 import { validateLoginInput } from '@/lib/security/validator';
-import { checkAccountBackoff, recordAuthAttempt } from '@/lib/security/rateLimit';
+import {
+  checkAccountBackoff,
+  checkSharedRateLimit,
+  normalizeAccountKey,
+  recordAuthAttempt,
+} from '@/lib/security/rateLimit';
 import { safeErrorResponse } from '@/lib/security/errorHandler';
 import { SESSION_COOKIE_NAME, signSessionToken } from '@/lib/security/session';
 import { getCloudRegistry, sanitizeUserRecord, SyncedUserRecord } from '@/lib/serverSyncRegistry';
 import { verifyPasswordHash } from '@/lib/security/password';
 import { isSupabaseServerConfigured, supabaseServer } from '@/lib/supabaseServer';
+
+const INVALID_CREDENTIALS_MSG = 'Invalid email/mobile or password.';
+const DUMMY_LOGIN_HASH =
+  'scrypt$00000000000000000000000000000000$' + '0'.repeat(128);
 
 function matchesIdentifier(
   candidate: { email?: string | null; mobile?: string | null; phone?: string | null },
@@ -42,7 +51,7 @@ async function findUserAccount(
   emailOrMobile: string,
   role: SyncedUserRecord['role']
 ): Promise<SyncedUserRecord | null> {
-  const registry = await getCloudRegistry();
+  const registry = await getCloudRegistry(true);
   const fromRegistry = registry.users.find(
     (u) => u.role === role && matchesIdentifier(u, emailOrMobile)
   );
@@ -57,19 +66,26 @@ async function findUserAccount(
   try {
     const { data: userAccounts, error: uaError } = await supabaseServer
       .from('user_accounts')
-      .select('*')
+      .select('id, full_name, email, mobile, role, status, avatar_url, password_hash, session_version')
       .eq('role', role);
 
     if (!uaError && Array.isArray(userAccounts)) {
       const matched = userAccounts.find((row: any) => matchesIdentifier(row, emailOrMobile));
       if (matched) {
         return {
-          ...matched,
           id: String(matched.id),
-          name: matched.name || matched.email,
+          name: matched.full_name || matched.email,
           email: String(matched.email).trim().toLowerCase(),
+          mobile: matched.mobile ?? undefined,
+          phone: matched.mobile ?? undefined,
           role: matched.role,
           status: matched.status || 'active',
+          avatar: matched.avatar_url ?? undefined,
+          passwordHash: matched.password_hash || undefined,
+          sessionVersion:
+            typeof matched.session_version === 'number' && Number.isFinite(matched.session_version)
+              ? matched.session_version
+              : 1,
         };
       }
     }
@@ -81,18 +97,25 @@ async function findUserAccount(
     try {
       const { data: students, error: stError } = await supabaseServer
         .from('students')
-        .select('*');
+        .select('id, name, email, mobile, phone, batch, cefr_level, xp, attendance_rate, status, password_hash');
 
       if (!stError && Array.isArray(students)) {
         const matched = students.find((row: any) => matchesIdentifier(row, emailOrMobile));
         if (matched) {
           return {
-            ...matched,
             id: String(matched.id),
             name: matched.name || matched.email,
             email: String(matched.email).trim().toLowerCase(),
+            mobile: matched.mobile ?? undefined,
+            phone: matched.phone ?? undefined,
             role: 'student',
+            batch: matched.batch || undefined,
+            cefrLevel: matched.cefr_level || undefined,
+            xp: typeof matched.xp === 'number' ? matched.xp : undefined,
+            attendanceRate: typeof matched.attendance_rate === 'number' ? matched.attendance_rate : undefined,
             status: matched.status || 'active',
+            passwordHash: matched.password_hash || undefined,
+            sessionVersion: 1,
           };
         }
       }
@@ -126,9 +149,27 @@ export async function POST(req: Request) {
     }
 
     const { emailOrMobile, password, role } = validation.data;
+    const backoffKey = normalizeAccountKey(emailOrMobile);
 
-    // 2. Per-Account Exponential Backoff Protection
-    const backoffCheck = checkAccountBackoff(emailOrMobile);
+    // 2. Distributed + Local Per-Account Backoff Protection
+    const sharedLimit = await checkSharedRateLimit(`login-acct:${backoffKey}`, 10, 900);
+    if (sharedLimit.ok && !sharedLimit.allowed) {
+      return NextResponse.json(
+        {
+          error: `Too many consecutive failed attempts. Please wait ${sharedLimit.retryAfterSeconds}s before retrying.`,
+          retryAfterSeconds: sharedLimit.retryAfterSeconds,
+          rateLimited: true,
+        },
+        {
+          status: 429,
+          headers: {
+            'Retry-After': String(sharedLimit.retryAfterSeconds),
+          },
+        }
+      );
+    }
+
+    const backoffCheck = checkAccountBackoff(backoffKey);
     if (!backoffCheck.allowed) {
       return NextResponse.json(
         {
@@ -146,65 +187,75 @@ export async function POST(req: Request) {
     }
 
     // 3. Credential Verification Check (Password length / auth credentials)
-    if (password.length < 6) {
-      recordAuthAttempt(emailOrMobile, false);
+    if (password.length < 6 || password.length > 128) {
+      recordAuthAttempt(backoffKey, false);
       return NextResponse.json(
-        { error: 'Invalid credentials. Password must be at least 6 characters.' },
+        { error: 'Invalid credentials. Password must be between 6 and 128 characters.' },
         { status: 401 }
       );
     }
 
-    // 4. Account Lookup & Role/Status Verification
+    // 4. Account Lookup & Role Verification (constant-time on missing account)
     const matchedUser = await findUserAccount(emailOrMobile, role);
     if (!matchedUser) {
-      recordAuthAttempt(emailOrMobile, false);
+      verifyPasswordHash(password, DUMMY_LOGIN_HASH);
+      recordAuthAttempt(backoffKey, false);
       return NextResponse.json(
-        { error: `No active ${role} account found matching these credentials.` },
+        { error: INVALID_CREDENTIALS_MSG },
         { status: 401 }
       );
     }
 
-    const statusLower = (matchedUser.status || '').toLowerCase();
+    // 5. Server-side Password Verification BEFORE checking status (prevents pre-auth status enumeration)
+    if (matchedUser.passwordHash) {
+      if (!verifyPasswordHash(password, matchedUser.passwordHash)) {
+        recordAuthAttempt(backoffKey, false);
+        return NextResponse.json(
+          { error: INVALID_CREDENTIALS_MSG },
+          { status: 401 }
+        );
+      }
+    } else if (role === 'admin') {
+      const expectedAdminPassword = process.env.ADMIN_PASSWORD?.trim();
+      if (!expectedAdminPassword || !timingSafePasswordEqual(password, expectedAdminPassword)) {
+        recordAuthAttempt(backoffKey, false);
+        return NextResponse.json(
+          { error: INVALID_CREDENTIALS_MSG },
+          { status: 401 }
+        );
+      }
+    } else {
+      verifyPasswordHash(password, DUMMY_LOGIN_HASH);
+      recordAuthAttempt(backoffKey, false);
+      return NextResponse.json(
+        { error: INVALID_CREDENTIALS_MSG },
+        { status: 401 }
+      );
+    }
+
+    // 6. Status verification after password succeeds
+    const statusLower = (matchedUser.status || '').trim().toLowerCase();
     if (statusLower === 'pending_approval') {
       return NextResponse.json(
         { error: 'Your account is pending administrator approval.' },
         { status: 403 }
       );
     }
-    if (statusLower === 'disabled') {
+    if (statusLower !== 'active') {
       return NextResponse.json(
-        { error: 'Your account has been disabled. Please contact an administrator.' },
+        { error: 'Your account is currently disabled or inactive. Please contact an administrator.' },
         { status: 403 }
       );
     }
 
-    // 5. Server-side Password Verification
-    if (matchedUser.passwordHash) {
-      if (!verifyPasswordHash(password, matchedUser.passwordHash)) {
-        recordAuthAttempt(emailOrMobile, false);
-        return NextResponse.json(
-          { error: 'Invalid password. Please check your password or use Forgot Password.' },
-          { status: 401 }
-        );
-      }
-    } else if (role === 'admin') {
-      const expectedAdminPassword = process.env.ADMIN_PASSWORD || 'Admin@Secure2026';
-      if (!timingSafePasswordEqual(password, expectedAdminPassword)) {
-        recordAuthAttempt(emailOrMobile, false);
-        return NextResponse.json(
-          { error: 'Invalid administrator credentials.' },
-          { status: 401 }
-        );
-      }
-    }
-
     // Auth Success: Reset consecutive failure records
-    recordAuthAttempt(emailOrMobile, true);
+    recordAuthAttempt(backoffKey, true);
 
     const token = signSessionToken({
       userId: matchedUser.id,
       email: matchedUser.email,
       role: matchedUser.role,
+      sv: matchedUser.sessionVersion ?? 0,
     });
 
     const res = NextResponse.json({

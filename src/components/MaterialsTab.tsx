@@ -4,13 +4,12 @@ import React, { useState, useEffect } from 'react';
 import { STUDY_MATERIALS, StudyMaterial } from '@/lib/materialsData';
 import { useAppStore } from '@/lib/store';
 import { useAuthStore } from '@/lib/authStore';
-import { supabase } from '@/lib/supabase';
 import { FileText, Download, Eye, Search, Filter, X, Sparkles, Upload, Plus, CheckCircle, ExternalLink, Trash2, RefreshCw, Loader2 } from 'lucide-react';
 
 export default function MaterialsTab() {
-  const { customMaterials, currentRole, setActiveTab, addMaterial, deleteMaterial, updateMaterial, deletedMaterialIds } = useAppStore();
+  const { customMaterials, setActiveTab, addMaterial, deleteMaterial, updateMaterial, deletedMaterialIds } = useAppStore();
   const { currentUser } = useAuthStore();
-  const activeRole = currentUser?.role || currentRole;
+  const activeRole = currentUser?.role;
   const isStaff = activeRole === 'teacher' || activeRole === 'admin';
   const [cloudMaterials, setCloudMaterials] = useState<StudyMaterial[]>([]);
   const [selectedCategory, setSelectedCategory] = useState('All');
@@ -31,10 +30,10 @@ export default function MaterialsTab() {
 
   useEffect(() => {
     // Fetch live custom study materials from Supabase cloud database
-    fetch('/api/materials')
-      .then((res) => res.json())
+    fetch('/api/materials', { cache: 'no-store', credentials: 'include' })
+      .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
-        if (data.materials && Array.isArray(data.materials)) {
+        if (data?.materials && Array.isArray(data.materials)) {
           setCloudMaterials(data.materials);
         }
       })
@@ -97,7 +96,10 @@ export default function MaterialsTab() {
     }
     setDeletingId(id);
     try {
-      await fetch(`/api/materials?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+      await fetch(`/api/materials?id=${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+        credentials: 'include',
+      });
     } catch (err: any) {
       console.warn('Delete material API notice:', err);
     } finally {
@@ -121,28 +123,34 @@ export default function MaterialsTab() {
       let publicUrl = replacingMaterial.filePath;
       let cleanName = replacingMaterial.fileName;
 
-      // If a new PDF file is chosen, upload directly to Supabase Storage
-      if (replaceFile && supabase) {
-        const timestamp = Date.now();
-        cleanName = replaceFile.name.replace(/[^a-zA-Z0-9._-]/g, '_');
-        const storagePath = `${timestamp}_${cleanName}`;
+      if (replaceFile) {
+        const formData = new FormData();
+        formData.append('file', replaceFile);
+        formData.append('title', replaceTitle.trim() || replacingMaterial.title);
+        formData.append('level', replaceLevel);
+        formData.append('category', replaceCategory);
+        formData.append('description', replaceDescription.trim());
 
-        const { error: uploadErr } = await supabase.storage
-          .from('study-materials')
-          .upload(storagePath, replaceFile, {
-            contentType: 'application/pdf',
-            upsert: true,
-          });
+        const uploadRes = await fetch('/api/materials', {
+          method: 'POST',
+          credentials: 'include',
+          body: formData,
+        });
 
-        if (uploadErr) {
-          throw new Error(`Cloud storage upload failed: ${uploadErr.message}`);
+        const uploadData = await uploadRes.json().catch(() => ({}));
+        if (!uploadRes.ok || !uploadData.material) {
+          throw new Error(uploadData.error || 'Failed to upload replacement PDF');
         }
 
-        const { data: urlData } = supabase.storage
-          .from('study-materials')
-          .getPublicUrl(storagePath);
+        publicUrl = uploadData.material.filePath;
+        cleanName = uploadData.material.fileName;
 
-        publicUrl = urlData.publicUrl;
+        if (uploadData.material.id && uploadData.material.id !== replacingMaterial.id) {
+          await fetch(`/api/materials?id=${encodeURIComponent(uploadData.material.id)}`, {
+            method: 'DELETE',
+            credentials: 'include',
+          }).catch(() => {});
+        }
       }
 
       const updatedPayload = {
@@ -158,8 +166,14 @@ export default function MaterialsTab() {
       const res = await fetch('/api/materials', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
         body: JSON.stringify(updatedPayload),
       });
+
+      const putData = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(putData.error || 'Failed to replace PDF material');
+      }
 
       const updatedMaterial: StudyMaterial = {
         id: replacingMaterial.id,
@@ -204,59 +218,21 @@ export default function MaterialsTab() {
     try {
       const timestamp = Date.now();
       const cleanName = modalFile.name.replace(/[^a-zA-Z0-9._-]/g, '_');
-      const storagePath = `${timestamp}_${cleanName}`;
       const cleanTitle = modalTitle.trim() || modalFile.name.replace(/\.[^/.]+$/, '');
-      let publicUrl = '';
+      const publicUrl = '';
 
-      // 1. Direct-to-Cloud Upload via Supabase (Bypasses Vercel 4.5MB Serverless Payload Limit)
-      if (supabase) {
-        const { error: uploadErr } = await supabase.storage
-          .from('study-materials')
-          .upload(storagePath, modalFile, {
-            contentType: 'application/pdf',
-            upsert: true,
-          });
+      const formData = new FormData();
+      formData.append('file', modalFile);
+      formData.append('title', cleanTitle);
+      formData.append('level', modalLevel);
+      formData.append('category', modalCategory);
+      formData.append('description', modalDescription);
 
-        if (uploadErr) {
-          throw new Error(`Cloud storage upload failed: ${uploadErr.message}`);
-        }
-
-        const { data: urlData } = supabase.storage
-          .from('study-materials')
-          .getPublicUrl(storagePath);
-
-        publicUrl = urlData.publicUrl;
-      }
-
-      // 2. Register metadata via API
-      let res: Response;
-      if (publicUrl) {
-        res = await fetch('/api/materials', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            title: cleanTitle,
-            fileName: cleanName,
-            fileUrl: publicUrl,
-            level: modalLevel,
-            category: modalCategory,
-            description: modalDescription,
-          }),
-        });
-      } else {
-        // Fallback to FormData
-        const formData = new FormData();
-        formData.append('file', modalFile);
-        formData.append('title', cleanTitle);
-        formData.append('level', modalLevel);
-        formData.append('category', modalCategory);
-        formData.append('description', modalDescription);
-
-        res = await fetch('/api/materials', {
-          method: 'POST',
-          body: formData,
-        });
-      }
+      const res = await fetch('/api/materials', {
+        method: 'POST',
+        credentials: 'include',
+        body: formData,
+      });
 
       let data: any = {};
       const resText = await res.text();
@@ -300,36 +276,41 @@ export default function MaterialsTab() {
     }
   };
 
-  // Helper to resolve accurate preview & download URLs whether cloud-hosted or bundled
+  // Always route PDF views/downloads through /api/pdf so auth & sandbox CSP headers apply
   const getPdfUrl = (filePath: string, fileName: string, isDownload = false) => {
-    if (!filePath) return '';
-    // 1. Cloud-hosted PDF (Supabase Storage, CDN, external)
-    if (filePath.startsWith('http://') || filePath.startsWith('https://')) {
-      return filePath;
-    }
-    // 2. Bundled local Next.js API route
+    if (!filePath && !fileName) return '';
     if (filePath.startsWith('/api/pdf')) {
       return isDownload ? `${filePath}${filePath.includes('?') ? '&' : '?'}download=1` : filePath;
     }
-    // 3. Fallback to /api/pdf by file name
-    return `/api/pdf?file=${encodeURIComponent(fileName || filePath)}${isDownload ? '&download=1' : ''}`;
+    const resolvedName =
+      fileName?.trim() ||
+      (filePath.startsWith('http://') || filePath.startsWith('https://')
+        ? filePath.split('/').pop()?.split('?')[0] || ''
+        : filePath);
+    if (resolvedName && resolvedName.toLowerCase().endsWith('.pdf')) {
+      return `/api/pdf?file=${encodeURIComponent(resolvedName)}${isDownload ? '&download=1' : ''}`;
+    }
+    if (filePath.startsWith('https://')) {
+      return filePath;
+    }
+    return '';
   };
 
   return (
     <div className="space-y-6 animate-fade-in pb-16">
       {/* 1. Header Banner */}
-      <div className="bg-white rounded-3xl p-6 sm:p-8 border border-indigo-100 shadow-sm">
+      <div className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-200/80 shadow-xs">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
             <div className="flex items-center gap-2">
-              <h1 className="text-xl sm:text-2xl font-black text-[#1a2b6b] tracking-tight">
+              <h1 className="text-xl sm:text-2xl font-extrabold fy-text-accent tracking-tight">
                 Fuzion Academy Study Materials &amp; E-Books
               </h1>
-              <span className="hidden sm:inline-flex px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-black uppercase">
+              <span className="hidden sm:inline-flex px-2.5 py-0.5 rounded-full fy-badge-accent border text-[10px] font-bold uppercase">
                 120+ PDF Resources
               </span>
             </div>
-            <p className="text-xs sm:text-sm text-gray-500 mt-1">
+            <p className="text-xs sm:text-sm text-slate-500 mt-1">
               Curated worksheets, debate prompts, speaking cards, and phonetics drills for offline revision.
             </p>
           </div>
@@ -337,20 +318,20 @@ export default function MaterialsTab() {
           {/* Search bar & Upload Action */}
           <div className="flex items-center gap-3 w-full md:w-auto">
             <div className="relative flex-1 md:w-72">
-              <Search className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 placeholder="Search PDF worksheets..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full pl-10 pr-4 py-2 rounded-xl border border-indigo-200 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                className="w-full pl-10 pr-4 py-2 rounded-xl bg-[#F8FAFC] border border-slate-200 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-[#059669]"
               />
             </div>
 
             {isStaff && (
               <button
                 onClick={() => setIsUploadModalOpen(true)}
-                className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm transition-all whitespace-nowrap"
+                className="px-3.5 py-2 fy-btn-accent rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm whitespace-nowrap"
               >
                 <Upload className="w-3.5 h-3.5" />
                 <span>Upload PDF</span>
@@ -360,8 +341,8 @@ export default function MaterialsTab() {
         </div>
 
         {/* Filter Pills */}
-        <div className="flex flex-wrap items-center gap-2 mt-4 pt-4 border-t border-gray-100">
-          <span className="text-xs font-bold text-gray-500 mr-1 flex items-center gap-1">
+        <div className="flex flex-wrap items-center gap-2 mt-4 pt-4 border-t border-slate-100">
+          <span className="text-xs font-bold text-slate-500 mr-1 flex items-center gap-1">
             <Filter className="w-3.5 h-3.5" /> Level:
           </span>
           {levels.map((lvl) => (
@@ -370,23 +351,23 @@ export default function MaterialsTab() {
               onClick={() => setSelectedLevel(lvl)}
               className={`px-3 py-1 rounded-full text-xs font-semibold transition-all ${
                 selectedLevel === lvl
-                  ? 'bg-indigo-600 text-white shadow-sm'
-                  : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                  ? 'fy-btn-accent shadow-xs'
+                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
               }`}
             >
               {lvl}
             </button>
           ))}
 
-          <span className="text-xs font-bold text-gray-500 ml-4 mr-1">Category:</span>
+          <span className="text-xs font-bold text-slate-500 ml-4 mr-1">Category:</span>
           {categories.map((cat) => (
             <button
               key={cat}
               onClick={() => setSelectedCategory(cat)}
               className={`px-3 py-1 rounded-full text-xs font-semibold transition-all ${
                 selectedCategory === cat
-                  ? 'bg-purple-600 text-white shadow-sm'
-                  : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                  ? 'fy-btn-accent shadow-xs'
+                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
               }`}
             >
               {cat}
@@ -400,21 +381,21 @@ export default function MaterialsTab() {
         {filteredMaterials.map((mat) => (
           <div
             key={mat.id}
-            className="bg-white rounded-2xl p-5 border border-indigo-100 shadow-sm hover:shadow-md transition-all flex flex-col justify-between"
+            className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs hover:border-emerald-300 hover:shadow-md transition-all flex flex-col justify-between"
           >
             <div>
               <div className="flex items-center justify-between mb-3">
                 <div className="flex items-center gap-1.5">
-                  <span className="text-[10px] font-black uppercase px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700">
+                  <span className="text-[10px] font-bold uppercase px-2.5 py-1 rounded-full bg-slate-100 text-slate-700">
                     {mat.category}
                   </span>
                   {mat.isCustom && (
-                    <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
+                    <span className="text-[9px] font-bold uppercase px-2 py-0.5 rounded-full bg-[#ECFDF5] text-[#059669]">
                       Uploaded
                     </span>
                   )}
                 </div>
-                <span className="text-[11px] font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded">
+                <span className="text-[11px] font-bold fy-badge-accent px-2 py-0.5 rounded-full">
                   {mat.level}
                 </span>
               </div>
@@ -424,18 +405,18 @@ export default function MaterialsTab() {
                   <FileText className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="font-bold text-sm text-[#1a2b6b] line-clamp-1">{mat.title}</h3>
-                  <p className="text-xs text-gray-500 mt-1 line-clamp-2 leading-relaxed">
+                  <h3 className="font-bold text-sm text-slate-900 line-clamp-1">{mat.title}</h3>
+                  <p className="text-xs text-slate-500 mt-1 line-clamp-2 leading-relaxed">
                     {mat.description}
                   </p>
                 </div>
               </div>
             </div>
 
-            <div className="mt-5 pt-3 border-t border-gray-100 flex items-center justify-between gap-2">
+            <div className="mt-5 pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
               <button
                 onClick={() => setViewingMaterial(mat)}
-                className="flex-1 py-2 px-3 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 transition-colors"
+                className="flex-1 py-2 px-3 fy-btn-soft font-bold text-xs rounded-xl flex items-center justify-center gap-1.5"
               >
                 <Eye className="w-3.5 h-3.5" />
                 <span>Preview PDF</span>
@@ -511,7 +492,7 @@ export default function MaterialsTab() {
                   <span>Download</span>
                 </a>
 
-                {(currentRole === 'teacher' || currentRole === 'admin') && (
+                {isStaff && (
                   <>
                     <button
                       onClick={() => openReplaceModal(viewingMaterial)}
@@ -550,6 +531,7 @@ export default function MaterialsTab() {
               <iframe
                 src={getPdfUrl(viewingMaterial.filePath, viewingMaterial.fileName, false)}
                 title={viewingMaterial.title}
+                referrerPolicy="no-referrer"
                 className="w-full h-full border-0 flex-1"
               />
             </div>

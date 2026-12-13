@@ -5,9 +5,14 @@
 
 import path from 'path';
 
+function parsePositiveInt(raw: string | undefined, fallback: number): number {
+  const n = Number.parseInt(raw || '', 10);
+  return Number.isFinite(n) && n > 0 ? n : fallback;
+}
+
 export const FILE_UPLOAD_LIMITS = {
-  pdfMaxBytes: parseInt(process.env.MAX_PDF_UPLOAD_BYTES || String(50 * 1024 * 1024), 10), // 50MB
-  htmlMaxBytes: parseInt(process.env.MAX_GAME_UPLOAD_BYTES || String(15 * 1024 * 1024), 10), // 15MB
+  pdfMaxBytes: parsePositiveInt(process.env.MAX_PDF_UPLOAD_BYTES, 50 * 1024 * 1024), // 50MB
+  htmlMaxBytes: parsePositiveInt(process.env.MAX_GAME_UPLOAD_BYTES, 15 * 1024 * 1024), // 15MB
 };
 
 // PDF magic signature: %PDF-
@@ -59,7 +64,28 @@ export function validatePdfContent(
     }
   }
 
-  // 3. Check for safe file extension if declared
+  // 3. Verify %%EOF marker near end of file and block active JS/Launch actions
+  const tailSlice = buffer.subarray(Math.max(0, buffer.length - 2048)).toString('latin1');
+  if (!tailSlice.includes('%%EOF')) {
+    return {
+      valid: false,
+      error: 'Invalid or truncated PDF structure: missing %%EOF marker.',
+    };
+  }
+
+  const latinContent = buffer.toString('latin1');
+  if (
+    /\/(?:JavaScript|JS|Launch|OpenAction|AA|RichMedia|SubmitForm|GoToR|ImportData|XFA)\b/i.test(
+      latinContent
+    )
+  ) {
+    return {
+      valid: false,
+      error: 'Security violation: active scripts or external launch actions inside PDFs are blocked.',
+    };
+  }
+
+  // 4. Check for safe file extension if declared
   if (declaredName && !declaredName.toLowerCase().endsWith('.pdf')) {
     return { valid: false, error: 'File extension must strictly be .pdf' };
   }
@@ -81,6 +107,16 @@ export function validateHtmlGameContent(
   if (buffer.length > FILE_UPLOAD_LIMITS.htmlMaxBytes) {
     const maxMb = (FILE_UPLOAD_LIMITS.htmlMaxBytes / (1024 * 1024)).toFixed(0);
     return { valid: false, error: `HTML game exceeds maximum allowed size of ${maxMb}MB.` };
+  }
+
+  // Block executable binaries disguised as HTML files
+  for (const sig of BLOCKED_MAGIC_HEADERS) {
+    if (buffer.length >= sig.length && sig.every((b, i) => buffer[i] === b)) {
+      return {
+        valid: false,
+        error: 'Security violation: Executable binary signatures detected in upload.',
+      };
+    }
   }
 
   const content = buffer.toString('utf-8');

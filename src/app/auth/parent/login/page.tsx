@@ -74,7 +74,8 @@ export default function ParentLoginPage() {
             <label className="block text-xs font-bold text-gray-700">Password</label>
             <Link
               href="/auth/forgot-password?role=parent"
-              className="text-[11px] font-bold text-emerald-600 hover:text-emerald-800"
+              className="text-[11px] font-bold hover:underline"
+              style={{ color: 'var(--accent, #0F5132)' }}
             >
               Forgot Password?
             </Link>
@@ -116,7 +117,8 @@ export default function ParentLoginPage() {
         <button
           type="submit"
           disabled={isLoading}
-          className="w-full py-3 bg-emerald-700 hover:bg-emerald-800 text-white font-extrabold text-xs rounded-2xl shadow-lg transition-all flex items-center justify-center gap-2 disabled:bg-gray-400"
+          className="w-full py-3 text-white font-bold text-xs rounded-2xl shadow-sm transition-opacity hover:opacity-95 flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
+          style={{ backgroundColor: 'var(--accent, #0F5132)' }}
         >
           {isLoading ? (
             <>
@@ -133,12 +135,13 @@ export default function ParentLoginPage() {
         </button>
 
         {/* Sign-up link */}
-        <div className="text-center pt-4 border-t border-gray-100">
-          <p className="text-xs text-gray-600">
+        <div className="text-center pt-4 border-t border-slate-200/80 dark:border-white/10">
+          <p className="text-xs text-slate-600 dark:text-slate-400">
             First time here?{' '}
             <Link
               href="/auth/parent/signup"
-              className="font-extrabold text-emerald-700 hover:text-emerald-900"
+              className="font-bold hover:underline"
+              style={{ color: 'var(--accent, #0F5132)' }}
             >
               Create Parent Account
             </Link>

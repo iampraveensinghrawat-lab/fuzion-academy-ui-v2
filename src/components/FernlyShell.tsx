@@ -1,0 +1,1760 @@
+'use client';
+
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
+import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
+import { useAppStore } from '@/lib/store';
+import { useAuthStore } from '@/lib/authStore';
+import NotificationBell from '@/components/NotificationBell';
+import ProfilePhotoPicker from '@/components/ProfilePhotoPicker';
+import { FEATURE_FLAGS } from '@/lib/featureFlags';
+import {
+  LayoutDashboard,
+  Gamepad2,
+  Mic,
+  BookOpen,
+  Trophy,
+  ShieldCheck,
+  Settings,
+  HelpCircle,
+  Search,
+  Sun,
+  Moon,
+  LogIn,
+  LogOut,
+  Phone,
+  Sparkles,
+  ArrowRight,
+  ChevronDown,
+  ChevronUp,
+  User,
+  Bell,
+  Palette,
+  Check,
+  MapPin,
+  MoreHorizontal,
+  X,
+  ExternalLink,
+  ClipboardCheck,
+  Copy,
+} from 'lucide-react';
+
+type ShellView = 'tab' | 'quizzes' | 'settings' | 'help';
+type SettingsSubTab = 'profile' | 'notifications' | 'appearance';
+type AccentId = 'forest' | 'ocean' | 'teal' | 'ember';
+
+interface AccentOption {
+  id: AccentId;
+  label: string;
+  hex: string;
+  description: string;
+}
+
+const ACCENT_OPTIONS: AccentOption[] = [
+  { id: 'forest', label: 'Forest', hex: '#0F5132', description: 'Calm botanical emerald' },
+  { id: 'ocean', label: 'Ocean', hex: '#1D4ED8', description: 'Crisp academic cobalt' },
+  { id: 'teal', label: 'Teal', hex: '#0F766E', description: 'Balanced studio cyan' },
+  { id: 'ember', label: 'Ember', hex: '#9A3412', description: 'Warm terracotta clay' },
+];
+
+const ACADEMY_FAQS = [
+  {
+    q: 'How does the AI Speaking Lab evaluate my fluency?',
+    a: 'Record any prompt in the Speaking Lab to receive instant CEFR-aligned scoring across fluency, grammar, vocabulary, and pronunciation, along with actionable corrections.',
+  },
+  {
+    q: 'How do XP, streaks, and 100+ Games work?',
+    a: 'Every completed game, speaking session, and homework task awards XP. Maintain your daily streak to climb the Fuzion Academy Leaderboard and unlock certificates.',
+  },
+  {
+    q: 'Where can I download Study Library PDFs?',
+    a: 'Open Study Library from the left menu to browse 120+ curated grammar sheets, IELTS cue cards, and vocabulary packs filtered by your CEFR level.',
+  },
+  {
+    q: 'How do I join Live Hybrid Batches in Ghaziabad or online?',
+    a: 'Call our academic helpline on 9582774387 or click Book Free Demo in the sidebar to schedule a free assessment at Sector-11, Pratap Vihar, Ghaziabad or online.',
+  },
+];
+
+interface QuickJumpItem {
+  id: string;
+  label: string;
+  category: string;
+  action: () => void;
+}
+
+export interface FernlyCustomNavItem {
+  id: string;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+  pill?: string | number;
+}
+
+export interface FernlyShellProps {
+  children: React.ReactNode;
+  customNavItems?: FernlyCustomNavItem[];
+  activeCustomNavId?: string;
+  onCustomNavSelect?: (id: string) => void;
+  brandSubtitle?: string;
+  menuLabel?: string;
+  searchPlaceholder?: string;
+  onSearchChange?: (query: string) => void;
+  hideQuizzesItem?: boolean;
+  customUserBadge?: {
+    name: string;
+    roleLabel: string;
+    onLogout: () => void;
+  };
+  promoCard?: {
+    badge: string;
+    description: string;
+    ctaLabel: string;
+    onCtaClick?: () => void;
+  };
+}
+
+export default function FernlyShell({
+  children,
+  customNavItems,
+  activeCustomNavId,
+  onCustomNavSelect,
+  brandSubtitle = 'English Learning Hub',
+  menuLabel = 'Menu',
+  searchPlaceholder = 'Search...',
+  onSearchChange,
+  hideQuizzesItem = false,
+  customUserBadge,
+  promoCard,
+}: FernlyShellProps) {
+  const {
+    activeTab,
+    setActiveTab,
+    currentRole,
+    theme,
+    toggleTheme,
+    setTheme,
+    studentName,
+    studentLevel,
+    studentBatch,
+    studentCefr,
+    studentXp,
+    studentStreak,
+  } = useAppStore();
+  const { currentUser, logout } = useAuthStore();
+
+  const [shellView, setShellView] = useState<ShellView>('tab');
+  const [settingsSubTab, setSettingsSubTab] = useState<SettingsSubTab>('appearance');
+  const [accent, setAccent] = useState<AccentId>('forest');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchFocused, setSearchFocused] = useState(false);
+  const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
+  const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(0);
+  const [liveQuizzes, setLiveQuizzes] = useState<any[]>([]);
+  const [quizzesLoading, setQuizzesLoading] = useState(false);
+  const [loggingQuizId, setLoggingQuizId] = useState<string | null>(null);
+  const [quizScoreInput, setQuizScoreInput] = useState('');
+  const [quizSubmitting, setQuizSubmitting] = useState(false);
+  const [loggedQuizMap, setLoggedQuizMap] = useState<Record<string, { score: number; total: number }>>({});
+  const [notifPrefs, setNotifPrefs] = useState({
+    sessionReminders: true,
+    homeworkAlerts: true,
+    batchAnnouncements: true,
+    speakingFeedback: true,
+  });
+
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const searchBoxRef = useRef<HTMLDivElement>(null);
+
+  // Sync dark mode class on <html>
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.documentElement.classList.toggle('dark', theme === 'dark');
+    }
+  }, [theme]);
+
+  // Live active website time heartbeat for signed-in students (every 30s while tab is visible)
+  useEffect(() => {
+    if (!currentUser || currentUser.role !== 'student') return;
+
+    const sendHeartbeat = () => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      fetch('/api/student-activity', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          type: 'heartbeat',
+          deltaSeconds: 30,
+          studentId: currentUser.id,
+          studentCode: currentUser.studentCode,
+          studentEmail: currentUser.email,
+          studentName: currentUser.name,
+        }),
+      })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (data?.activity && typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('fuzion-activity-updated', { detail: data.activity }));
+          }
+        })
+        .catch(() => {});
+    };
+
+    const interval = setInterval(sendHeartbeat, 30000);
+    return () => clearInterval(interval);
+  }, [currentUser?.id, currentUser?.role, currentUser?.studentCode, currentUser?.email, currentUser?.name]);
+
+  const handleLogQuizScore = async (quiz: any) => {
+    if (!currentUser) return;
+    const total = Math.max(1, Number(quiz.questions) || 15);
+    const parsedScore = Math.max(0, Math.min(total, Number(quizScoreInput)));
+    if (quizScoreInput === '' || Number.isNaN(parsedScore)) return;
+
+    setQuizSubmitting(true);
+    try {
+      const res = await fetch('/api/student-activity', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          type: 'quiz_completed',
+          studentId: currentUser.id,
+          studentCode: currentUser.studentCode,
+          studentEmail: currentUser.email,
+          studentName: currentUser.name,
+          quizId: quiz.id || quiz.title,
+          quizTitle: quiz.title,
+          score: parsedScore,
+          total,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.activity) {
+        setLoggedQuizMap((prev) => ({ ...prev, [quiz.id]: { score: parsedScore, total } }));
+        setLoggingQuizId(null);
+        setQuizScoreInput('');
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('fuzion-activity-updated', { detail: data.activity }));
+        }
+      }
+    } catch {
+      // ignore transient errors
+    } finally {
+      setQuizSubmitting(false);
+    }
+  };
+
+  // Hydrate accent & notification preferences on mount
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const savedAccent = window.localStorage.getItem('fuzion_accent') as AccentId | null;
+    const validAccent: AccentId =
+      savedAccent && ['forest', 'ocean', 'teal', 'ember'].includes(savedAccent)
+        ? savedAccent
+        : 'forest';
+    setAccent(validAccent);
+    document.documentElement.setAttribute('data-accent', validAccent);
+
+    try {
+      const savedPrefs = window.localStorage.getItem('fuzion_notification_prefs');
+      if (savedPrefs) {
+        setNotifPrefs((prev) => ({ ...prev, ...JSON.parse(savedPrefs) }));
+      }
+    } catch {
+      // Ignore malformed localStorage
+    }
+  }, []);
+
+  // Keyboard shortcut: Cmd+F / Ctrl+F focuses top search bar
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+      } else if (e.key === 'Escape') {
+        setSearchFocused(false);
+        searchInputRef.current?.blur();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
+
+  // Close search dropdown on outside click
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (searchBoxRef.current && !searchBoxRef.current.contains(e.target as Node)) {
+        setSearchFocused(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  const handleSelectAccent = (nextAccent: AccentId) => {
+    setAccent(nextAccent);
+    if (typeof document !== 'undefined') {
+      document.documentElement.setAttribute('data-accent', nextAccent);
+    }
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem('fuzion_accent', nextAccent);
+    }
+  };
+
+  const handleToggleNotifPref = (key: keyof typeof notifPrefs) => {
+    setNotifPrefs((prev) => {
+      const updated = { ...prev, [key]: !prev[key] };
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem('fuzion_notification_prefs', JSON.stringify(updated));
+      }
+      return updated;
+    });
+  };
+
+  const navigateToTab = (
+    tab: 'dashboard' | 'games' | 'speaking' | 'materials' | 'leaderboard' | 'profile' | 'faculty'
+  ) => {
+    setShellView('tab');
+    setActiveTab(tab);
+    setMobileMoreOpen(false);
+    setSearchFocused(false);
+  };
+
+  const openShellView = (view: 'quizzes' | 'settings' | 'help', subTab?: SettingsSubTab) => {
+    if (subTab) setSettingsSubTab(subTab);
+    setShellView(view);
+    setMobileMoreOpen(false);
+    setSearchFocused(false);
+  };
+
+  useEffect(() => {
+    let active = true;
+    setQuizzesLoading(true);
+    fetch('/api/quizzes', { cache: 'no-store', credentials: 'include' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!active || !data || !Array.isArray(data.quizzes)) return;
+        const activeBatch = currentUser?.batch || studentBatch;
+        const relevant = data.quizzes.filter(
+          (q: any) => !q.batch || q.batch === 'All Batches' || q.batch === activeBatch
+        );
+        setLiveQuizzes(relevant);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setQuizzesLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [currentUser?.batch, studentBatch]);
+
+  const showFacultyPortal =
+    currentUser?.role === 'teacher' || currentUser?.role === 'admin';
+
+  const menuItems = useMemo(
+    () => [
+      { id: 'dashboard' as const, label: 'Dashboard', icon: LayoutDashboard },
+      { id: 'games' as const, label: '100+ Games', icon: Gamepad2, pill: '100+' },
+      ...(FEATURE_FLAGS.SPEAKING_LAB_ENABLED
+        ? [{ id: 'speaking' as const, label: 'Speaking Lab', icon: Mic }]
+        : []),
+      { id: 'materials' as const, label: 'Study Library', icon: BookOpen },
+      { id: 'leaderboard' as const, label: 'Leaderboard', icon: Trophy },
+      ...(showFacultyPortal
+        ? [{ id: 'faculty' as const, label: 'Faculty Portal', icon: ShieldCheck }]
+        : []),
+    ],
+    [showFacultyPortal]
+  );
+
+  const quickJumpItems: QuickJumpItem[] = useMemo(
+    () => [
+      { id: 'dashboard', label: 'Dashboard Overview', category: 'Menu', action: () => navigateToTab('dashboard') },
+      { id: 'games', label: '100+ Interactive English Games', category: 'Games', action: () => navigateToTab('games') },
+      { id: 'quizzes', label: 'Batch Quizzes & Mastery Tests', category: 'Quizzes', action: () => openShellView('quizzes') },
+      ...(FEATURE_FLAGS.SPEAKING_LAB_ENABLED
+        ? [{ id: 'speaking', label: 'AI Speaking Lab & Pronunciation', category: 'Practice', action: () => navigateToTab('speaking') }]
+        : []),
+      { id: 'materials', label: 'Study Library (120+ PDFs & Lessons)', category: 'PDFs', action: () => navigateToTab('materials') },
+      { id: 'leaderboard', label: 'Batch & Academy Leaderboard', category: 'Rankings', action: () => navigateToTab('leaderboard') },
+      { id: 'profile', label: 'Profile & Certificates', category: 'Account', action: () => navigateToTab('profile') },
+      ...(showFacultyPortal
+        ? [{ id: 'faculty', label: 'Faculty Portal', category: 'Staff', action: () => navigateToTab('faculty') }]
+        : []),
+      { id: 'settings', label: 'Settings & Theme Appearance', category: 'General', action: () => openShellView('settings', 'appearance') },
+      { id: 'help', label: 'Help & Academy Helpline', category: 'General', action: () => openShellView('help') },
+    ],
+    [showFacultyPortal]
+  );
+
+  const filteredQuickJumps = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return quickJumpItems.slice(0, 5);
+    return quickJumpItems.filter(
+      (item) => item.label.toLowerCase().includes(q) || item.category.toLowerCase().includes(q)
+    );
+  }, [quickJumpItems, searchQuery]);
+
+  const handleSearchSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (filteredQuickJumps.length > 0) {
+      filteredQuickJumps[0].action();
+      setSearchQuery('');
+    }
+  };
+
+  const portalUrl = currentUser
+    ? currentUser.role === 'admin'
+      ? '/admin/dashboard'
+      : currentUser.role === 'teacher'
+      ? '/teacher/dashboard'
+      : currentUser.role === 'parent'
+      ? '/parent/dashboard'
+      : '/student/dashboard'
+    : '/auth';
+
+  const displayName = currentUser?.name || studentName;
+  const displayBatch = currentUser?.batch || studentBatch;
+  const displayCefr = currentUser?.cefrLevel || studentCefr;
+  const displayLevel = currentUser?.level ?? studentLevel;
+  const displayXp = currentUser?.xp ?? studentXp;
+  const displayStreak = currentUser?.streak ?? studentStreak;
+
+  return (
+    <MotionConfig reducedMotion="user">
+    <div
+      className="min-h-screen w-full flex flex-col md:flex-row md:p-3.5 transition-colors bg-[#EAEAE6] dark:bg-[#070908]"
+      style={{ color: 'var(--fernly-text)' }}
+    >
+      {/* DESKTOP FIXED CURVED LEFT SIDEBAR (220px) */}
+      <motion.aside
+        initial={{ opacity: 0, x: -24 }}
+        animate={{ opacity: 1, x: 0 }}
+        transition={{ duration: 0.65, ease: [0.22, 1, 0.36, 1] }}
+        className="hidden md:flex fixed top-3.5 bottom-3.5 left-3.5 z-30 w-[220px] flex-col justify-between rounded-3xl border px-3.5 py-4 shadow-xs transition-colors no-print"
+        style={{
+          backgroundColor: 'var(--fernly-surface)',
+          borderColor: 'var(--fernly-border)',
+        }}
+      >
+        <div className="space-y-5 overflow-y-auto pr-0.5">
+          {/* Brand */}
+          <button
+            type="button"
+            onClick={() => navigateToTab('dashboard')}
+            className="w-full flex items-center gap-2.5 px-1.5 py-1 text-left group"
+          >
+            <div
+              className="w-9 h-9 rounded-xl border p-1 flex items-center justify-center shrink-0 overflow-hidden shadow-sm group-hover:scale-105 transition-transform"
+              style={{
+                backgroundColor: 'var(--fernly-surface-muted)',
+                borderColor: 'var(--fernly-border)',
+              }}
+            >
+              <img
+                src="/fuzion-logo.jpg"
+                alt="Fuzion Academy"
+                className="w-full h-full object-contain mix-blend-multiply dark:invert dark:mix-blend-screen"
+              />
+            </div>
+            <div className="min-w-0">
+              <p className="text-[15px] font-semibold tracking-tight whitespace-nowrap">
+                Fuzion Academy
+              </p>
+              <p
+                className="text-[10px] font-semibold truncate"
+                style={{ color: 'var(--fernly-accent-text)' }}
+              >
+                {brandSubtitle}
+              </p>
+            </div>
+          </button>
+
+          {/* MENU */}
+          <div className="space-y-1.5">
+            <p
+              className="px-2.5 text-[11px] font-semibold uppercase tracking-wider"
+              style={{ color: 'var(--fernly-text-muted)' }}
+            >
+              {menuLabel}
+            </p>
+            <nav className="space-y-1" aria-label="Main Menu">
+              {(customNavItems || menuItems).map((item) => {
+                const Icon = item.icon;
+                const isActive = customNavItems
+                  ? shellView === 'tab' && activeCustomNavId === item.id
+                  : shellView === 'tab' && activeTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      if (customNavItems && onCustomNavSelect) {
+                        setShellView('tab');
+                        onCustomNavSelect(item.id);
+                        setMobileMoreOpen(false);
+                        setSearchFocused(false);
+                      } else {
+                        navigateToTab(item.id as any);
+                      }
+                    }}
+                    className="relative w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-sm font-medium transition-all text-left"
+                    style={
+                      isActive
+                        ? {
+                            backgroundColor: 'var(--fernly-accent-soft)',
+                            color: 'var(--fernly-accent-text)',
+                            fontWeight: 700,
+                          }
+                        : {
+                            color: 'var(--fernly-text-muted)',
+                            fontWeight: 500,
+                          }
+                    }
+                  >
+                    {isActive && (
+                      <motion.span
+                        layoutId="fy-sidebar-rail"
+                        className="absolute left-0 top-1.5 bottom-1.5 w-1 rounded-r-full"
+                        style={{ backgroundColor: 'var(--fernly-accent)' }}
+                        transition={{ type: 'spring', bounce: 0, duration: 0.45 }}
+                      />
+                    )}
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      <Icon className="w-4 h-4 shrink-0" />
+                      <span className="truncate">{item.label}</span>
+                    </span>
+                    {item.pill && (
+                      <span
+                        className="text-[10px] font-bold px-1.5 py-0.5 rounded-full shrink-0"
+                        style={
+                          isActive
+                            ? {
+                                backgroundColor: 'var(--fernly-accent)',
+                                color: 'var(--fernly-accent-contrast)',
+                              }
+                            : {
+                                backgroundColor: 'var(--fernly-surface-muted)',
+                                color: 'var(--fernly-accent-text)',
+                              }
+                        }
+                      >
+                        {item.pill}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+
+              {/* Quizzes */}
+              {!hideQuizzesItem && (
+                <button
+                  type="button"
+                  onClick={() => openShellView('quizzes')}
+                className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-sm font-medium transition-all text-left"
+                style={
+                  shellView === 'quizzes'
+                    ? {
+                        backgroundColor: 'var(--fernly-accent-soft)',
+                        color: 'var(--fernly-accent-text)',
+                        fontWeight: 700,
+                      }
+                    : {
+                        color: 'var(--fernly-text-muted)',
+                        fontWeight: 500,
+                      }
+                }
+              >
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <ClipboardCheck className="w-4 h-4 shrink-0" />
+                  <span className="truncate">Quizzes</span>
+                </span>
+                {liveQuizzes.length > 0 && (
+                  <span
+                    className="text-[10px] font-bold px-1.5 py-0.5 rounded-full shrink-0"
+                    style={
+                      shellView === 'quizzes'
+                        ? {
+                            backgroundColor: 'var(--fernly-accent)',
+                            color: 'var(--fernly-accent-contrast)',
+                          }
+                        : {
+                            backgroundColor: 'var(--fernly-surface-muted)',
+                            color: 'var(--fernly-accent-text)',
+                          }
+                    }
+                  >
+                    {liveQuizzes.length}
+                  </span>
+                )}
+              </button>
+              )}
+            </nav>
+          </div>
+
+          {/* GENERAL */}
+          <div className="space-y-1.5">
+            <p
+              className="px-2.5 text-[11px] font-semibold uppercase tracking-wider"
+              style={{ color: 'var(--fernly-text-muted)' }}
+            >
+              General
+            </p>
+            <nav className="space-y-1" aria-label="General">
+              <button
+                type="button"
+                onClick={() => openShellView('settings')}
+                className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-sm font-medium transition-all text-left"
+                style={
+                  shellView === 'settings'
+                    ? {
+                        backgroundColor: 'var(--fernly-accent-soft)',
+                        color: 'var(--fernly-accent-text)',
+                        fontWeight: 700,
+                      }
+                    : {
+                        color: 'var(--fernly-text-muted)',
+                        fontWeight: 500,
+                      }
+                }
+              >
+                <Settings className="w-4 h-4 shrink-0" />
+                <span>Settings</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => openShellView('help')}
+                className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-sm font-medium transition-all text-left"
+                style={
+                  shellView === 'help'
+                    ? {
+                        backgroundColor: 'var(--fernly-accent-soft)',
+                        color: 'var(--fernly-accent-text)',
+                        fontWeight: 700,
+                      }
+                    : {
+                        color: 'var(--fernly-text-muted)',
+                        fontWeight: 500,
+                      }
+                }
+              >
+                <HelpCircle className="w-4 h-4 shrink-0" />
+                <span>Help</span>
+              </button>
+            </nav>
+          </div>
+        </div>
+
+        {/* Bottom Dark Textured Promo Card */}
+        <div className="pt-3">
+          <div className="relative overflow-hidden rounded-2xl bg-[#111614] text-white p-3.5 border border-white/10 shadow-sm">
+            <div
+              className="absolute inset-0 opacity-30 pointer-events-none"
+              style={{
+                backgroundImage:
+                  'repeating-linear-gradient(-45deg, rgba(255,255,255,0.08), rgba(255,255,255,0.08) 6px, transparent 6px, transparent 12px)',
+              }}
+            />
+            <div
+              className="absolute -right-6 -top-6 w-20 h-20 rounded-full opacity-35 blur-xl pointer-events-none"
+              style={{ backgroundColor: 'var(--fernly-accent)' }}
+            />
+            <div className="relative z-10 space-y-2">
+              <div
+                className="inline-flex items-center gap-1.5 text-[11px] font-extrabold"
+                style={{ color: 'var(--fernly-accent-text)' }}
+              >
+                <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                <span className="text-white">{promoCard?.badge || 'Live Hybrid Batches'}</span>
+              </div>
+              <p className="text-[11px] text-zinc-300 leading-snug">
+                {promoCard?.description || 'Pratap Vihar, Ghaziabad & Interactive Online Classes.'}
+              </p>
+              {promoCard?.onCtaClick ? (
+                <button
+                  type="button"
+                  onClick={promoCard.onCtaClick}
+                  className="w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-sm font-medium text-white transition-opacity hover:opacity-95 cursor-pointer"
+                  style={{ backgroundColor: 'var(--fernly-accent)' }}
+                >
+                  <span>{promoCard.ctaLabel}</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              ) : (
+                <a
+                  href="tel:9582774387"
+                  className="w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-sm font-medium text-white transition-opacity hover:opacity-95"
+                  style={{ backgroundColor: 'var(--fernly-accent)' }}
+                >
+                  <span>Book Free Demo</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </a>
+              )}
+            </div>
+          </div>
+        </div>
+      </motion.aside>
+
+      {/* MAIN WORKSPACE COLUMN (offset 234px on desktop for floating 220px sidebar + gap) */}
+      <div className="flex-1 min-w-0 flex flex-col md:pl-[234px] gap-3 sm:gap-3.5 p-2 sm:p-3 md:p-0 pb-24 md:pb-0">
+        {/* FLOATING CURVED TOP UTILITY BAR */}
+        <motion.header
+          initial={{ opacity: 0, y: -14 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1], delay: 0.06 }}
+          className="sticky top-0 sm:top-3.5 z-20 h-14 sm:h-16 rounded-2xl sm:rounded-3xl border px-2.5 sm:px-6 flex items-center justify-between gap-2 sm:gap-3 shadow-2xs transition-colors no-print"
+          style={{
+            backgroundColor: 'var(--fernly-surface)',
+            borderColor: 'var(--fernly-border)',
+          }}
+        >
+          {/* Mobile Brand Mark */}
+          <button
+            type="button"
+            onClick={() => navigateToTab('dashboard')}
+            className="flex md:hidden items-center gap-2 shrink-0"
+            aria-label="Fuzion Academy Home"
+          >
+            <div
+              className="w-8 h-8 rounded-lg border p-0.5 overflow-hidden"
+              style={{
+                backgroundColor: 'var(--fernly-surface-muted)',
+                borderColor: 'var(--fernly-border)',
+              }}
+            >
+              <img
+                src="/fuzion-logo.jpg"
+                alt="Fuzion Academy"
+                className="w-full h-full object-contain mix-blend-multiply dark:invert dark:mix-blend-screen"
+              />
+            </div>
+          </button>
+
+          {/* Search Input with Cmd+F badge */}
+          <div ref={searchBoxRef} className="relative flex-1 max-w-md">
+            <form onSubmit={handleSearchSubmit}>
+              <Search
+                className="w-3.5 h-3.5 sm:w-4 sm:h-4 absolute left-3 sm:left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                style={{ color: 'var(--fernly-text-muted)' }}
+              />
+              <input
+                ref={searchInputRef}
+                type="text"
+                value={searchQuery}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  setSearchFocused(true);
+                  onSearchChange?.(e.target.value);
+                }}
+                onFocus={() => setSearchFocused(true)}
+                placeholder={searchPlaceholder}
+                className="w-full pl-8 sm:pl-9 pr-3 sm:pr-14 py-1.5 sm:py-2 rounded-xl border text-xs sm:text-sm font-normal focus:outline-none transition-colors"
+                style={{
+                  backgroundColor: 'var(--fernly-canvas)',
+                  borderColor: 'var(--fernly-border)',
+                  color: 'var(--fernly-text)',
+                }}
+              />
+              <kbd
+                className="hidden sm:inline-flex items-center px-1.5 py-0.5 rounded-md border text-[10px] font-semibold absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                style={{
+                  backgroundColor: 'var(--fernly-surface)',
+                  borderColor: 'var(--fernly-border)',
+                  color: 'var(--fernly-text-muted)',
+                }}
+              >
+                ⌘F
+              </kbd>
+            </form>
+
+            {searchFocused && filteredQuickJumps.length > 0 && (
+              <div
+                className="absolute left-0 right-0 mt-1.5 rounded-2xl border shadow-lg p-1.5 z-50"
+                style={{
+                  backgroundColor: 'var(--fernly-surface)',
+                  borderColor: 'var(--fernly-border)',
+                }}
+              >
+                {filteredQuickJumps.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      item.action();
+                      setSearchQuery('');
+                    }}
+                    className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs hover:opacity-90 transition-colors text-left"
+                    style={{ color: 'var(--fernly-text)' }}
+                  >
+                    <span className="font-medium truncate">{item.label}</span>
+                    <span
+                      className="text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0"
+                      style={{
+                        backgroundColor: 'var(--fernly-accent-soft)',
+                        color: 'var(--fernly-accent-text)',
+                      }}
+                    >
+                      {item.category}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Right Controls: Theme Toggle, NotificationBell, User Profile Pill */}
+          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={toggleTheme}
+              className="p-1.5 sm:p-2 rounded-xl border transition-colors"
+              style={{
+                backgroundColor: 'var(--fernly-canvas)',
+                borderColor: 'var(--fernly-border)',
+                color: 'var(--fernly-text)',
+              }}
+              title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+              aria-label={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+            >
+              {theme === 'dark' ? (
+                <Sun className="w-4 h-4 text-amber-400" />
+              ) : (
+                <Moon className="w-4 h-4" />
+              )}
+            </button>
+
+            <NotificationBell />
+
+            {customUserBadge ? (
+              <div
+                className="flex items-center gap-1 sm:gap-1.5 pl-1.5 sm:pl-2 border-l"
+                style={{ borderColor: 'var(--fernly-border)' }}
+              >
+                <div
+                  className="flex items-center gap-2 p-1 sm:px-2.5 sm:py-1.5 rounded-full border transition-colors"
+                  style={{
+                    backgroundColor: 'var(--fernly-canvas)',
+                    borderColor: 'var(--fernly-border)',
+                  }}
+                >
+                  <div
+                    className="w-7 h-7 rounded-full overflow-hidden flex items-center justify-center font-bold text-[11px] shrink-0"
+                    style={{
+                      backgroundColor: 'var(--fernly-accent)',
+                      color: 'var(--fernly-accent-contrast)',
+                    }}
+                  >
+                    {customUserBadge.name
+                      .trim()
+                      .split(/\s+/)
+                      .filter(Boolean)
+                      .slice(0, 2)
+                      .map((part) => part[0])
+                      .join('')
+                      .toUpperCase() || 'FA'}
+                  </div>
+                  <div className="hidden sm:block text-left leading-tight max-w-[130px]">
+                    <p className="text-xs font-bold truncate">{customUserBadge.name}</p>
+                    <p
+                      className="text-[10px] uppercase font-semibold truncate"
+                      style={{ color: 'var(--fernly-accent-text)' }}
+                    >
+                      {customUserBadge.roleLabel}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={customUserBadge.onLogout}
+                  className="p-2 rounded-xl border text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors cursor-pointer"
+                  style={{ borderColor: 'var(--fernly-border)' }}
+                  title="Sign Out"
+                  aria-label="Sign Out"
+                >
+                  <LogOut className="w-4 h-4" />
+                </button>
+              </div>
+            ) : currentUser ? (
+              <div
+                className="flex items-center gap-1 sm:gap-1.5 pl-1.5 sm:pl-2 border-l"
+                style={{ borderColor: 'var(--fernly-border)' }}
+              >
+                <Link
+                  href={portalUrl}
+                  className="flex items-center gap-2 p-1 sm:px-2.5 sm:py-1.5 rounded-full border transition-colors"
+                  style={{
+                    backgroundColor: 'var(--fernly-canvas)',
+                    borderColor: 'var(--fernly-border)',
+                  }}
+                >
+                  <div
+                    className="w-7 h-7 rounded-full overflow-hidden flex items-center justify-center font-bold text-[11px] shrink-0"
+                    style={{
+                      backgroundColor: 'var(--fernly-accent)',
+                      color: 'var(--fernly-accent-contrast)',
+                    }}
+                  >
+                    {currentUser.avatar ? (
+                      <img
+                        src={currentUser.avatar}
+                        alt={currentUser.name || 'User'}
+                        className="w-full h-full object-cover"
+                      />
+                    ) : currentUser.name ? (
+                      currentUser.name.slice(0, 2).toUpperCase()
+                    ) : (
+                      'FA'
+                    )}
+                  </div>
+                  <div className="hidden sm:block text-left leading-tight max-w-[130px]">
+                    <p className="text-xs font-bold truncate">{currentUser.name}</p>
+                    <p
+                      className="text-[10px] uppercase font-semibold truncate"
+                      style={{ color: 'var(--fernly-accent-text)' }}
+                    >
+                      {currentUser.role}
+                      {currentUser.studentCode ? ` • ${currentUser.studentCode}` : ''}
+                    </p>
+                  </div>
+                </Link>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await logout();
+                  }}
+                  className="p-2 rounded-xl border text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors"
+                  style={{ borderColor: 'var(--fernly-border)' }}
+                  title="Sign Out"
+                  aria-label="Sign Out"
+                >
+                  <LogOut className="w-4 h-4" />
+                </button>
+              </div>
+            ) : (
+              <Link
+                href="/auth"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-bold text-white shadow-sm transition-opacity hover:opacity-95"
+                style={{ backgroundColor: 'var(--fernly-accent)' }}
+              >
+                <LogIn className="w-3.5 h-3.5" />
+                <span>Login / Portals</span>
+              </Link>
+            )}
+          </div>
+        </motion.header>
+
+        {/* FLOATING CURVED MAIN CONTENT AREA */}
+        <main
+          className="flex-1 w-full rounded-2xl sm:rounded-3xl border px-3 sm:px-6 lg:px-7 py-4 sm:py-6 shadow-2xs transition-colors"
+          style={{
+            backgroundColor: 'var(--fernly-canvas)',
+            borderColor: 'var(--fernly-border)',
+          }}
+        >
+          <motion.div
+            key={shellView === 'tab' ? activeTab : shellView}
+            initial={{ opacity: 0, y: 4 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.14, ease: 'easeOut' }}
+          >
+          {shellView === 'quizzes' ? (
+            <section className="max-w-5xl mx-auto space-y-6">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h1 className="text-2xl font-extrabold tracking-tight">Batch Quizzes &amp; Mastery Tests</h1>
+                  <p className="text-xs mt-0.5" style={{ color: 'var(--fernly-text-muted)' }}>
+                    Active quizzes for {currentUser?.batch || studentBatch} and All Batches.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => navigateToTab('dashboard')}
+                  className="px-3.5 py-1.5 rounded-xl border text-xs font-semibold transition-colors"
+                  style={{
+                    backgroundColor: 'var(--fernly-surface)',
+                    borderColor: 'var(--fernly-border)',
+                  }}
+                >
+                  &larr; Back to Dashboard
+                </button>
+              </div>
+
+              {quizzesLoading && liveQuizzes.length === 0 ? (
+                <div
+                  className="rounded-2xl border p-8 text-center text-xs"
+                  style={{
+                    backgroundColor: 'var(--fernly-surface)',
+                    borderColor: 'var(--fernly-border)',
+                    color: 'var(--fernly-text-muted)',
+                  }}
+                >
+                  Loading active quizzes...
+                </div>
+              ) : liveQuizzes.length === 0 ? (
+                <div
+                  className="rounded-2xl border p-8 text-center text-xs"
+                  style={{
+                    backgroundColor: 'var(--fernly-surface)',
+                    borderColor: 'var(--fernly-border)',
+                    color: 'var(--fernly-text-muted)',
+                  }}
+                >
+                  No quizzes assigned for your batch right now.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {liveQuizzes.map((quiz: any) => (
+                    <div
+                      key={quiz.id}
+                      className="rounded-2xl border p-5 flex flex-col justify-between gap-4"
+                      style={{
+                        backgroundColor: 'var(--fernly-surface)',
+                        borderColor: 'var(--fernly-border)',
+                      }}
+                    >
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span
+                            className="text-[10px] font-bold uppercase px-2.5 py-0.5 rounded-full"
+                            style={{
+                              backgroundColor: 'var(--fernly-accent-soft)',
+                              color: 'var(--fernly-accent-text)',
+                            }}
+                          >
+                            {quiz.batch || 'All Batches'}
+                          </span>
+                          <span className="text-[11px] font-semibold" style={{ color: 'var(--fernly-text-muted)' }}>
+                            {quiz.questions || 15} Questions
+                          </span>
+                        </div>
+                        <h3 className="text-sm font-extrabold leading-snug">{quiz.title}</h3>
+                      </div>
+
+                      <div className="space-y-3 pt-2 border-t" style={{ borderColor: 'var(--fernly-border)' }}>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <a
+                              href={
+                                typeof quiz.url === 'string' && quiz.url.startsWith('https://')
+                                  ? quiz.url
+                                  : '#'
+                              }
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-bold transition-opacity hover:opacity-90"
+                              style={{
+                                backgroundColor: 'var(--fernly-accent)',
+                                color: 'var(--fernly-accent-contrast)',
+                              }}
+                            >
+                              <span>Start Quiz</span>
+                              <ExternalLink className="w-3.5 h-3.5" />
+                            </a>
+
+                            {currentUser?.role === 'student' && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setLoggingQuizId(loggingQuizId === quiz.id ? null : quiz.id);
+                                  setQuizScoreInput('');
+                                }}
+                                className="inline-flex items-center gap-1 px-3.5 py-2 rounded-full border text-xs font-semibold hover:opacity-85 transition-opacity cursor-pointer"
+                                style={{
+                                  backgroundColor: 'var(--fernly-canvas)',
+                                  borderColor: 'var(--fernly-border)',
+                                }}
+                              >
+                                <Check className="w-3.5 h-3.5" style={{ color: 'var(--fernly-accent-text)' }} />
+                                <span>
+                                  {loggedQuizMap[quiz.id]
+                                    ? `Saved: ${loggedQuizMap[quiz.id].score}/${loggedQuizMap[quiz.id].total}`
+                                    : 'Log Score'}
+                                </span>
+                              </button>
+                            )}
+                          </div>
+
+                          {showFacultyPortal && (
+                            <button
+                              type="button"
+                              onClick={() => navigateToTab('faculty')}
+                              className="text-[11px] font-semibold hover:underline"
+                              style={{ color: 'var(--fernly-accent-text)' }}
+                            >
+                              Manage in Faculty Portal
+                            </button>
+                          )}
+                        </div>
+
+                        {loggingQuizId === quiz.id && currentUser?.role === 'student' && (
+                          <div
+                            className="p-3 rounded-xl border flex flex-wrap items-center gap-2 text-xs"
+                            style={{
+                              backgroundColor: 'var(--fernly-canvas)',
+                              borderColor: 'var(--fernly-border)',
+                            }}
+                          >
+                            <label className="font-semibold" style={{ color: 'var(--fernly-text-muted)' }}>
+                              Your Score:
+                            </label>
+                            <input
+                              type="number"
+                              min={0}
+                              max={Number(quiz.questions) || 15}
+                              placeholder={`0–${Number(quiz.questions) || 15}`}
+                              value={quizScoreInput}
+                              onChange={(e) => setQuizScoreInput(e.target.value)}
+                              className="w-20 px-2.5 py-1.5 rounded-lg border text-xs font-bold tabular-nums focus:outline-none"
+                              style={{
+                                backgroundColor: 'var(--fernly-surface)',
+                                borderColor: 'var(--fernly-border)',
+                              }}
+                            />
+                            <span className="font-semibold" style={{ color: 'var(--fernly-text-muted)' }}>
+                              / {Number(quiz.questions) || 15}
+                            </span>
+                            <button
+                              type="button"
+                              disabled={quizSubmitting || quizScoreInput === ''}
+                              onClick={() => handleLogQuizScore(quiz)}
+                              className="ml-auto px-3.5 py-1.5 rounded-lg text-white font-bold text-xs disabled:opacity-45 cursor-pointer"
+                              style={{ backgroundColor: 'var(--fernly-accent)' }}
+                            >
+                              {quizSubmitting ? 'Saving...' : 'Save Score'}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          ) : shellView === 'settings' ? (
+            <section className="max-w-4xl mx-auto space-y-6">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h1 className="text-2xl font-extrabold tracking-tight">Settings</h1>
+                  <p className="text-xs mt-0.5" style={{ color: 'var(--fernly-text-muted)' }}>
+                    Manage your profile, notification preferences, and Fernly appearance.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShellView('tab')}
+                  className="px-3.5 py-1.5 rounded-xl border text-xs font-semibold transition-colors"
+                  style={{
+                    backgroundColor: 'var(--fernly-surface)',
+                    borderColor: 'var(--fernly-border)',
+                  }}
+                >
+                  Back to Workspace
+                </button>
+              </div>
+
+              {/* Settings Sub-tabs */}
+              <div
+                className="inline-flex items-center gap-1 p-1 rounded-2xl border"
+                style={{
+                  backgroundColor: 'var(--fernly-surface)',
+                  borderColor: 'var(--fernly-border)',
+                }}
+              >
+                {(
+                  [
+                    { id: 'profile', label: 'Profile', icon: User },
+                    { id: 'notifications', label: 'Notifications', icon: Bell },
+                    { id: 'appearance', label: 'Appearance', icon: Palette },
+                  ] as const
+                ).map((sub) => {
+                  const Icon = sub.icon;
+                  const active = settingsSubTab === sub.id;
+                  return (
+                    <button
+                      key={sub.id}
+                      type="button"
+                      onClick={() => setSettingsSubTab(sub.id)}
+                      className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition-all"
+                      style={
+                        active
+                          ? {
+                              backgroundColor: 'var(--fernly-accent)',
+                              color: 'var(--fernly-accent-contrast)',
+                            }
+                          : { color: 'var(--fernly-text-muted)' }
+                      }
+                    >
+                      <Icon className="w-3.5 h-3.5" />
+                      <span>{sub.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Sub-tab 1: Profile */}
+              {settingsSubTab === 'profile' && (
+                <div
+                  className="rounded-2xl border p-6 space-y-5"
+                  style={{
+                    backgroundColor: 'var(--fernly-surface)',
+                    borderColor: 'var(--fernly-border)',
+                  }}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-4">
+                    <div className="flex items-center gap-3.5">
+                      <ProfilePhotoPicker name={displayName} size="lg" showButton />
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h2 className="text-base font-extrabold">{displayName}</h2>
+                          {(currentUser?.role === 'student' || currentUser?.studentCode) && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (currentUser?.studentCode) {
+                                  navigator.clipboard?.writeText(currentUser.studentCode).catch(() => {});
+                                }
+                              }}
+                              title="Copy Student Code"
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold cursor-pointer"
+                              style={{
+                                backgroundColor: 'var(--fernly-accent-soft)',
+                                color: 'var(--fernly-accent-text)',
+                              }}
+                            >
+                              <span>{currentUser?.studentCode || 'Assigning Code...'}</span>
+                              {currentUser?.studentCode && <Copy className="w-3 h-3" />}
+                            </button>
+                          )}
+                        </div>
+                        <p className="text-xs" style={{ color: 'var(--fernly-text-muted)' }}>
+                          {currentUser?.email || `${displayBatch} • CEFR ${displayCefr}`}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => navigateToTab('profile')}
+                        className="px-3.5 py-2 rounded-xl text-xs font-bold text-white"
+                        style={{ backgroundColor: 'var(--fernly-accent)' }}
+                      >
+                        View Certificates &amp; Stats
+                      </button>
+                      <Link
+                        href={portalUrl}
+                        className="inline-flex items-center gap-1 px-3.5 py-2 rounded-xl border text-xs font-semibold"
+                        style={{ borderColor: 'var(--fernly-border)' }}
+                      >
+                        <span>{currentUser ? 'Open Portal' : 'Login / Portals'}</span>
+                        <ExternalLink className="w-3.5 h-3.5" />
+                      </Link>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 pt-2">
+                    {[
+                      ...(currentUser?.role === 'student' || currentUser?.studentCode
+                        ? [
+                            {
+                              label: 'Student Code',
+                              value: currentUser?.studentCode || 'Assigning...',
+                            },
+                          ]
+                        : []),
+                      { label: 'Level', value: `Lv ${displayLevel}` },
+                      { label: 'CEFR Track', value: displayCefr },
+                      { label: 'Total XP', value: `${displayXp.toLocaleString()} XP` },
+                      { label: 'Streak', value: `${displayStreak} Days` },
+                    ].map((stat) => (
+                      <div
+                        key={stat.label}
+                        className="rounded-xl border p-3"
+                        style={{
+                          backgroundColor: 'var(--fernly-canvas)',
+                          borderColor: 'var(--fernly-border)',
+                        }}
+                      >
+                        <p className="text-[11px]" style={{ color: 'var(--fernly-text-muted)' }}>
+                          {stat.label}
+                        </p>
+                        <p className="text-sm font-extrabold mt-0.5">{stat.value}</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Sub-tab 2: Notifications */}
+              {settingsSubTab === 'notifications' && (
+                <div
+                  className="rounded-2xl border p-6 space-y-4"
+                  style={{
+                    backgroundColor: 'var(--fernly-surface)',
+                    borderColor: 'var(--fernly-border)',
+                  }}
+                >
+                  {(
+                    [
+                      {
+                        key: 'sessionReminders',
+                        title: 'Daily Speaking Reminders',
+                        desc: 'Gentle nudge to complete your 15-minute daily speaking goal.',
+                      },
+                      {
+                        key: 'homeworkAlerts',
+                        title: 'Homework & Quiz Alerts',
+                        desc: 'Notify when faculty assigns new practice tasks or quizzes.',
+                      },
+                      {
+                        key: 'batchAnnouncements',
+                        title: 'Live Hybrid Batch Updates',
+                        desc: 'Schedule updates for Pratap Vihar offline & online batches.',
+                      },
+                      ...(FEATURE_FLAGS.SPEAKING_LAB_ENABLED
+                        ? [
+                            {
+                              key: 'speakingFeedback' as const,
+                              title: 'AI Speaking Lab Reports',
+                              desc: 'Instant summary when pronunciation and grammar analysis finishes.',
+                            },
+                          ]
+                        : []),
+                    ] as Array<{ key: keyof typeof notifPrefs; title: string; desc: string }>
+                  ).map((pref) => {
+                    const enabled = notifPrefs[pref.key];
+                    return (
+                      <div
+                        key={pref.key}
+                        className="flex items-center justify-between gap-4 py-2.5 border-b last:border-b-0"
+                        style={{ borderColor: 'var(--fernly-border)' }}
+                      >
+                        <div>
+                          <p className="text-sm font-bold">{pref.title}</p>
+                          <p className="text-xs" style={{ color: 'var(--fernly-text-muted)' }}>
+                            {pref.desc}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={enabled}
+                          onClick={() => handleToggleNotifPref(pref.key)}
+                          className="w-11 h-6 rounded-full p-0.5 transition-colors shrink-0"
+                          style={{
+                            backgroundColor: enabled
+                              ? 'var(--fernly-accent)'
+                              : 'var(--fernly-border)',
+                          }}
+                        >
+                          <span
+                            className={`block w-5 h-5 rounded-full bg-white shadow transition-transform ${
+                              enabled ? 'translate-x-5' : 'translate-x-0'
+                            }`}
+                          />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Sub-tab 3: Appearance */}
+              {settingsSubTab === 'appearance' && (
+                <div className="space-y-5">
+                  <div
+                    className="rounded-2xl border p-6 space-y-4"
+                    style={{
+                      backgroundColor: 'var(--fernly-surface)',
+                      borderColor: 'var(--fernly-border)',
+                    }}
+                  >
+                    <div>
+                      <h2 className="text-sm font-extrabold">Theme Mode</h2>
+                      <p className="text-xs" style={{ color: 'var(--fernly-text-muted)' }}>
+                        Switch between Warm Calm Light (#F7F6F3) and Deep Obsidian Dark (#0B0E0D).
+                      </p>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <button
+                        type="button"
+                        onClick={() => setTheme('light')}
+                        className="flex items-center justify-between p-4 rounded-2xl border text-left transition-all"
+                        style={{
+                          backgroundColor: '#F7F6F3',
+                          color: '#141816',
+                          borderColor:
+                            theme === 'light' ? 'var(--fernly-accent)' : '#E6E4DD',
+                          boxShadow:
+                            theme === 'light'
+                              ? '0 0 0 2px var(--fernly-accent-soft)'
+                              : 'none',
+                        }}
+                      >
+                        <div className="flex items-center gap-3">
+                          <Sun className="w-5 h-5 text-amber-600" />
+                          <div>
+                            <p className="text-xs font-extrabold">Light Mode</p>
+                            <p className="text-[11px] text-zinc-600">Warm calm canvas</p>
+                          </div>
+                        </div>
+                        {theme === 'light' && (
+                          <Check className="w-4 h-4" style={{ color: 'var(--fernly-accent)' }} />
+                        )}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setTheme('dark')}
+                        className="flex items-center justify-between p-4 rounded-2xl border text-left transition-all"
+                        style={{
+                          backgroundColor: '#0B0E0D',
+                          color: '#F1F5F3',
+                          borderColor:
+                            theme === 'dark' ? 'var(--fernly-accent)' : '#242B28',
+                          boxShadow:
+                            theme === 'dark'
+                              ? '0 0 0 2px var(--fernly-accent-soft)'
+                              : 'none',
+                        }}
+                      >
+                        <div className="flex items-center gap-3">
+                          <Moon className="w-5 h-5 text-amber-300" />
+                          <div>
+                            <p className="text-xs font-extrabold">Dark Mode</p>
+                            <p className="text-[11px] text-zinc-400">Low-glare studio dark</p>
+                          </div>
+                        </div>
+                        {theme === 'dark' && (
+                          <Check className="w-4 h-4" style={{ color: 'var(--fernly-accent-text)' }} />
+                        )}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div
+                    className="rounded-2xl border p-6 space-y-4"
+                    style={{
+                      backgroundColor: 'var(--fernly-surface)',
+                      borderColor: 'var(--fernly-border)',
+                    }}
+                  >
+                    <div>
+                      <h2 className="text-sm font-extrabold">Fernly Accent Palette</h2>
+                      <p className="text-xs" style={{ color: 'var(--fernly-text-muted)' }}>
+                        Personalize active pills, progress indicators, and highlights.
+                      </p>
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                      {ACCENT_OPTIONS.map((opt) => {
+                        const selected = accent === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => handleSelectAccent(opt.id)}
+                            className="p-3.5 rounded-2xl border text-left transition-all space-y-2"
+                            style={{
+                              backgroundColor: 'var(--fernly-canvas)',
+                              borderColor: selected ? opt.hex : 'var(--fernly-border)',
+                            }}
+                          >
+                            <div className="flex items-center justify-between">
+                              <span
+                                className="w-6 h-6 rounded-full inline-block shadow-sm"
+                                style={{ backgroundColor: opt.hex }}
+                              />
+                              {selected && (
+                                <Check className="w-4 h-4" style={{ color: opt.hex }} />
+                              )}
+                            </div>
+                            <div>
+                              <p className="text-xs font-extrabold">{opt.label}</p>
+                              <p
+                                className="text-[10px]"
+                                style={{ color: 'var(--fernly-text-muted)' }}
+                              >
+                                {opt.description}
+                              </p>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </section>
+          ) : shellView === 'help' ? (
+            <section className="max-w-4xl mx-auto space-y-6">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h1 className="text-2xl font-extrabold tracking-tight">Help &amp; Support</h1>
+                  <p className="text-xs mt-0.5" style={{ color: 'var(--fernly-text-muted)' }}>
+                    Fuzion Academy FAQ and direct academic helpline.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShellView('tab')}
+                  className="px-3.5 py-1.5 rounded-xl border text-xs font-semibold transition-colors"
+                  style={{
+                    backgroundColor: 'var(--fernly-surface)',
+                    borderColor: 'var(--fernly-border)',
+                  }}
+                >
+                  Back to Workspace
+                </button>
+              </div>
+
+              {/* Helpline Banner */}
+              <div className="relative overflow-hidden rounded-2xl bg-[#111614] text-white p-6 border border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="fernly-stripes absolute inset-0 opacity-30 pointer-events-none" />
+                <div className="relative z-10 space-y-1.5">
+                  <p className="text-xs font-bold uppercase tracking-wider text-emerald-300">
+                    Fuzion Academy Helpline
+                  </p>
+                  <h2 className="text-lg font-extrabold">
+                    Need batch guidance or demo scheduling?
+                  </h2>
+                  <p className="text-xs text-zinc-300 flex items-center gap-1.5">
+                    <MapPin className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                    <span>
+                      Sector-11, Pratap Vihar, Ghaziabad • Founder: Praveen Singh Rawat
+                    </span>
+                  </p>
+                </div>
+                <a
+                  href="tel:9582774387"
+                  className="relative z-10 inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl text-xs font-extrabold text-white shrink-0 shadow-sm hover:opacity-95"
+                  style={{ backgroundColor: 'var(--fernly-accent)' }}
+                >
+                  <Phone className="w-4 h-4" />
+                  <span>Call 9582774387</span>
+                </a>
+              </div>
+
+              {/* FAQ Accordion */}
+              <div
+                className="rounded-2xl border divide-y"
+                style={{
+                  backgroundColor: 'var(--fernly-surface)',
+                  borderColor: 'var(--fernly-border)',
+                }}
+              >
+                {ACADEMY_FAQS.map((faq, idx) => {
+                  const isOpen = openFaqIndex === idx;
+                  return (
+                    <div
+                      key={faq.q}
+                      className="p-4 sm:p-5"
+                      style={{ borderColor: 'var(--fernly-border)' }}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setOpenFaqIndex(isOpen ? null : idx)}
+                        className="w-full flex items-center justify-between gap-3 text-left"
+                      >
+                        <span className="text-sm font-bold">{faq.q}</span>
+                        {isOpen ? (
+                          <ChevronUp className="w-4 h-4 shrink-0" />
+                        ) : (
+                          <ChevronDown className="w-4 h-4 shrink-0" />
+                        )}
+                      </button>
+                      {isOpen && (
+                        <p
+                          className="text-xs leading-relaxed mt-2.5"
+                          style={{ color: 'var(--fernly-text-muted)' }}
+                        >
+                          {faq.a}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          ) : (
+            children
+          )}
+          </motion.div>
+        </main>
+      </div>
+
+      {/* MOBILE COLLAPSIBLE BOTTOM NAV (<768px) */}
+      <div className="md:hidden fixed bottom-0 inset-x-0 z-40 no-print">
+        {mobileMoreOpen && (
+          <div
+            className="mx-3 mb-2 rounded-2xl border p-3 shadow-xl space-y-2"
+            style={{
+              backgroundColor: 'var(--fernly-surface)',
+              borderColor: 'var(--fernly-border)',
+            }}
+          >
+            <div className="flex items-center justify-between px-1 pb-1">
+              <span
+                className="text-[11px] font-bold uppercase tracking-wider"
+                style={{ color: 'var(--fernly-text-muted)' }}
+              >
+                More Menu
+              </span>
+              <button
+                type="button"
+                onClick={() => setMobileMoreOpen(false)}
+                className="p-1 rounded-lg"
+                aria-label="Close menu"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={() => navigateToTab('leaderboard')}
+                className="flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold border"
+                style={{ borderColor: 'var(--fernly-border)' }}
+              >
+                <Trophy className="w-4 h-4" />
+                <span>Leaderboard</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => openShellView('quizzes')}
+                className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs font-semibold border"
+                style={{ borderColor: 'var(--fernly-border)' }}
+              >
+                <span className="flex items-center gap-2">
+                  <ClipboardCheck className="w-4 h-4" />
+                  <span>Quizzes</span>
+                </span>
+                {liveQuizzes.length > 0 && (
+                  <span
+                    className="text-[10px] font-bold px-1.5 py-0.5 rounded-full"
+                    style={{
+                      backgroundColor: 'var(--fernly-accent-soft)',
+                      color: 'var(--fernly-accent-text)',
+                    }}
+                  >
+                    {liveQuizzes.length}
+                  </span>
+                )}
+              </button>
+              {showFacultyPortal && (
+                <button
+                  type="button"
+                  onClick={() => navigateToTab('faculty')}
+                  className="flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold border"
+                  style={{ borderColor: 'var(--fernly-border)' }}
+                >
+                  <ShieldCheck className="w-4 h-4" />
+                  <span>Faculty Portal</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => openShellView('settings')}
+                className="flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold border"
+                style={{ borderColor: 'var(--fernly-border)' }}
+              >
+                <Settings className="w-4 h-4" />
+                <span>Settings</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => openShellView('help')}
+                className="flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold border"
+                style={{ borderColor: 'var(--fernly-border)' }}
+              >
+                <HelpCircle className="w-4 h-4" />
+                <span>Help</span>
+              </button>
+            </div>
+            <a
+              href="tel:9582774387"
+              className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl bg-[#111614] text-white text-xs font-bold"
+            >
+              <span className="flex items-center gap-1.5">
+                <Sparkles className="w-3.5 h-3.5" style={{ color: 'var(--fernly-accent-text)' }} />
+                Live Hybrid Batches
+              </span>
+              <span
+                className="px-2.5 py-1 rounded-lg text-[11px]"
+                style={{ backgroundColor: 'var(--fernly-accent)' }}
+              >
+                Book Free Demo
+              </span>
+            </a>
+          </div>
+        )}
+
+        <nav
+          className="border-t px-2 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] flex items-center justify-around backdrop-blur-md"
+          style={{
+            backgroundColor: 'var(--fernly-surface)',
+            borderColor: 'var(--fernly-border)',
+          }}
+          aria-label="Mobile Navigation"
+        >
+          {(customNavItems
+            ? customNavItems.slice(0, 4).map((it) => ({
+                id: it.id,
+                label: it.label.split(' ')[0],
+                icon: it.icon,
+              }))
+            : [
+                { id: 'dashboard' as const, label: 'Home', icon: LayoutDashboard },
+                { id: 'games' as const, label: 'Games', icon: Gamepad2 },
+                ...(FEATURE_FLAGS.SPEAKING_LAB_ENABLED
+                  ? [{ id: 'speaking' as const, label: 'Speaking', icon: Mic }]
+                  : [{ id: 'leaderboard' as const, label: 'Ranks', icon: Trophy }]),
+                { id: 'materials' as const, label: 'Library', icon: BookOpen },
+              ]
+          ).map((item) => {
+            const Icon = item.icon;
+            const active = customNavItems
+              ? shellView === 'tab' && activeCustomNavId === item.id
+              : shellView === 'tab' && activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  if (customNavItems && onCustomNavSelect) {
+                    setShellView('tab');
+                    onCustomNavSelect(item.id);
+                    setMobileMoreOpen(false);
+                  } else {
+                    navigateToTab(item.id as any);
+                  }
+                }}
+                className="flex flex-col items-center gap-0.5 px-2.5 py-1 rounded-xl text-[10px] font-semibold"
+                style={{
+                  color: active ? 'var(--fernly-accent-text)' : 'var(--fernly-text-muted)',
+                }}
+              >
+                <Icon className="w-4 h-4" />
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            onClick={() => setMobileMoreOpen((v) => !v)}
+            className="flex flex-col items-center gap-0.5 px-2.5 py-1 rounded-xl text-[10px] font-semibold"
+            style={{
+              color:
+                mobileMoreOpen || shellView !== 'tab'
+                  ? 'var(--fernly-accent-text)'
+                  : 'var(--fernly-text-muted)',
+            }}
+          >
+            <MoreHorizontal className="w-4 h-4" />
+            <span>More</span>
+          </button>
+        </nav>
+      </div>
+    </div>
+    </MotionConfig>
+  );
+}

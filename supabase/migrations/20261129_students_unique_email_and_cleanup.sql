@@ -35,17 +35,18 @@ WHERE a.ctid > b.ctid
 CREATE UNIQUE INDEX IF NOT EXISTS students_email_unique_idx
   ON public.students (LOWER(email));
 
--- 4. Enable Row Level Security & policies (SELECT-only for public; writes restricted to service_role)
+-- 4. Enable Row Level Security & policies (all access restricted to service_role)
 ALTER TABLE public.students ENABLE ROW LEVEL SECURITY;
 
+DROP POLICY IF EXISTS "Public read students" ON public.students;
 DROP POLICY IF EXISTS "Public insert students" ON public.students;
 DROP POLICY IF EXISTS "Public update students" ON public.students;
 DROP POLICY IF EXISTS "Public delete students" ON public.students;
 
 DO $$
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'students' AND policyname = 'Public read students') THEN
-    CREATE POLICY "Public read students" ON public.students FOR SELECT USING (true);
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'students' AND policyname = 'Service role read students') THEN
+    CREATE POLICY "Service role read students" ON public.students FOR SELECT TO service_role USING (true);
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'students' AND policyname = 'Service role insert students') THEN
     CREATE POLICY "Service role insert students" ON public.students FOR INSERT TO service_role WITH CHECK (true);
@@ -85,14 +86,15 @@ CREATE UNIQUE INDEX IF NOT EXISTS user_accounts_email_unique_idx
 
 ALTER TABLE public.user_accounts ENABLE ROW LEVEL SECURITY;
 
+DROP POLICY IF EXISTS "Public read user_accounts" ON public.user_accounts;
 DROP POLICY IF EXISTS "Public insert user_accounts" ON public.user_accounts;
 DROP POLICY IF EXISTS "Public update user_accounts" ON public.user_accounts;
 DROP POLICY IF EXISTS "Public delete user_accounts" ON public.user_accounts;
 
 DO $$
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'user_accounts' AND policyname = 'Public read user_accounts') THEN
-    CREATE POLICY "Public read user_accounts" ON public.user_accounts FOR SELECT USING (true);
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'user_accounts' AND policyname = 'Service role read user_accounts') THEN
+    CREATE POLICY "Service role read user_accounts" ON public.user_accounts FOR SELECT TO service_role USING (true);
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'user_accounts' AND policyname = 'Service role insert user_accounts') THEN
     CREATE POLICY "Service role insert user_accounts" ON public.user_accounts FOR INSERT TO service_role WITH CHECK (true);

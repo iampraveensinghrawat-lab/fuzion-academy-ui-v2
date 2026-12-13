@@ -38,18 +38,20 @@ export function safeErrorResponse(
   // Allow explicit client-safe 4xx messages while stripping potential internal leaks
   if (status < 500 && error instanceof Error && error.message) {
     const rawMsg = error.message;
-    // Check if the message contains sensitive keywords
+    const lowerMsg = rawMsg.toLowerCase();
+    // Check if the message contains sensitive keywords (case-insensitive)
     const containsSensitiveData =
-      rawMsg.includes('postgres') ||
-      rawMsg.includes('supabase') ||
-      rawMsg.includes('sql') ||
-      rawMsg.includes('syntax') ||
-      rawMsg.includes('database') ||
-      rawMsg.includes('\\') ||
-      rawMsg.includes('/node_modules/') ||
-      rawMsg.includes('password') ||
-      rawMsg.includes('token') ||
-      rawMsg.includes('key');
+      lowerMsg.includes('postgres') ||
+      lowerMsg.includes('supabase') ||
+      lowerMsg.includes('sql') ||
+      lowerMsg.includes('syntax') ||
+      lowerMsg.includes('database') ||
+      lowerMsg.includes('\\') ||
+      lowerMsg.includes('/node_modules/') ||
+      lowerMsg.includes('password') ||
+      lowerMsg.includes('token') ||
+      lowerMsg.includes('jwt') ||
+      lowerMsg.includes('key');
 
     if (!containsSensitiveData) {
       clientMessage = rawMsg;

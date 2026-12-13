@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseServer } from '@/lib/supabaseServer';
 import { safeErrorResponse } from '@/lib/security/errorHandler';
@@ -14,6 +15,18 @@ import { hashPassword } from '@/lib/security/password';
 export const dynamic = 'force-dynamic';
 
 const BUILTIN_STUDENT_EMAILS = ['student@fuzion.com', 'priya@fuzion.com'];
+const STRICT_EMAIL_RE = /^[^\s@%_\\]+@[^\s@%_\\]+\.[^\s@%_\\]+$/;
+const ALLOWED_STUDENT_STATUSES = new Set([
+  'Active',
+  'Pending',
+  'Approved',
+  'Inactive',
+  'Suspended',
+  'Graduated',
+  'disabled',
+  'active',
+  'pending_approval',
+]);
 
 function normalizeStudentStatus(status?: string): 'Active' | 'Pending' | 'Approved' {
   const s = (status || '').trim().toLowerCase();
@@ -78,8 +91,13 @@ function mapCloudStudent(u: SyncedUserRecord) {
   };
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
+    const session = getSessionFromRequest(req);
+    if (!session) {
+      return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
+    }
+
     const [dbRes, cloud] = await Promise.all([
       supabaseServer.from('students').select('*').order('created_at', { ascending: false }),
       getCloudRegistry(),
@@ -91,54 +109,79 @@ export async function GET() {
       .filter((s) => !deletedSet.has(s.id) && !(s.email && deletedSet.has(s.email.toLowerCase())))
       .map(mapCloudStudent);
 
-    if (dbRes.error) {
+    let combined: any[] = cloudStudents;
+
+    if (!dbRes.error) {
+      const mappedDb = (dbRes.data || [])
+        .filter(
+          (s: any) =>
+            !deletedSet.has(s.id) && !(s.email && deletedSet.has(String(s.email).toLowerCase()))
+        )
+        .map((s: any) => ({
+          id: s.id,
+          name: s.name,
+          email: String(s.email || '').toLowerCase(),
+          mobile: s.mobile,
+          phone: s.phone,
+          batch: s.batch || 'B1-Evening',
+          cefrLevel: s.cefr_level || 'B1 Intermediate',
+          xp: s.xp ?? 200,
+          attendanceRate: s.attendance_rate ?? 100,
+          attendance: s.attendance ?? s.attendance_rate ?? 100,
+          testMarks: s.test_marks || 'Pending',
+          remarks: s.remarks || '',
+          status: normalizeStudentStatus(s.status),
+        }));
+
+      // Merge without duplicating emails; prefer cloud fields if DB lacks them
+      const seen = new Set(mappedDb.map((m: any) => m.email?.toLowerCase()).filter(Boolean));
+      combined = [...mappedDb];
+      for (const cs of cloudStudents) {
+        const e = cs.email?.toLowerCase();
+        if (e && seen.has(e)) continue;
+        if (e) seen.add(e);
+        combined.push(cs);
+      }
+    }
+
+    if (session.role === 'admin' || session.role === 'teacher') {
       return NextResponse.json(
         {
-          students: cloudStudents,
+          students: combined,
           deletedKeys: cloud.deletedKeys,
         },
         { headers: { 'Cache-Control': 'no-store, max-age=0' } }
       );
     }
 
-    const mappedDb = (dbRes.data || [])
-      .filter(
-        (s: any) =>
-          !deletedSet.has(s.id) && !(s.email && deletedSet.has(String(s.email).toLowerCase()))
-      )
-      .map((s: any) => ({
-        id: s.id,
-        name: s.name,
-        email: String(s.email || '').toLowerCase(),
-        mobile: s.mobile,
-        phone: s.phone,
-        batch: s.batch || 'B1-Evening',
-        cefrLevel: s.cefr_level || 'B1 Intermediate',
-        xp: s.xp ?? 200,
-        attendanceRate: s.attendance_rate ?? 100,
-        attendance: s.attendance ?? s.attendance_rate ?? 100,
-        testMarks: s.test_marks || 'Pending',
-        remarks: s.remarks || '',
-        status: normalizeStudentStatus(s.status),
-      }));
-
-    // Merge without duplicating emails; prefer cloud fields if DB lacks them
-    const seen = new Set(mappedDb.map((m: any) => m.email?.toLowerCase()).filter(Boolean));
-    const combined: any[] = [...mappedDb];
-    for (const cs of cloudStudents) {
-      const e = cs.email?.toLowerCase();
-      if (e && seen.has(e)) continue;
-      if (e) seen.add(e);
-      combined.push(cs);
+    if (session.role === 'student') {
+      const sessionEmail = session.email.toLowerCase();
+      const ownRecords = combined.filter(
+        (s: any) => s.email?.toLowerCase() === sessionEmail || s.id === session.userId
+      );
+      return NextResponse.json(
+        { students: ownRecords, deletedKeys: [] },
+        { headers: { 'Cache-Control': 'no-store, max-age=0' } }
+      );
     }
 
-    return NextResponse.json(
-      {
-        students: combined,
-        deletedKeys: cloud.deletedKeys,
-      },
-      { headers: { 'Cache-Control': 'no-store, max-age=0' } }
-    );
+    if (session.role === 'parent') {
+      const parentAccount = cloud.users.find(
+        (u) => u.role === 'parent' && u.email.toLowerCase() === session.email.toLowerCase()
+      );
+      const linkedCodes = new Set(
+        (parentAccount?.linkedStudentCodes || []).map((c) => c.trim().toUpperCase()).filter(Boolean)
+      );
+      const linkedChildren = combined.filter(
+        (s: any) => s.studentCode && linkedCodes.has(String(s.studentCode).trim().toUpperCase())
+      );
+      return NextResponse.json(
+        { students: linkedChildren, deletedKeys: [] },
+        { headers: { 'Cache-Control': 'no-store, max-age=0' } }
+      );
+    }
+
+    return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   } catch (err: any) {
     return safeErrorResponse(err, 'Failed to fetch enrolled students', 500);
   }
@@ -150,6 +193,7 @@ export async function POST(req: NextRequest) {
     const name = typeof body.name === 'string' ? body.name.trim().slice(0, 100) : '';
     const email = typeof body.email === 'string' ? body.email.trim().toLowerCase().slice(0, 120) : '';
     const isSignup = body.mode === 'signup';
+    let postSessionRole: string | null = null;
 
     if (!isSignup) {
       const session = getSessionFromRequest(req);
@@ -162,15 +206,48 @@ export async function POST(req: NextRequest) {
           { status: 403 }
         );
       }
+      postSessionRole = session.role;
     }
 
     if (!name || !email) {
       return NextResponse.json({ error: 'Name and email are required' }, { status: 400 });
     }
+    if (!STRICT_EMAIL_RE.test(email)) {
+      return NextResponse.json({ error: 'Please provide a valid email address.' }, { status: 400 });
+    }
 
-    // Enforce 1 Email = 1 User on signup
+    // Never accept caller-supplied IDs on public signup (prevents UUID-collision overwrite)
+    const requestedId = !isSignup && typeof body.id === 'string' && body.id.trim()
+      ? body.id.trim().slice(0, 80)
+      : '';
+    const requestedIdLower = requestedId.toLowerCase();
+
+    const cloud = await getCloudRegistry(true);
+
+    // Block teachers from overwriting non-student accounts (admin/teacher/parent)
+    if (!isSignup && postSessionRole === 'teacher') {
+      const colliding = cloud.users.filter(
+        (u) =>
+          u.email.toLowerCase() === email ||
+          (requestedIdLower && u.id.toLowerCase() === requestedIdLower)
+      );
+      if (colliding.some((u) => u.role !== 'student')) {
+        return NextResponse.json(
+          { error: 'Forbidden: teachers can only create or update student records' },
+          { status: 403 }
+        );
+      }
+    }
+
+    // Enforce 1 Email = 1 User and 1 ID = 1 User on signup
     if (isSignup) {
-      const cloud = await getCloudRegistry();
+      if (typeof body.password !== 'string' || body.password.length < 6 || body.password.length > 128) {
+        return NextResponse.json(
+          { error: 'Password must be between 6 and 128 characters.' },
+          { status: 400 }
+        );
+      }
+
       if (
         BUILTIN_STUDENT_EMAILS.includes(email) ||
         cloud.users.some((s) => s.email?.toLowerCase() === email)
@@ -184,7 +261,7 @@ export async function POST(req: NextRequest) {
       const { data: existingDb } = await supabaseServer
         .from('students')
         .select('id, email')
-        .ilike('email', email)
+        .eq('email', email)
         .limit(1);
 
       if (existingDb && existingDb.length > 0) {
@@ -195,16 +272,21 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    const attendanceVal = isSignup
+    const rawAttendance = isSignup
       ? 100
-      : typeof body.attendance === 'number'
+      : typeof body.attendance === 'number' && Number.isFinite(body.attendance)
         ? body.attendance
-        : typeof body.attendanceRate === 'number'
+        : typeof body.attendanceRate === 'number' && Number.isFinite(body.attendanceRate)
           ? body.attendanceRate
           : 100;
+    const attendanceVal = Math.max(0, Math.min(100, Math.round(rawAttendance)));
+    const xpVal =
+      !isSignup && typeof body.xp === 'number' && Number.isFinite(body.xp)
+        ? Math.max(0, Math.min(100_000, Math.round(body.xp)))
+        : 200;
 
     const record: SyncedUserRecord = {
-      id: typeof body.id === 'string' && body.id.trim() ? body.id.trim() : `std-${Date.now()}`,
+      id: isSignup ? crypto.randomUUID() : requestedId || crypto.randomUUID(),
       name,
       email,
       mobile: typeof body.mobile === 'string' ? body.mobile.trim().slice(0, 20) : undefined,
@@ -213,7 +295,7 @@ export async function POST(req: NextRequest) {
       batch: typeof body.batch === 'string' ? body.batch.trim().slice(0, 50) : 'B1-Evening',
       cefrLevel:
         typeof body.cefrLevel === 'string' ? body.cefrLevel.trim().slice(0, 50) : 'B1 Intermediate',
-      xp: isSignup ? 200 : typeof body.xp === 'number' ? body.xp : 200,
+      xp: xpVal,
       attendanceRate: attendanceVal,
       attendance: attendanceVal,
       testMarks:
@@ -229,14 +311,32 @@ export async function POST(req: NextRequest) {
         : body.status === 'Pending' || body.status === 'Approved' || body.status === 'Active'
           ? body.status
           : 'Active',
-      studentCode: typeof body.studentCode === 'string' ? body.studentCode : undefined,
+      studentCode: !isSignup && typeof body.studentCode === 'string' ? body.studentCode : undefined,
       passwordHash:
-        isSignup && typeof body.password === 'string' && body.password.length >= 6
+        isSignup && typeof body.password === 'string' && body.password.length >= 6 && body.password.length <= 128
           ? hashPassword(body.password)
           : undefined,
     };
 
-    const { user: saved } = await upsertCloudUser(record);
+    let saved: SyncedUserRecord;
+    try {
+      const upsertRes = await upsertCloudUser(record, { createOnly: isSignup });
+      if (!upsertRes.persisted) {
+        return NextResponse.json(
+          { error: 'Unable to persist student record. Please try again.' },
+          { status: 503 }
+        );
+      }
+      saved = upsertRes.user;
+    } catch (upsertErr: any) {
+      if (upsertErr?.code === 'CONFLICT') {
+        return NextResponse.json(
+          { error: 'This email is already registered. Please log in instead.' },
+          { status: 409 }
+        );
+      }
+      throw upsertErr;
+    }
 
     await supabaseServer.from('students').upsert(
       [
@@ -270,16 +370,22 @@ export async function PATCH(req: NextRequest) {
 
     const body = await req.json();
     const id = typeof body.id === 'string' ? body.id.trim() : '';
+    const idLower = id.toLowerCase();
     const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
 
     if (!id && !email) {
       return NextResponse.json({ error: 'Student id or email is required' }, { status: 400 });
     }
+    if (email && !STRICT_EMAIL_RE.test(email)) {
+      return NextResponse.json({ error: 'Invalid email format' }, { status: 400 });
+    }
 
     const isStaff = session.role === 'admin' || session.role === 'teacher';
     if (!isStaff) {
       const sessionEmail = session.email.toLowerCase();
-      const isSelf = (email && email === sessionEmail) || (!email && id && id === session.userId);
+      const idMatches = !idLower || idLower === session.userId.toLowerCase();
+      const emailMatches = !email || email === sessionEmail;
+      const isSelf = Boolean(id || email) && idMatches && emailMatches;
       if (!isSelf) {
         return NextResponse.json(
           { error: 'Forbidden: you can only update your own profile' },
@@ -287,6 +393,29 @@ export async function PATCH(req: NextRequest) {
         );
       }
     }
+
+    const cloud = await getCloudRegistry(true);
+    const matchingTargets = cloud.users.filter(
+      (u) =>
+        (idLower && u.id.toLowerCase() === idLower) ||
+        (email && u.email.toLowerCase() === email)
+    );
+
+    if (session.role === 'teacher') {
+      if (matchingTargets.length === 0) {
+        return NextResponse.json({ error: 'Student record not found' }, { status: 404 });
+      }
+      if (matchingTargets.some((t) => t.role !== 'student')) {
+        return NextResponse.json(
+          { error: 'Forbidden: teachers can only modify student accounts' },
+          { status: 403 }
+        );
+      }
+    }
+
+    const target = matchingTargets[0];
+    const canonicalId = target?.id || id;
+    const canonicalEmail = target?.email.toLowerCase() || email;
 
     const updates: Partial<SyncedUserRecord> = {};
     if (typeof body.name === 'string' && body.name.trim()) {
@@ -312,7 +441,11 @@ export async function PATCH(req: NextRequest) {
         updates.remarks = body.remarks.trim().slice(0, 500);
       }
       if (typeof body.status === 'string' && body.status.trim()) {
-        updates.status = body.status.trim();
+        const candidateStatus = body.status.trim();
+        if (!ALLOWED_STUDENT_STATUSES.has(candidateStatus)) {
+          return NextResponse.json({ error: 'Invalid student status value' }, { status: 400 });
+        }
+        updates.status = candidateStatus;
       }
       const nextFeeStatus = normalizeFeeStatus(body.feeStatus);
       if (nextFeeStatus) {
@@ -323,14 +456,16 @@ export async function PATCH(req: NextRequest) {
         updates.feeHistory = nextFeeHistory;
       }
       if (typeof body.xp === 'number' && Number.isFinite(body.xp)) {
-        updates.xp = body.xp;
+        updates.xp = Math.max(0, Math.min(100_000, Math.round(body.xp)));
       }
       if (typeof body.attendance === 'number' && Number.isFinite(body.attendance)) {
-        updates.attendance = body.attendance;
-        updates.attendanceRate = body.attendance;
+        const clampedAtt = Math.max(0, Math.min(100, Math.round(body.attendance)));
+        updates.attendance = clampedAtt;
+        updates.attendanceRate = clampedAtt;
       } else if (typeof body.attendanceRate === 'number' && Number.isFinite(body.attendanceRate)) {
-        updates.attendanceRate = body.attendanceRate;
-        updates.attendance = body.attendanceRate;
+        const clampedAtt = Math.max(0, Math.min(100, Math.round(body.attendanceRate)));
+        updates.attendanceRate = clampedAtt;
+        updates.attendance = clampedAtt;
       }
     }
 
@@ -338,7 +473,16 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ error: 'No valid update fields provided' }, { status: 400 });
     }
 
-    const { user: updated } = await patchCloudUser({ id, email }, updates);
+    const { user: updated, persisted } = await patchCloudUser(
+      { id: canonicalId, email: canonicalEmail },
+      updates
+    );
+    if (updated && !persisted) {
+      return NextResponse.json(
+        { error: 'Unable to persist student record update. Please try again.' },
+        { status: 503 }
+      );
+    }
 
     const dbUpdates: Record<string, unknown> = {};
     if (updates.name !== undefined) dbUpdates.name = updates.name;
@@ -350,11 +494,14 @@ export async function PATCH(req: NextRequest) {
 
     let dbError: unknown = null;
     if (Object.keys(dbUpdates).length > 0) {
-      if (id) {
-        const res = await supabaseServer.from('students').update(dbUpdates).eq('id', id);
+      if (canonicalId) {
+        const res = await supabaseServer.from('students').update(dbUpdates).eq('id', canonicalId);
         dbError = res.error;
-      } else if (email) {
-        const res = await supabaseServer.from('students').update(dbUpdates).ilike('email', email);
+      } else if (canonicalEmail) {
+        const res = await supabaseServer
+          .from('students')
+          .update(dbUpdates)
+          .eq('email', canonicalEmail);
         dbError = res.error;
       }
     }
@@ -386,21 +533,52 @@ export async function DELETE(req: NextRequest) {
     }
 
     const id = req.nextUrl.searchParams.get('id')?.trim() || '';
+    const idLower = id.toLowerCase();
     const email = req.nextUrl.searchParams.get('email')?.trim().toLowerCase() || '';
 
     if (!id && !email) {
       return NextResponse.json({ error: 'Student id or email is required' }, { status: 400 });
     }
-
-    const { deletedKeys } = await deleteCloudUser({ id, email });
-
-    if (id) {
-      await supabaseServer.from('students').delete().eq('id', id);
-      await supabaseServer.from('user_accounts').delete().eq('id', id);
+    if (email && !STRICT_EMAIL_RE.test(email)) {
+      return NextResponse.json({ error: 'Invalid email format' }, { status: 400 });
     }
-    if (email) {
-      await supabaseServer.from('students').delete().ilike('email', email);
-      await supabaseServer.from('user_accounts').delete().ilike('email', email);
+
+    const cloud = await getCloudRegistry(true);
+    const matchingTargets = cloud.users.filter(
+      (u) =>
+        (idLower && u.id.toLowerCase() === idLower) ||
+        (email && u.email.toLowerCase() === email)
+    );
+
+    if (session.role === 'teacher') {
+      if (matchingTargets.length === 0) {
+        return NextResponse.json({ error: 'Student record not found' }, { status: 404 });
+      }
+      if (matchingTargets.length > 1 || matchingTargets.some((t) => t.role !== 'student')) {
+        return NextResponse.json(
+          { error: 'Forbidden: teachers can only delete a single verified student account' },
+          { status: 403 }
+        );
+      }
+    }
+
+    const verifiedTarget = matchingTargets.length === 1 ? matchingTargets[0] : null;
+    const deleteId = verifiedTarget ? verifiedTarget.id : id;
+    const deleteEmail = verifiedTarget ? verifiedTarget.email.toLowerCase() : email;
+
+    const { deletedKeys } = await deleteCloudUser({ id: deleteId, email: deleteEmail });
+
+    if (deleteId) {
+      const stdDel = supabaseServer.from('students').delete().eq('id', deleteId);
+      const acctDel = supabaseServer.from('user_accounts').delete().eq('id', deleteId);
+      await stdDel;
+      await (session.role === 'teacher' ? acctDel.eq('role', 'student') : acctDel);
+    }
+    if (deleteEmail) {
+      const stdDel = supabaseServer.from('students').delete().eq('email', deleteEmail);
+      const acctDel = supabaseServer.from('user_accounts').delete().eq('email', deleteEmail);
+      await stdDel;
+      await (session.role === 'teacher' ? acctDel.eq('role', 'student') : acctDel);
     }
 
     return NextResponse.json({

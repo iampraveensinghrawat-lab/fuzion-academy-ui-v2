@@ -841,8 +841,23 @@ Return ONLY valid JSON format like this:
             }
         }
 
+        let memoryApiKey = "";
+        function getStoredApiKey() {
+            try { return sessionStorage.getItem('ip_api_key') || memoryApiKey; } catch (e) { return memoryApiKey; }
+        }
+        function setStoredApiKey(val) {
+            memoryApiKey = val;
+            try { sessionStorage.setItem('ip_api_key', val); } catch (e) {}
+            try { localStorage.removeItem('ip_api_key'); } catch (e) {}
+        }
+        function clearStoredApiKey() {
+            memoryApiKey = "";
+            try { sessionStorage.removeItem('ip_api_key'); } catch (e) {}
+            try { localStorage.removeItem('ip_api_key'); } catch (e) {}
+        }
+
         async function callGemini(prompt) {
-            const apiKey = localStorage.getItem('ip_api_key') || "";
+            const apiKey = getStoredApiKey();
             const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`;
             const payload = {
                 contents: [{ parts: [{ text: prompt }] }],
@@ -923,7 +938,7 @@ Return ONLY valid JSON format like this:
         }
 
         function openApiKeyModal() {
-            document.getElementById('input-api-key').value = localStorage.getItem('ip_api_key') || '';
+            document.getElementById('input-api-key').value = getStoredApiKey();
             document.getElementById('modal-apikey').classList.remove('hidden');
         }
         function closeApiKeyModal() {
@@ -932,13 +947,13 @@ Return ONLY valid JSON format like this:
         function saveApiKey() {
             const val = document.getElementById('input-api-key').value.trim();
             if (val) {
-                localStorage.setItem('ip_api_key', val);
-                alert("API Key saved successfully!");
+                setStoredApiKey(val);
+                alert("API Key saved for this session!");
                 closeApiKeyModal();
             }
         }
         function clearApiKey() {
-            localStorage.removeItem('ip_api_key');
+            clearStoredApiKey();
             document.getElementById('input-api-key').value = '';
             alert("API Key cleared. Using sandbox.");
             closeApiKeyModal();

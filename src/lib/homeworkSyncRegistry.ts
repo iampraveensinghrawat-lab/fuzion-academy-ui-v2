@@ -1,4 +1,4 @@
-import { supabaseServer } from '@/lib/supabaseServer';
+import { readPrivateJson, writePrivateJson } from '@/lib/security/privateStorage';
 
 export interface CloudHomeworkItem {
   id: string;
@@ -13,7 +13,6 @@ export interface CloudHomeworkItem {
   completedByCodes: string[];
 }
 
-const STORAGE_BUCKET = 'study-materials';
 const HOMEWORK_PATH = 'system/fuzion-homework-sync.json';
 
 const globalForHw = globalThis as typeof globalThis & {
@@ -36,57 +35,36 @@ async function withHomeworkLock<T>(fn: () => Promise<T>): Promise<T> {
   }
 }
 
-export async function getCloudHomeworks(): Promise<CloudHomeworkItem[]> {
-  try {
-    const bucket = supabaseServer.storage.from(STORAGE_BUCKET);
-    const { data: blob, error } = await bucket.download(HOMEWORK_PATH);
-    if (!error && blob) {
-      const parsed = JSON.parse(await blob.text()) as { homeworks?: CloudHomeworkItem[] };
-      if (Array.isArray(parsed.homeworks)) {
-        globalForHw.__fuzionHomeworkCache = parsed.homeworks;
-        return parsed.homeworks;
-      }
-    }
-
-    const { data: listData, error: listError } = await bucket.list('system', {
-      search: 'fuzion-homework-sync.json',
-    });
-    if (!listError) {
-      const exists = (listData || []).some((item) => item.name === 'fuzion-homework-sync.json');
-      if (!exists) {
-        globalForHw.__fuzionHomeworkCache = [];
-        return [];
-      }
-    }
-  } catch {
-    // Fallback to in-process cache on transient error
+export async function getCloudHomeworks(failOnError = false): Promise<CloudHomeworkItem[]> {
+  const res = await readPrivateJson<{ homeworks?: CloudHomeworkItem[] }>(HOMEWORK_PATH);
+  if (res.ok && Array.isArray(res.data?.homeworks)) {
+    globalForHw.__fuzionHomeworkCache = res.data.homeworks;
+    return res.data.homeworks;
   }
-
+  if (!res.ok && res.notFound) {
+    globalForHw.__fuzionHomeworkCache = [];
+    return [];
+  }
+  if (!res.ok && failOnError) {
+    throw new Error(res.error || 'Failed to load cloud homework registry');
+  }
   return globalForHw.__fuzionHomeworkCache || [];
 }
 
 async function saveCloudHomeworks(homeworks: CloudHomeworkItem[]): Promise<boolean> {
-  globalForHw.__fuzionHomeworkCache = homeworks;
-  try {
-    const body = Buffer.from(JSON.stringify({ homeworks }, null, 2), 'utf8');
-    const { error } = await supabaseServer.storage
-      .from(STORAGE_BUCKET)
-      .upload(HOMEWORK_PATH, body, {
-        contentType: 'application/json',
-        upsert: true,
-        cacheControl: '0',
-      });
-    return !error;
-  } catch {
-    return false;
+  const res = await writePrivateJson(HOMEWORK_PATH, { homeworks });
+  if (res.ok) {
+    globalForHw.__fuzionHomeworkCache = homeworks;
+    return true;
   }
+  return false;
 }
 
 export async function createCloudHomework(
   item: CloudHomeworkItem
 ): Promise<{ homeworks: CloudHomeworkItem[]; saved: boolean }> {
   return withHomeworkLock(async () => {
-    const current = await getCloudHomeworks();
+    const current = await getCloudHomeworks(true);
     const updated = [item, ...current];
     const saved = await saveCloudHomeworks(updated);
     return { homeworks: updated, saved };
@@ -99,7 +77,7 @@ export async function toggleCloudHomeworkCompletion(params: {
   completed?: boolean;
 }): Promise<{ item: CloudHomeworkItem | null; homeworks: CloudHomeworkItem[] }> {
   return withHomeworkLock(async () => {
-    const current = await getCloudHomeworks();
+    const current = await getCloudHomeworks(true);
     const cleanKey = params.studentKey.trim().toUpperCase();
     let updatedItem: CloudHomeworkItem | null = null;
 
@@ -135,7 +113,7 @@ export async function deleteCloudHomework(
   id: string
 ): Promise<{ homeworks: CloudHomeworkItem[]; deleted: boolean }> {
   return withHomeworkLock(async () => {
-    const current = await getCloudHomeworks();
+    const current = await getCloudHomeworks(true);
     const remaining = current.filter((hw) => hw.id !== id);
     const deleted = remaining.length !== current.length;
     if (deleted) {

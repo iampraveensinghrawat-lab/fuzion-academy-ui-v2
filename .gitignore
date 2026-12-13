@@ -43,3 +43,21 @@ android/captures/
 android/.idea/
 android/*.iml
 android/app/*.iml
+
+# Runtime Uploads & Test Reports
+.uploads/
+test-reports/
+
+# Android Signing Keystores & Firebase Config
+*.jks
+*.keystore
+google-services.json
+
+# Chat Backups & Local Transcripts
+CHAT_BACKUP_FUZION_ACADEMY.*
+
+# Local AI skills, exports & media references
+/.agents/
+/figma-export/
+/skills-lock.json
+my reference.mp4

@@ -28,7 +28,7 @@ export default function ParentSignUpPage() {
   const [email, setEmail] = useState('');
   const [mobile, setMobile] = useState('');
   const [relationship, setRelationship] = useState<'Father' | 'Mother' | 'Guardian' | 'Other authorised guardian'>('Mother');
-  const [studentCode, setStudentCode] = useState('FA-STU-101'); // Pre-filled for demo with Rahul Sharma's code
+  const [studentCode, setStudentCode] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
 

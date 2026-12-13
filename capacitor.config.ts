@@ -7,7 +7,7 @@ const config: CapacitorConfig = {
   server: {
     // When deploying to Play Store, the app connects directly to your live Vercel domain:
     // url: 'https://fuzion-academy.vercel.app',
-    cleartext: true,
+    cleartext: false,
     androidScheme: 'https',
   },
   plugins: {
@@ -25,9 +25,9 @@ const config: CapacitorConfig = {
     },
   },
   android: {
-    allowMixedContent: true,
+    allowMixedContent: false,
     captureInput: true,
-    webContentsDebuggingEnabled: true,
+    webContentsDebuggingEnabled: false,
   },
 };
 

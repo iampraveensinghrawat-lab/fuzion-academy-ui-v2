@@ -32,7 +32,7 @@ export default function TeacherSignUpPage() {
   const [qualification, setQualification] = useState('');
   const [experienceYears, setExperienceYears] = useState('3+ Years');
   const [specialisation, setSpecialisation] = useState('Spoken English');
-  const [invitationCode, setInvitationCode] = useState('FA-TEACH-2026');
+  const [invitationCode, setInvitationCode] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
 
@@ -262,7 +262,7 @@ export default function TeacherSignUpPage() {
                   required
                   value={invitationCode}
                   onChange={(e) => setInvitationCode(e.target.value)}
-                  placeholder="e.g. FA-TEACH-2026"
+                  placeholder="Enter academy invitation code"
                   className="w-full pl-10 pr-3 py-2 rounded-xl border border-purple-300 text-xs font-mono font-bold text-purple-900 bg-purple-50/60 uppercase"
                 />
               </div>

@@ -109,7 +109,7 @@ export default function AdminLoginPage() {
         <button
           type="submit"
           disabled={isLoading}
-          className="w-full py-3 bg-slate-900 hover:bg-black text-white font-extrabold text-xs rounded-2xl shadow-lg transition-all flex items-center justify-center gap-2 disabled:bg-gray-400 mt-2"
+          className="w-full py-3 bg-[#131A15] hover:bg-black dark:bg-white dark:text-[#131A15] dark:hover:bg-slate-200 text-white font-bold text-xs rounded-2xl shadow-sm transition-colors flex items-center justify-center gap-2 disabled:opacity-50 mt-2 cursor-pointer"
         >
           {isLoading ? (
             <>

@@ -1,9 +1,16 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseServer } from '@/lib/supabaseServer';
 import { validateGameInput } from '@/lib/security/validator';
 import { safeErrorResponse } from '@/lib/security/errorHandler';
-import { validateHtmlGameContent, sanitizeUploadFilename } from '@/lib/security/fileUploadSecurity';
+import {
+  FILE_UPLOAD_LIMITS,
+  validateHtmlGameContent,
+  sanitizeUploadFilename,
+} from '@/lib/security/fileUploadSecurity';
 import { getSessionFromRequest } from '@/lib/security/session';
+import { GAMES_CATALOG } from '@/lib/gamesData';
 import {
   deleteCloudGame,
   getCloudGamesRegistry,
@@ -46,8 +53,13 @@ async function uploadGameHtmlToStorage(
   throw new Error(primary.error?.message || fallback.error?.message || 'Cloud storage upload failed');
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
+    const session = getSessionFromRequest(req);
+    if (!session) {
+      return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
+    }
+
     const [dbRes, cloudRegistry] = await Promise.all([
       supabaseServer.from('games').select('*').order('created_at', { ascending: false }),
       getCloudGamesRegistry(),
@@ -78,6 +90,44 @@ export async function GET() {
     for (const cg of cloudRegistry.games) {
       if (!cg?.id || deletedSet.has(cg.id)) continue;
       mergedMap.set(cg.id, cg);
+    }
+
+    // Auto-discover any local HTML files in public/games/ not already in GAMES_CATALOG or cloud
+    try {
+      const publicGamesDir = path.join(process.cwd(), 'public', 'games');
+      if (fs.existsSync(publicGamesDir)) {
+        const knownPaths = new Set<string>([
+          ...GAMES_CATALOG.map((g) => g.filePath),
+          ...Array.from(mergedMap.values()).map((g) => g.filePath),
+        ]);
+        const files = fs.readdirSync(publicGamesDir).filter((f) => f.toLowerCase().endsWith('.html'));
+        for (const file of files) {
+          const filePath = `/games/${file}`;
+          if (knownPaths.has(filePath)) continue;
+          const id = `local-${file.replace(/\.html$/i, '').replace(/[^a-z0-9]+/gi, '-').toLowerCase()}`;
+          if (deletedSet.has(id) || mergedMap.has(id)) continue;
+          const cleanTitle = file
+            .replace(/\.html$/i, '')
+            .replace(/[_-]+/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim()
+            .replace(/\b\w/g, (c) => c.toUpperCase());
+          mergedMap.set(id, {
+            id,
+            title: cleanTitle,
+            category: 'Speaking',
+            cefrLevel: 'B1 Intermediate',
+            description: `Interactive Fuzion Academy game: ${cleanTitle}`,
+            questionsCount: 50,
+            xpReward: 50,
+            filePath,
+            isCustom: true,
+            isPopular: false,
+          });
+        }
+      }
+    } catch {
+      // Ignore fs read errors in serverless environments
     }
 
     return NextResponse.json(
@@ -159,17 +209,38 @@ export async function POST(req: NextRequest) {
     }
 
     // B. FormData Upload via Server
+    const contentLengthHeader = req.headers.get('content-length');
+    if (contentLengthHeader) {
+      const declaredBytes = Number(contentLengthHeader);
+      if (
+        Number.isFinite(declaredBytes) &&
+        declaredBytes > FILE_UPLOAD_LIMITS.htmlMaxBytes + 64 * 1024
+      ) {
+        return NextResponse.json(
+          { error: 'Payload too large: exceeds maximum allowed HTML game size' },
+          { status: 413 }
+        );
+      }
+    }
+
     const formData = await req.formData();
     const file = formData.get('file') as File | null;
-    const title = (formData.get('title') as string) || '';
-    const category = (formData.get('category') as string) || 'Speaking';
-    const cefrLevel = (formData.get('cefrLevel') as string) || 'B1 Intermediate';
-    const description = (formData.get('description') as string) || '';
-    const xpReward = parseInt((formData.get('xpReward') as string) || '50', 10);
-    const questionsCount = parseInt((formData.get('questionsCount') as string) || '50', 10);
+    const rawTitle = (formData.get('title') as string) || '';
+    const rawCategory = (formData.get('category') as string) || 'Speaking';
+    const rawCefrLevel = (formData.get('cefrLevel') as string) || 'B1 Intermediate';
+    const rawDescription = (formData.get('description') as string) || '';
+    const rawXpReward = formData.get('xpReward') ?? '50';
+    const rawQuestionsCount = formData.get('questionsCount') ?? '50';
 
     if (!file) {
       return NextResponse.json({ error: 'No HTML file provided' }, { status: 400 });
+    }
+
+    if (file.size <= 0 || file.size > FILE_UPLOAD_LIMITS.htmlMaxBytes) {
+      return NextResponse.json(
+        { error: 'Payload too large: exceeds maximum allowed HTML game size' },
+        { status: 413 }
+      );
     }
 
     const bytes = await file.arrayBuffer();
@@ -180,18 +251,40 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: contentCheck.error }, { status: 400 });
     }
 
+    const cleanFallbackTitle = file.name.replace(/\.[^/.]+$/, '').replace(/[-_]/g, ' ').slice(0, 120);
+    const metaValidation = validateGameInput(
+      {
+        title: rawTitle.trim() || cleanFallbackTitle,
+        category: rawCategory,
+        cefrLevel: rawCefrLevel,
+        description:
+          rawDescription.trim() ||
+          `Custom interactive game added by faculty: ${rawTitle.trim() || cleanFallbackTitle}`,
+        questionsCount: rawQuestionsCount,
+        xpReward: rawXpReward,
+        fileUrl: '/games/placeholder.html',
+      },
+      false
+    );
+
+    if (!metaValidation.success || !metaValidation.data) {
+      return NextResponse.json(
+        { error: metaValidation.errors?.[0] || 'Invalid game metadata', details: metaValidation.errors },
+        { status: 400 }
+      );
+    }
+
     const publicUrl = await uploadGameHtmlToStorage(buffer, file.name);
     const gameId = `game-${Date.now()}`;
-    const cleanTitle = title.trim() || file.name.replace(/\.[^/.]+$/, '').replace(/[-_]/g, ' ');
 
     const newGame: SyncedGameRecord = {
       id: gameId,
-      title: cleanTitle,
-      category,
-      cefrLevel,
-      description: description.trim() || `Custom interactive game added by faculty: ${cleanTitle}`,
-      questionsCount: isNaN(questionsCount) ? 50 : questionsCount,
-      xpReward: isNaN(xpReward) ? 50 : xpReward,
+      title: metaValidation.data.title,
+      category: metaValidation.data.category,
+      cefrLevel: metaValidation.data.cefrLevel,
+      description: metaValidation.data.description,
+      questionsCount: metaValidation.data.questionsCount,
+      xpReward: metaValidation.data.xpReward,
       filePath: publicUrl,
       isCustom: true,
       isPopular: true,
@@ -202,9 +295,9 @@ export async function POST(req: NextRequest) {
     await supabaseServer.from('games').insert([
       {
         id: gameId,
-        title: cleanTitle,
-        category,
-        cefr_level: cefrLevel,
+        title: newGame.title,
+        category: newGame.category,
+        cefr_level: newGame.cefrLevel,
         description: newGame.description,
         questions_count: newGame.questionsCount,
         xp_reward: newGame.xpReward,
@@ -240,12 +333,32 @@ export async function PUT(req: NextRequest) {
     let payloadBody: Record<string, any> = {};
 
     if (contentType.includes('multipart/form-data')) {
+      const contentLengthHeader = req.headers.get('content-length');
+      if (contentLengthHeader) {
+        const declaredBytes = Number(contentLengthHeader);
+        if (
+          Number.isFinite(declaredBytes) &&
+          declaredBytes > FILE_UPLOAD_LIMITS.htmlMaxBytes + 64 * 1024
+        ) {
+          return NextResponse.json(
+            { error: 'Payload too large: exceeds maximum allowed HTML game size' },
+            { status: 413 }
+          );
+        }
+      }
+
       const formData = await req.formData();
       const file = formData.get('file') as File | null;
       const existingFileUrl = ((formData.get('fileUrl') as string) || '').trim();
       let resolvedFileUrl = existingFileUrl;
 
       if (file) {
+        if (file.size <= 0 || file.size > FILE_UPLOAD_LIMITS.htmlMaxBytes) {
+          return NextResponse.json(
+            { error: 'Payload too large: exceeds maximum allowed HTML game size' },
+            { status: 413 }
+          );
+        }
         const bytes = await file.arrayBuffer();
         const buffer = Buffer.from(bytes);
         const contentCheck = validateHtmlGameContent(buffer, file.name);

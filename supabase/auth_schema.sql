@@ -114,3 +114,33 @@ VALUES
   ('FA-TEACH-2026', false),
   ('FA-FACULTY-MASTER', false)
 ON CONFLICT (code) DO NOTHING;
+
+-- 11. Row Level Security (RLS)
+ALTER TABLE user_accounts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE student_profiles ENABLE ROW LEVEL SECURITY;
+ALTER TABLE teacher_profiles ENABLE ROW LEVEL SECURITY;
+ALTER TABLE parent_profiles ENABLE ROW LEVEL SECURITY;
+ALTER TABLE parent_student_links ENABLE ROW LEVEL SECURITY;
+ALTER TABLE teacher_invitations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE password_reset_tokens ENABLE ROW LEVEL SECURITY;
+ALTER TABLE auth_audit_logs ENABLE ROW LEVEL SECURITY;
+
+-- Restrictive Policies: Users can only view their own records; sensitive tables restricted to service_role
+CREATE POLICY "Users view own user_account" ON user_accounts FOR SELECT USING (auth.uid() = id);
+CREATE POLICY "Service role full access user_accounts" ON user_accounts FOR ALL TO service_role USING (true) WITH CHECK (true);
+
+CREATE POLICY "Students view own student_profile" ON student_profiles FOR SELECT USING (auth.uid() = id);
+CREATE POLICY "Service role full access student_profiles" ON student_profiles FOR ALL TO service_role USING (true) WITH CHECK (true);
+
+CREATE POLICY "Teachers view own teacher_profile" ON teacher_profiles FOR SELECT USING (auth.uid() = id);
+CREATE POLICY "Service role full access teacher_profiles" ON teacher_profiles FOR ALL TO service_role USING (true) WITH CHECK (true);
+
+CREATE POLICY "Parents view own parent_profile" ON parent_profiles FOR SELECT USING (auth.uid() = id);
+CREATE POLICY "Service role full access parent_profiles" ON parent_profiles FOR ALL TO service_role USING (true) WITH CHECK (true);
+
+CREATE POLICY "Users view own parent_student_links" ON parent_student_links FOR SELECT USING (auth.uid() = parent_id OR auth.uid() = student_id);
+CREATE POLICY "Service role full access parent_student_links" ON parent_student_links FOR ALL TO service_role USING (true) WITH CHECK (true);
+
+CREATE POLICY "Service role full access teacher_invitations" ON teacher_invitations FOR ALL TO service_role USING (true) WITH CHECK (true);
+CREATE POLICY "Service role full access password_reset_tokens" ON password_reset_tokens FOR ALL TO service_role USING (true) WITH CHECK (true);
+CREATE POLICY "Service role full access auth_audit_logs" ON auth_audit_logs FOR ALL TO service_role USING (true) WITH CHECK (true);

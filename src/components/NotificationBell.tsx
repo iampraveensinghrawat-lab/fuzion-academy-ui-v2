@@ -5,7 +5,7 @@ import { useAppStore, NotificationItem } from '@/lib/store';
 import { useAuthStore } from '@/lib/authStore';
 import {
   Bell,
-  CheckCheck,
+  Check,
   Globe,
   Building2,
   Sparkles,
@@ -17,9 +17,11 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 
+const READ_STORAGE_KEY = 'fuzion_read_notification_ids';
+
 export default function NotificationBell() {
   const {
-    notifications = [],
+    notifications: storeNotifications = [],
     addNotification,
     markNotificationRead,
     markAllNotificationsRead,
@@ -31,6 +33,16 @@ export default function NotificationBell() {
   const [isOpen, setIsOpen] = useState(false);
   const [filterMode, setFilterMode] = useState<'all' | 'online' | 'offline'>('all');
   const [showPostForm, setShowPostForm] = useState(false);
+  const [cloudNotifications, setCloudNotifications] = useState<NotificationItem[] | null>(null);
+  const [readIds, setReadIds] = useState<string[]>(() => {
+    if (typeof window === 'undefined') return [];
+    try {
+      const raw = window.localStorage.getItem(READ_STORAGE_KEY);
+      return raw ? (JSON.parse(raw) as string[]) : [];
+    } catch {
+      return [];
+    }
+  });
 
   // New notification form state
   const [title, setTitle] = useState('');
@@ -41,12 +53,56 @@ export default function NotificationBell() {
   const dropdownRef = useRef<HTMLDivElement>(null);
 
   const isStaff =
-    currentRole === 'teacher' ||
-    currentRole === 'admin' ||
     currentUser?.role === 'teacher' ||
     currentUser?.role === 'admin';
 
+  useEffect(() => {
+    let active = true;
+    const load = () => {
+      fetch(`/api/notifications?t=${Date.now()}`, { cache: 'no-store' })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (!active || !data || !Array.isArray(data.notifications)) return;
+          setCloudNotifications(data.notifications);
+        })
+        .catch(() => {});
+    };
+    load();
+    return () => {
+      active = false;
+    };
+  }, [isOpen]);
+
+  const rawNotifications = cloudNotifications ?? storeNotifications;
+  const readSet = new Set(readIds);
+  const notifications: NotificationItem[] = rawNotifications.map((n) => ({
+    ...n,
+    read: Boolean(n.read) || readSet.has(n.id),
+  }));
+
   const unreadCount = notifications.filter((n) => !n.read).length;
+
+  const persistReadIds = (ids: string[]) => {
+    setReadIds(ids);
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.setItem(READ_STORAGE_KEY, JSON.stringify(ids));
+      } catch {}
+    }
+  };
+
+  const handleMarkOneRead = (id: string) => {
+    if (!readSet.has(id)) {
+      persistReadIds([...readIds, id]);
+    }
+    markNotificationRead(id);
+  };
+
+  const handleMarkAllRead = () => {
+    const allIds = Array.from(new Set([...readIds, ...notifications.map((n) => n.id)]));
+    persistReadIds(allIds);
+    markAllNotificationsRead();
+  };
 
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
@@ -76,20 +132,36 @@ export default function NotificationBell() {
     return true;
   });
 
-  const handlePublish = (e: React.FormEvent) => {
+  const handlePublish = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim() || !message.trim()) {
       toast.error('Please enter both a title and update message.');
       return;
     }
 
-    addNotification({
+    const payload = {
       title: title.trim(),
       message: message.trim(),
       mode,
       timing: timing.trim() || undefined,
-    });
+    };
 
+    try {
+      const res = await fetch('/api/notifications', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify(payload),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data.notifications)) {
+          setCloudNotifications(data.notifications);
+        }
+      }
+    } catch {}
+
+    addNotification(payload);
     toast.success('Batch update published to notifications!');
     setTitle('');
     setTiming('');
@@ -100,85 +172,118 @@ export default function NotificationBell() {
   const getModeBadge = (itemMode: NotificationItem['mode']) => {
     if (itemMode === 'online') {
       return (
-        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-700">
-          <Globe className="w-3 h-3" />
+        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
           Online Batch
         </span>
       );
     }
     if (itemMode === 'offline') {
       return (
-        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-700">
-          <Building2 className="w-3 h-3" />
+        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">
           Offline Batch
         </span>
       );
     }
     return (
-      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-100 text-purple-700">
-        <Sparkles className="w-3 h-3" />
+      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-700 dark:bg-white/10 dark:text-slate-300">
         Online + Offline
       </span>
     );
   };
 
   return (
-    <div className="relative ml-1" ref={dropdownRef}>
+    <div className="relative" ref={dropdownRef}>
       {/* Bell Trigger Button */}
       <button
         type="button"
         onClick={() => setIsOpen((prev) => !prev)}
         aria-label="Notifications and Batch Updates"
         aria-expanded={isOpen}
-        className={`relative p-2 rounded-xl transition-colors ${
+        className="relative p-1.5 sm:p-2 rounded-xl border transition-colors cursor-pointer"
+        style={
           isOpen
-            ? 'bg-indigo-600 text-white shadow-sm'
-            : 'bg-indigo-50 text-indigo-600 hover:bg-indigo-100'
-        }`}
+            ? {
+                backgroundColor: 'var(--accent, #0F5132)',
+                borderColor: 'var(--accent, #0F5132)',
+                color: '#ffffff',
+              }
+            : {
+                backgroundColor: 'var(--fernly-canvas, #F5F6F5)',
+                borderColor: 'var(--fernly-border, #E3E7E4)',
+                color: 'var(--fernly-text, #131A15)',
+              }
+        }
       >
         <Bell className="w-4 h-4" />
         {unreadCount > 0 && (
-          <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 bg-red-500 text-white text-[10px] font-bold rounded-full flex items-center justify-center ring-2 ring-white">
+          <span
+            className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 text-white text-[10px] font-bold rounded-full flex items-center justify-center ring-2 ring-white dark:ring-[#141A18]"
+            style={{ backgroundColor: 'var(--accent, #0F5132)' }}
+          >
             {unreadCount > 9 ? '9+' : unreadCount}
           </span>
         )}
       </button>
 
-      {/* Notifications Dropdown Panel */}
+      {/* Notifications Dropdown Panel — Direction 1: Fernly Botanical Header */}
       {isOpen && (
-        <div className="absolute right-0 mt-2 w-[340px] sm:w-[400px] bg-white rounded-2xl shadow-2xl border border-indigo-100 overflow-hidden z-50 animate-fade-in">
-          {/* Header */}
-          <div className="bg-gradient-to-r from-[#1a2b6b] to-indigo-700 text-white px-4 py-3 flex items-center justify-between">
-            <div>
-              <h3 className="text-sm font-bold flex items-center gap-1.5">
-                <Bell className="w-4 h-4 text-pink-300" />
-                <span>Latest Batch &amp; Academy Updates</span>
+        <div
+          className="absolute right-0 mt-2.5 w-[min(92vw,400px)] rounded-3xl shadow-2xl border overflow-hidden z-50"
+          style={{
+            backgroundColor: 'var(--fernly-surface, #FDFDFC)',
+            borderColor: 'var(--fernly-border, #E3E7E4)',
+            color: 'var(--fernly-text, #131A15)',
+          }}
+        >
+          {/* Botanical Accent Header with Concentric Contour Rings */}
+          <div
+            className="relative overflow-hidden text-white px-5 py-4 flex items-center justify-between gap-3"
+            style={{
+              background:
+                'linear-gradient(135deg, var(--accent, #0F5132) 0%, var(--accent-dark, #072819) 100%)',
+            }}
+          >
+            <svg
+              className="pointer-events-none absolute inset-0 w-full h-full opacity-[0.14]"
+              viewBox="0 0 400 120"
+              fill="none"
+              aria-hidden="true"
+            >
+              <circle cx="350" cy="40" r="42" stroke="white" strokeWidth="1.2" />
+              <circle cx="350" cy="40" r="72" stroke="white" strokeWidth="1.2" />
+              <circle cx="350" cy="40" r="102" stroke="white" strokeWidth="1" />
+            </svg>
+
+            <div className="relative z-10 min-w-0">
+              <h3 className="text-[15px] font-bold tracking-tight truncate">
+                Batch &amp; Academy Updates
               </h3>
-              <p className="text-[11px] text-indigo-200">
+              <p className="text-xs text-white/80 mt-0.5">
                 {unreadCount > 0
-                  ? `${unreadCount} unread online/offline announcement${unreadCount > 1 ? 's' : ''}`
+                  ? `${unreadCount} unread announcement${unreadCount > 1 ? 's' : ''}`
                   : 'All caught up!'}
               </p>
             </div>
-            <div className="flex items-center gap-1.5">
+
+            <div className="relative z-10 flex items-center gap-1.5 shrink-0">
               {unreadCount > 0 && (
                 <button
                   type="button"
                   onClick={() => {
-                    markAllNotificationsRead();
+                    handleMarkAllRead();
                     toast.success('All notifications marked as read');
                   }}
-                  className="text-[11px] bg-white/15 hover:bg-white/25 px-2 py-1 rounded-lg font-semibold flex items-center gap-1 transition-colors"
+                  className="text-[11px] bg-white/15 hover:bg-white/25 border border-white/20 px-3 py-1.5 rounded-full font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                   title="Mark all as read"
                 >
-                  <CheckCheck className="w-3.5 h-3.5" />
-                  <span>Mark read</span>
+                  <Check className="w-3.5 h-3.5" />
+                  <span>Mark all read</span>
                 </button>
               )}
               <button
                 type="button"
                 onClick={() => setIsOpen(false)}
-                className="p-1 hover:bg-white/15 rounded-lg text-indigo-200 hover:text-white transition-colors"
+                className="p-1.5 hover:bg-white/15 rounded-full text-white/80 hover:text-white transition-colors cursor-pointer"
                 aria-label="Close notifications"
               >
                 <X className="w-4 h-4" />
@@ -186,33 +291,58 @@ export default function NotificationBell() {
             </div>
           </div>
 
-          {/* Filter Tabs + Staff Post Button */}
-          <div className="px-3 py-2 bg-slate-50 border-b border-gray-100 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1">
-              {(['all', 'online', 'offline'] as const).map((tab) => (
-                <button
-                  key={tab}
-                  type="button"
-                  onClick={() => setFilterMode(tab)}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold capitalize transition-colors ${
-                    filterMode === tab
-                      ? 'bg-indigo-600 text-white shadow-sm'
-                      : 'text-gray-600 hover:bg-white hover:text-indigo-600'
-                  }`}
-                >
-                  {tab === 'all' ? 'All Updates' : tab === 'online' ? '🌐 Online' : '🏫 Offline'}
-                </button>
-              ))}
+          {/* Segmented Filter Bar + Staff Post Button */}
+          <div
+            className="px-4 py-3 border-b flex items-center justify-between gap-2"
+            style={{ borderColor: 'var(--fernly-border, #E3E7E4)' }}
+          >
+            <div
+              className="flex-1 grid grid-cols-3 gap-1 p-1 rounded-xl border"
+              style={{
+                backgroundColor: 'var(--fernly-canvas, #F5F6F5)',
+                borderColor: 'var(--fernly-border, #E3E7E4)',
+              }}
+            >
+              {[
+                { id: 'all' as const, label: 'All Updates', icon: null },
+                { id: 'online' as const, label: 'Online', icon: Globe },
+                { id: 'offline' as const, label: 'Offline', icon: Building2 },
+              ].map((tab) => {
+                const Icon = tab.icon;
+                const active = filterMode === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setFilterMode(tab.id)}
+                    className="py-1.5 px-2 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+                    style={
+                      active
+                        ? {
+                            backgroundColor: 'var(--accent, #0F5132)',
+                            color: '#ffffff',
+                          }
+                        : {
+                            color: 'var(--fernly-text-muted, #646D67)',
+                          }
+                    }
+                  >
+                    {Icon && <Icon className="w-3.5 h-3.5 shrink-0" />}
+                    <span className="truncate">{tab.label}</span>
+                  </button>
+                );
+              })}
             </div>
 
             {isStaff && (
               <button
                 type="button"
                 onClick={() => setShowPostForm((prev) => !prev)}
-                className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold flex items-center gap-1 shadow-sm transition-colors"
+                className="px-2.5 py-2 rounded-xl text-white text-[11px] font-bold flex items-center gap-1 shrink-0 transition-opacity hover:opacity-95 cursor-pointer"
+                style={{ backgroundColor: 'var(--accent, #0F5132)' }}
               >
-                <Plus className="w-3 h-3" />
-                <span>{showPostForm ? 'Cancel' : 'New Batch'}</span>
+                <Plus className="w-3.5 h-3.5" />
+                <span>{showPostForm ? 'Cancel' : 'New'}</span>
               </button>
             )}
           </div>
@@ -221,35 +351,49 @@ export default function NotificationBell() {
           {isStaff && showPostForm && (
             <form
               onSubmit={handlePublish}
-              className="p-3.5 bg-indigo-50/70 border-b border-indigo-100 space-y-2.5"
+              className="p-4 border-b space-y-2.5"
+              style={{
+                backgroundColor: 'var(--fernly-canvas, #F5F6F5)',
+                borderColor: 'var(--fernly-border, #E3E7E4)',
+              }}
             >
-              <div className="text-xs font-bold text-indigo-900">
-                Publish New Batch / Academy Update
-              </div>
+              <div className="text-xs font-bold">Publish New Batch / Academy Update</div>
               <input
                 type="text"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 placeholder="Title (e.g., New IELTS Evening Batch)"
-                className="w-full px-3 py-1.5 text-xs bg-white border border-indigo-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                className="w-full px-3 py-2 text-xs rounded-xl border focus:outline-none"
+                style={{
+                  backgroundColor: 'var(--fernly-surface, #FFFFFF)',
+                  borderColor: 'var(--fernly-border, #E3E7E4)',
+                }}
                 required
               />
               <div className="grid grid-cols-2 gap-2">
                 <select
                   value={mode}
                   onChange={(e) => setMode(e.target.value as 'online' | 'offline' | 'hybrid')}
-                  className="px-2.5 py-1.5 text-xs bg-white border border-indigo-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 font-medium"
+                  className="px-2.5 py-2 text-xs rounded-xl border font-medium focus:outline-none"
+                  style={{
+                    backgroundColor: 'var(--fernly-surface, #FFFFFF)',
+                    borderColor: 'var(--fernly-border, #E3E7E4)',
+                  }}
                 >
-                  <option value="online">🌐 Online Batch</option>
-                  <option value="offline">🏫 Offline Batch</option>
-                  <option value="hybrid">⚡ Online + Offline</option>
+                  <option value="online">Online Batch</option>
+                  <option value="offline">Offline Batch</option>
+                  <option value="hybrid">Online + Offline</option>
                 </select>
                 <input
                   type="text"
                   value={timing}
                   onChange={(e) => setTiming(e.target.value)}
-                  placeholder="Timing (e.g., 6 PM IST)"
-                  className="px-2.5 py-1.5 text-xs bg-white border border-indigo-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  placeholder="Timing (e.g., 7:00 PM IST)"
+                  className="px-2.5 py-2 text-xs rounded-xl border focus:outline-none"
+                  style={{
+                    backgroundColor: 'var(--fernly-surface, #FFFFFF)',
+                    borderColor: 'var(--fernly-border, #E3E7E4)',
+                  }}
                 />
               </div>
               <textarea
@@ -257,12 +401,17 @@ export default function NotificationBell() {
                 onChange={(e) => setMessage(e.target.value)}
                 placeholder="Batch details, starting date, or seat info..."
                 rows={2}
-                className="w-full px-3 py-1.5 text-xs bg-white border border-indigo-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-none"
+                className="w-full px-3 py-2 text-xs rounded-xl border focus:outline-none resize-none"
+                style={{
+                  backgroundColor: 'var(--fernly-surface, #FFFFFF)',
+                  borderColor: 'var(--fernly-border, #E3E7E4)',
+                }}
                 required
               />
               <button
                 type="submit"
-                className="w-full py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-lg shadow-sm transition-colors"
+                className="w-full py-2 text-white text-xs font-bold rounded-xl transition-opacity hover:opacity-95 cursor-pointer"
+                style={{ backgroundColor: 'var(--accent, #0F5132)' }}
               >
                 Publish Notification
               </button>
@@ -270,9 +419,15 @@ export default function NotificationBell() {
           )}
 
           {/* Notifications List */}
-          <div className="max-h-[340px] overflow-y-auto divide-y divide-gray-100">
+          <div
+            className="max-h-[340px] overflow-y-auto divide-y"
+            style={{ borderColor: 'var(--fernly-border, #E3E7E4)' }}
+          >
             {filteredNotifications.length === 0 ? (
-              <div className="py-10 px-4 text-center text-gray-400">
+              <div
+                className="py-10 px-4 text-center"
+                style={{ color: 'var(--fernly-text-muted, #646D67)' }}
+              >
                 <Bell className="w-8 h-8 mx-auto mb-2 opacity-30" />
                 <p className="text-xs font-medium">No updates in this category right now.</p>
               </div>
@@ -280,58 +435,76 @@ export default function NotificationBell() {
               filteredNotifications.map((item) => (
                 <div
                   key={item.id}
-                  onClick={() => !item.read && markNotificationRead(item.id)}
-                  className={`p-3.5 transition-colors cursor-pointer relative group ${
-                    item.read
-                      ? 'bg-white hover:bg-slate-50'
-                      : 'bg-indigo-50/40 hover:bg-indigo-50/70'
-                  }`}
+                  onClick={() => !item.read && handleMarkOneRead(item.id)}
+                  className="px-4 py-3.5 transition-colors cursor-pointer relative group hover:bg-black/[0.02] dark:hover:bg-white/[0.03]"
+                  style={
+                    !item.read
+                      ? { backgroundColor: 'var(--accent-soft, rgba(15, 81, 50, 0.04))' }
+                      : undefined
+                  }
                 >
-                  <div className="flex items-start justify-between gap-2 mb-1">
-                    <div className="flex items-center gap-1.5 flex-wrap">
+                  <div className="flex items-center justify-between gap-2 mb-1.5">
+                    <div className="flex items-center gap-2 flex-wrap">
                       {!item.read && (
                         <span
-                          className="w-2 h-2 rounded-full bg-indigo-600 shrink-0"
+                          className="w-2 h-2 rounded-full shrink-0"
+                          style={{ backgroundColor: 'var(--accent, #0F5132)' }}
                           title="Unread"
                         />
                       )}
                       {getModeBadge(item.mode)}
-                      <span className="text-[10px] text-gray-400 font-medium">
-                        • {item.createdAt}
-                      </span>
                     </div>
 
-                    {isStaff && (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          deleteNotification(item.id);
-                          toast.success('Update removed');
-                        }}
-                        className="p-1 text-gray-300 hover:text-red-500 rounded transition-colors opacity-0 group-hover:opacity-100"
-                        title="Delete update"
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span
+                        className="text-[11px] font-medium"
+                        style={{ color: 'var(--fernly-text-muted, #646D67)' }}
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    )}
+                        {item.createdAt}
+                      </span>
+                      {isStaff && (
+                        <button
+                          type="button"
+                          onClick={async (e) => {
+                            e.stopPropagation();
+                            deleteNotification(item.id);
+                            setCloudNotifications((prev) =>
+                              prev ? prev.filter((n) => n.id !== item.id) : prev
+                            );
+                            fetch(`/api/notifications?id=${encodeURIComponent(item.id)}`, {
+                              method: 'DELETE',
+                              credentials: 'include',
+                            }).catch(() => {});
+                            toast.success('Update removed');
+                          }}
+                          className="p-1 text-slate-400 hover:text-rose-500 rounded transition-colors opacity-0 group-hover:opacity-100"
+                          title="Delete update"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
                   </div>
 
-                  <h4
-                    className={`text-xs font-bold leading-snug mb-1 ${
-                      item.read ? 'text-gray-700' : 'text-gray-900'
-                    }`}
-                  >
-                    {item.title}
-                  </h4>
+                  <h4 className="text-[13px] font-bold leading-snug mb-1">{item.title}</h4>
 
-                  <p className="text-[11px] text-gray-600 leading-relaxed mb-1.5">
+                  <p
+                    className="text-xs leading-relaxed mb-2"
+                    style={{ color: 'var(--fernly-text-muted, #646D67)' }}
+                  >
                     {item.message}
                   </p>
 
                   {item.timing && (
-                    <div className="inline-flex items-center gap-1 text-[10px] font-semibold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-md">
-                      <Clock className="w-3 h-3" />
+                    <div
+                      className="inline-flex items-center gap-1.5 text-[11px] font-medium px-2.5 py-1 rounded-full border"
+                      style={{
+                        backgroundColor: 'var(--fernly-canvas, #F5F6F5)',
+                        borderColor: 'var(--fernly-border, #E3E7E4)',
+                        color: 'var(--fernly-text-muted, #646D67)',
+                      }}
+                    >
+                      <Clock className="w-3 h-3 shrink-0" />
                       <span>{item.timing}</span>
                     </div>
                   )}
@@ -341,15 +514,22 @@ export default function NotificationBell() {
           </div>
 
           {/* Footer CTA */}
-          <div className="px-4 py-2.5 bg-slate-50 border-t border-gray-100 flex items-center justify-between text-[11px]">
-            <span className="text-gray-500 font-medium">
+          <div
+            className="px-4 py-3 border-t flex items-center justify-between text-xs"
+            style={{
+              backgroundColor: 'var(--fernly-canvas, #F5F6F5)',
+              borderColor: 'var(--fernly-border, #E3E7E4)',
+            }}
+          >
+            <span style={{ color: 'var(--fernly-text-muted, #646D67)' }}>
               Need batch admission details?
             </span>
             <a
               href="tel:9582774387"
-              className="inline-flex items-center gap-1 font-bold text-indigo-600 hover:text-indigo-800"
+              className="inline-flex items-center gap-1.5 font-bold hover:opacity-80 transition-opacity"
+              style={{ color: 'var(--accent, #0F5132)' }}
             >
-              <Phone className="w-3 h-3" />
+              <Phone className="w-3.5 h-3.5" />
               <span>9582774387</span>
             </a>
           </div>

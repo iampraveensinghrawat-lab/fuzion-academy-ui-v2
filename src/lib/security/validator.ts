@@ -14,6 +14,48 @@ const EMAIL_REGEX = /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-
 const PHONE_REGEX = /^\+?[0-9]{7,16}$/;
 const SAFE_FILENAME_REGEX = /^[a-zA-Z0-9._-]+\.(pdf|html|htm)$/i;
 
+function getAllowedStorageHosts(): Set<string> {
+  const hosts = new Set<string>(['fuzion-academy.vercel.app']);
+  const envUrls = [process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.NEXT_PUBLIC_SITE_URL];
+  for (const raw of envUrls) {
+    if (!raw?.trim()) continue;
+    try {
+      const parsed = new URL(raw.trim());
+      if (parsed.hostname) hosts.add(parsed.hostname.toLowerCase());
+    } catch {
+      // Ignore malformed env URL
+    }
+  }
+  const vercelUrl = process.env.VERCEL_URL?.trim();
+  if (vercelUrl) {
+    hosts.add(vercelUrl.replace(/^https?:\/\//i, '').split('/')[0].toLowerCase());
+  }
+  if (process.env.NODE_ENV !== 'production') {
+    hosts.add('localhost');
+    hosts.add('127.0.0.1');
+  }
+  return hosts;
+}
+
+function isAuthorizedStorageUrl(rawUrl: string): { valid: boolean; reason?: string } {
+  if (!rawUrl.startsWith('https://')) {
+    return { valid: false, reason: 'fileUrl must be a secure HTTPS URL' };
+  }
+  try {
+    const u = new URL(rawUrl);
+    if (u.protocol !== 'https:') {
+      return { valid: false, reason: 'fileUrl must be a secure HTTPS URL' };
+    }
+    const allowedHosts = getAllowedStorageHosts();
+    if (!allowedHosts.has(u.hostname.toLowerCase())) {
+      return { valid: false, reason: 'fileUrl origin is not an authorized cloud storage domain' };
+    }
+    return { valid: true };
+  } catch {
+    return { valid: false, reason: 'fileUrl format is invalid' };
+  }
+}
+
 export const VALID_ROLES = ['student', 'teacher', 'admin', 'parent'] as const;
 export type UserRoleType = (typeof VALID_ROLES)[number];
 
@@ -256,20 +298,12 @@ export function validateMaterialInput(
     errors.push('title must be between 2 and 120 characters');
   }
 
-  if (typeof body.fileUrl !== 'string' || !body.fileUrl.startsWith('https://')) {
+  if (typeof body.fileUrl !== 'string') {
     errors.push('fileUrl must be a secure HTTPS URL');
   } else {
-    try {
-      const u = new URL(body.fileUrl);
-      const isAllowed =
-        u.hostname.endsWith('.supabase.co') ||
-        u.hostname.endsWith('.vercel.app') ||
-        u.hostname === 'localhost';
-      if (!isAllowed) {
-        errors.push('fileUrl origin is not an authorized cloud storage domain');
-      }
-    } catch {
-      errors.push('fileUrl format is invalid');
+    const check = isAuthorizedStorageUrl(body.fileUrl.trim());
+    if (!check.valid && check.reason) {
+      errors.push(check.reason);
     }
   }
 
@@ -347,21 +381,13 @@ export function validateGameInput(
       !trimmedUrl.includes('..');
 
     if (!isInternalGamePath) {
-      if (!trimmedUrl.startsWith('https://')) {
-        errors.push('fileUrl must be a secure HTTPS URL or internal /games/ path');
-      } else {
-        try {
-          const u = new URL(trimmedUrl);
-          const isAllowed =
-            u.hostname.endsWith('.supabase.co') ||
-            u.hostname.endsWith('.vercel.app') ||
-            u.hostname === 'localhost';
-          if (!isAllowed) {
-            errors.push('fileUrl origin is not an authorized cloud storage domain');
-          }
-        } catch {
-          errors.push('fileUrl format is invalid');
-        }
+      const check = isAuthorizedStorageUrl(trimmedUrl);
+      if (!check.valid) {
+        errors.push(
+          check.reason === 'fileUrl must be a secure HTTPS URL'
+            ? 'fileUrl must be a secure HTTPS URL or internal /games/ path'
+            : check.reason || 'fileUrl format is invalid'
+        );
       }
     }
   }
@@ -427,8 +453,19 @@ export function validateQuizInput(body: any): ValidationResult<{
   }
 
   const url = typeof body.url === 'string' ? body.url.trim() : '';
-  if (url && url.length > 500) {
-    errors.push('url cannot exceed 500 characters');
+  if (url) {
+    if (url.length > 500) {
+      errors.push('url cannot exceed 500 characters');
+    } else {
+      try {
+        const parsed = new URL(url);
+        if (parsed.protocol !== 'https:') {
+          errors.push('url must use secure https:// protocol');
+        }
+      } catch {
+        errors.push('url must be a valid https:// URL');
+      }
+    }
   }
 
   const batch = typeof body.batch === 'string' && body.batch.trim() ? body.batch.trim() : 'All Batches';

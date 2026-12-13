@@ -1,4 +1,4 @@
-import { supabaseServer } from '@/lib/supabaseServer';
+import { readPrivateJson, writePrivateJson } from '@/lib/security/privateStorage';
 
 export interface SyncedGameRecord {
   id: string;
@@ -18,7 +18,6 @@ export interface CloudGamesPayload {
   deletedIds: string[];
 }
 
-const STORAGE_BUCKET = 'study-materials';
 const GAMES_SYNC_PATH = 'system/fuzion-games-sync.json';
 
 const globalForGames = globalThis as typeof globalThis & {
@@ -41,35 +40,24 @@ async function withGamesLock<T>(fn: () => Promise<T>): Promise<T> {
   }
 }
 
-export async function getCloudGamesRegistry(): Promise<CloudGamesPayload> {
-  try {
-    const bucket = supabaseServer.storage.from(STORAGE_BUCKET);
-    const { data: blob, error } = await bucket.download(GAMES_SYNC_PATH);
-    if (!error && blob) {
-      const parsed = JSON.parse(await blob.text()) as Partial<CloudGamesPayload>;
-      const payload: CloudGamesPayload = {
-        games: Array.isArray(parsed.games) ? parsed.games : [],
-        deletedIds: Array.isArray(parsed.deletedIds) ? parsed.deletedIds : [],
-      };
-      globalForGames.__fuzionGamesCache = payload;
-      return payload;
-    }
-
-    const { data: listData, error: listError } = await bucket.list('system', {
-      search: 'fuzion-games-sync.json',
-    });
-    if (!listError) {
-      const exists = (listData || []).some((item) => item.name === 'fuzion-games-sync.json');
-      if (!exists) {
-        const empty: CloudGamesPayload = { games: [], deletedIds: [] };
-        globalForGames.__fuzionGamesCache = empty;
-        return empty;
-      }
-    }
-  } catch {
-    // Fallback to in-process cache
+export async function getCloudGamesRegistry(failOnError = false): Promise<CloudGamesPayload> {
+  const res = await readPrivateJson<Partial<CloudGamesPayload>>(GAMES_SYNC_PATH);
+  if (res.ok) {
+    const payload: CloudGamesPayload = {
+      games: Array.isArray(res.data?.games) ? res.data.games : [],
+      deletedIds: Array.isArray(res.data?.deletedIds) ? res.data.deletedIds : [],
+    };
+    globalForGames.__fuzionGamesCache = payload;
+    return payload;
   }
-
+  if (!res.ok && res.notFound) {
+    const empty: CloudGamesPayload = { games: [], deletedIds: [] };
+    globalForGames.__fuzionGamesCache = empty;
+    return empty;
+  }
+  if (failOnError) {
+    throw new Error(res.error || 'Failed to load cloud games registry');
+  }
   return globalForGames.__fuzionGamesCache || { games: [], deletedIds: [] };
 }
 
@@ -79,28 +67,19 @@ async function saveCloudGamesRegistry(payload: CloudGamesPayload): Promise<boole
     games: payload.games.filter((g) => !deletedSet.has(g.id)),
     deletedIds: Array.from(deletedSet),
   };
-  globalForGames.__fuzionGamesCache = cleanPayload;
-
-  try {
-    const body = Buffer.from(JSON.stringify(cleanPayload, null, 2), 'utf8');
-    const { error } = await supabaseServer.storage
-      .from(STORAGE_BUCKET)
-      .upload(GAMES_SYNC_PATH, body, {
-        contentType: 'application/json',
-        upsert: true,
-        cacheControl: '0',
-      });
-    return !error;
-  } catch {
-    return false;
+  const res = await writePrivateJson(GAMES_SYNC_PATH, cleanPayload);
+  if (res.ok) {
+    globalForGames.__fuzionGamesCache = cleanPayload;
+    return true;
   }
+  return false;
 }
 
 export async function upsertCloudGame(
   game: SyncedGameRecord
 ): Promise<CloudGamesPayload> {
   return withGamesLock(async () => {
-    const current = await getCloudGamesRegistry();
+    const current = await getCloudGamesRegistry(true);
     const deletedIds = current.deletedIds.filter((id) => id !== game.id);
     const exists = current.games.some((g) => g.id === game.id);
     const games = exists
@@ -114,7 +93,7 @@ export async function upsertCloudGame(
 
 export async function deleteCloudGame(id: string): Promise<CloudGamesPayload> {
   return withGamesLock(async () => {
-    const current = await getCloudGamesRegistry();
+    const current = await getCloudGamesRegistry(true);
     const deletedIds = Array.from(new Set([...current.deletedIds, id]));
     const games = current.games.filter((g) => g.id !== id);
     const next = { games, deletedIds };

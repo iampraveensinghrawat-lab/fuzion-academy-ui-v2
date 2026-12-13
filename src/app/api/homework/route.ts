@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSessionFromRequest } from '@/lib/security/session';
 import { safeErrorResponse } from '@/lib/security/errorHandler';
+import { getCloudRegistry } from '@/lib/serverSyncRegistry';
 import {
   CloudHomeworkItem,
   createCloudHomework,
@@ -25,47 +26,104 @@ function matchesTarget(
     return Boolean(reqCode && hwTargetCode === reqCode);
   }
 
-  // Batch-level assignment matches 'All Batches' or the student's batch
+  // Batch-level assignment matches 'All Batches' or the student's batch (fail closed if reqBatch missing)
   if (hw.batch === 'All Batches') return true;
-  if (!reqBatch) return true;
+  if (!reqBatch) return false;
   return hw.batch.toLowerCase() === reqBatch.toLowerCase();
 }
 
 export async function GET(req: NextRequest) {
   try {
     const session = getSessionFromRequest(req);
-    const mode = req.nextUrl.searchParams.get('mode')?.trim().toLowerCase();
-    const batch = req.nextUrl.searchParams.get('batch')?.trim();
-    const studentCode = req.nextUrl.searchParams.get('studentCode')?.trim().toUpperCase();
+    if (!session) {
+      return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
+    }
+
+    const requestedStudentCode = req.nextUrl.searchParams.get('studentCode')?.trim().toUpperCase();
 
     const all = await getCloudHomeworks();
 
     // Faculty / Admin view returns all homework items
-    if (
-      (session && (session.role === 'teacher' || session.role === 'admin')) ||
-      mode === 'faculty'
-    ) {
+    if (session.role === 'teacher' || session.role === 'admin') {
       return NextResponse.json(
         { homeworks: all },
         { headers: { 'Cache-Control': 'no-store, max-age=0' } }
       );
     }
 
-    const filtered = all.filter((hw) => matchesTarget(hw, batch, studentCode));
+    const cloud = await getCloudRegistry();
 
-    // Attach convenient per-student `completed` boolean when studentCode is supplied
-    const mapped = filtered.map((hw) => ({
-      ...hw,
-      completed: Boolean(
-        studentCode &&
-          (hw.completedByCodes || []).some((k) => k.trim().toUpperCase() === studentCode)
-      ),
-    }));
+    if (session.role === 'student') {
+      const studentRecord = cloud.users.find(
+        (u) =>
+          u.role === 'student' &&
+          (u.email.toLowerCase() === session.email.toLowerCase() || u.id === session.userId)
+      );
+      const ownCode = studentRecord?.studentCode?.trim().toUpperCase() || '';
+      const ownEmailUpper = session.email.trim().toUpperCase();
+      const ownBatch = studentRecord?.batch || '';
 
-    return NextResponse.json(
-      { homeworks: mapped },
-      { headers: { 'Cache-Control': 'no-store, max-age=0' } }
-    );
+      const filtered = all.filter((hw) => matchesTarget(hw, ownBatch, ownCode));
+      const mapped = filtered.map(({ completedByCodes, ...hw }) => {
+        const codes = (completedByCodes || []).map((k) => k.trim().toUpperCase());
+        return {
+          ...hw,
+          completedByCodes: [],
+          completed: Boolean((ownCode && codes.includes(ownCode)) || codes.includes(ownEmailUpper)),
+        };
+      });
+
+      return NextResponse.json(
+        { homeworks: mapped },
+        { headers: { 'Cache-Control': 'no-store, max-age=0' } }
+      );
+    }
+
+    if (session.role === 'parent') {
+      const parentAccount = cloud.users.find(
+        (u) => u.role === 'parent' && u.email.toLowerCase() === session.email.toLowerCase()
+      );
+      const linkedCodes = (parentAccount?.linkedStudentCodes || [])
+        .map((c) => c.trim().toUpperCase())
+        .filter(Boolean);
+
+      if (linkedCodes.length === 0) {
+        return NextResponse.json(
+          { homeworks: [] },
+          { headers: { 'Cache-Control': 'no-store, max-age=0' } }
+        );
+      }
+
+      if (requestedStudentCode && !linkedCodes.includes(requestedStudentCode)) {
+        return NextResponse.json(
+          { error: 'Forbidden: student is not linked to your parent account' },
+          { status: 403 }
+        );
+      }
+
+      const targetCode = requestedStudentCode || linkedCodes[0];
+      const linkedStudent = cloud.users.find(
+        (u) => u.role === 'student' && u.studentCode?.trim().toUpperCase() === targetCode
+      );
+      const targetBatch = linkedStudent?.batch || '';
+
+      const filtered = all.filter((hw) => matchesTarget(hw, targetBatch, targetCode));
+      const mapped = filtered.map(({ completedByCodes, ...hw }) => {
+        const codes = (completedByCodes || []).map((k) => k.trim().toUpperCase());
+        return {
+          ...hw,
+          completedByCodes: [],
+          completed: codes.includes(targetCode),
+        };
+      });
+
+      return NextResponse.json(
+        { homeworks: mapped },
+        { headers: { 'Cache-Control': 'no-store, max-age=0' } }
+      );
+    }
+
+    return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   } catch (err: any) {
     return safeErrorResponse(err, 'Failed to fetch homework assignments', 500);
   }
@@ -149,11 +207,50 @@ export async function PATCH(req: NextRequest) {
     if (!session) {
       return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
     }
+    if (session.role === 'parent') {
+      return NextResponse.json(
+        { error: 'Forbidden: parent accounts have read-only homework access' },
+        { status: 403 }
+      );
+    }
 
     const body = await req.json();
     const id = typeof body.id === 'string' ? body.id.trim() : '';
-    const studentKey =
-      (typeof body.studentKey === 'string' && body.studentKey.trim()) || session.email;
+    const isStaff = session.role === 'teacher' || session.role === 'admin';
+    const requestedKey = typeof body.studentKey === 'string' ? body.studentKey.trim() : '';
+
+    let studentKey = session.email;
+    let studentOwnBatch = '';
+    let studentOwnCode = '';
+
+    if (isStaff) {
+      studentKey = requestedKey || session.email;
+    } else {
+      const cloud = await getCloudRegistry();
+      const studentRecord = cloud.users.find(
+        (u) =>
+          u.role === 'student' &&
+          (u.email.toLowerCase() === session.email.toLowerCase() || u.id === session.userId)
+      );
+      const ownCode = studentRecord?.studentCode?.trim().toUpperCase() || '';
+      const ownEmailUpper = session.email.trim().toUpperCase();
+      studentOwnBatch = studentRecord?.batch || '';
+      studentOwnCode = ownCode;
+
+      if (requestedKey) {
+        const reqUpper = requestedKey.toUpperCase();
+        if (reqUpper !== ownEmailUpper && (!ownCode || reqUpper !== ownCode)) {
+          return NextResponse.json(
+            { error: 'Forbidden: you can only update your own homework completion' },
+            { status: 403 }
+          );
+        }
+        studentKey = requestedKey;
+      } else {
+        studentKey = studentRecord?.studentCode || session.email;
+      }
+    }
+
     const completed = typeof body.completed === 'boolean' ? body.completed : undefined;
 
     if (!id || !studentKey) {
@@ -163,9 +260,39 @@ export async function PATCH(req: NextRequest) {
       );
     }
 
+    if (!isStaff) {
+      const allHomeworks = await getCloudHomeworks();
+      const targetHw = allHomeworks.find((hw) => hw.id === id);
+      if (!targetHw) {
+        return NextResponse.json({ error: 'Homework assignment not found' }, { status: 404 });
+      }
+      if (!matchesTarget(targetHw, studentOwnBatch, studentOwnCode)) {
+        return NextResponse.json(
+          { error: 'Forbidden: homework assignment is not assigned to you' },
+          { status: 403 }
+        );
+      }
+    }
+
     const { item } = await toggleCloudHomeworkCompletion({ id, studentKey, completed });
     if (!item) {
       return NextResponse.json({ error: 'Homework assignment not found' }, { status: 404 });
+    }
+
+    if (!isStaff) {
+      const cleanKey = studentKey.trim().toUpperCase();
+      const isCompleted = (item.completedByCodes || [])
+        .map((k) => k.trim().toUpperCase())
+        .includes(cleanKey);
+      const { completedByCodes: _omitted, ...safeItem } = item;
+      return NextResponse.json({
+        success: true,
+        homework: {
+          ...safeItem,
+          completedByCodes: [],
+          completed: isCompleted,
+        },
+      });
     }
 
     return NextResponse.json({ success: true, homework: item });

@@ -53,6 +53,11 @@ SUPABASE_SERVICE_ROLE_KEY=your-service-role-key-here
 # Google Gemini API (For AI Speaking Studio evaluations)
 GEMINI_API_KEY=your-gemini-api-key-here
 
+# Authentication & Site URL (Required for Production)
+SESSION_SECRET=replace-with-a-high-entropy-random-secret
+ADMIN_PASSWORD=replace-with-a-strong-admin-password
+NEXT_PUBLIC_SITE_URL=https://your-domain.vercel.app
+
 # Academy Information
 NEXT_PUBLIC_ACADEMY_NAME="Fuzion Academy"
 NEXT_PUBLIC_ACADEMY_TAGLINE="Learn English. Speak Confidently. Grow Professionally."
@@ -84,6 +89,10 @@ When you are ready to link your Supabase account:
    - `GEMINI_API_KEY`
    - `NEXT_PUBLIC_SUPABASE_URL`
    - `NEXT_PUBLIC_SUPABASE_ANON_KEY`
+   - `SUPABASE_SERVICE_ROLE_KEY`
+   - `SESSION_SECRET`
+   - `ADMIN_PASSWORD`
+   - `NEXT_PUBLIC_SITE_URL`
 4. Click **Deploy**. Vercel will build and host the application globally with SSL.
 
 ---

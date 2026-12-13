@@ -81,7 +81,7 @@ export default function TeacherLoginPage() {
               value={emailOrMobile}
               onChange={(e) => setEmailOrMobile(e.target.value)}
               placeholder="e.g. praveen@fuzion.com"
-              className="w-full pl-10 pr-4 py-2.5 rounded-2xl border border-gray-200 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-purple-500 bg-white"
+              className="w-full pl-10 pr-4 py-2.5 rounded-2xl border border-gray-200 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-emerald-600 bg-white"
             />
           </div>
         </div>
@@ -92,7 +92,8 @@ export default function TeacherLoginPage() {
             <label className="block text-xs font-bold text-gray-700">Password</label>
             <Link
               href="/auth/forgot-password?role=teacher"
-              className="text-[11px] font-bold text-purple-600 hover:text-purple-800"
+              className="text-[11px] font-bold hover:underline"
+              style={{ color: 'var(--accent, #0F5132)' }}
             >
               Forgot Password?
             </Link>
@@ -105,7 +106,7 @@ export default function TeacherLoginPage() {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="Enter your faculty password"
-              className="w-full pl-10 pr-10 py-2.5 rounded-2xl border border-gray-200 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-purple-500 bg-white"
+              className="w-full pl-10 pr-10 py-2.5 rounded-2xl border border-gray-200 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-emerald-600 bg-white"
             />
             <button
               type="button"
@@ -134,7 +135,8 @@ export default function TeacherLoginPage() {
         <button
           type="submit"
           disabled={isLoading}
-          className="w-full py-3 bg-purple-700 hover:bg-purple-800 text-white font-extrabold text-xs rounded-2xl shadow-lg transition-all flex items-center justify-center gap-2 disabled:bg-gray-400"
+          className="w-full py-3 text-white font-bold text-xs rounded-2xl shadow-sm transition-opacity hover:opacity-95 flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
+          style={{ backgroundColor: 'var(--accent, #0F5132)' }}
         >
           {isLoading ? (
             <>
@@ -150,12 +152,13 @@ export default function TeacherLoginPage() {
         </button>
 
         {/* Sign-up link */}
-        <div className="text-center pt-4 border-t border-gray-100">
-          <p className="text-xs text-gray-600">
+        <div className="text-center pt-4 border-t border-slate-200/80 dark:border-white/10">
+          <p className="text-xs text-slate-600 dark:text-slate-400">
             Invited by administration?{' '}
             <Link
               href="/auth/teacher/signup"
-              className="font-extrabold text-purple-700 hover:text-purple-900"
+              className="font-bold hover:underline"
+              style={{ color: 'var(--accent, #0F5132)' }}
             >
               Teacher Registration
             </Link>

@@ -7,14 +7,17 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   qa-and-security:
     name: Full QA, Security Audit & Build Verification
     runs-on: ubuntu-latest
 
     env:
-      NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL || 'https://amzptluvdjlhwluolufa.supabase.co' }}
-      NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'sb_publishable_fRFkl6m5y3sPhusPtn5CzQ_LeKq94wI' }}
+      NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL || 'https://placeholder.supabase.co' }}
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'placeholder-anon-key' }}
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY || 'dummy_test_key' }}
 
     steps:
@@ -28,34 +31,42 @@ jobs:
           cache: 'npm'
 
       - name: Install Project Dependencies
-        run: npm ci || npm install --legacy-peer-deps
+        run: npm ci
 
       - name: TypeScript Static Type Checking
+        id: typecheck
         run: npx tsc --noEmit
 
       - name: ESLint Code Quality & Standards Check
+        id: lint
         run: npm run lint
 
       - name: OWASP & Dependency Security Audit
-        run: npm audit --audit-level=critical || true
+        id: audit
+        run: npm audit --audit-level=critical
 
       - name: Next.js Production Build Verification
+        id: build
         run: npm run build
 
       - name: Generate QA Test Report Artifact
-        if: always()
+        if: ${{ !cancelled() }}
         run: |
           mkdir -p test-reports
-          echo "# Fuzion Academy Automated QA & Security Report" > test-reports/qa-summary.md
-          echo "Generated on: $(date -u)" >> test-reports/qa-summary.md
-          echo "Commit SHA: ${{ github.sha }}" >> test-reports/qa-summary.md
-          echo "- TypeScript Type Check: PASSED" >> test-reports/qa-summary.md
-          echo "- Next.js Build (25 Pages): PASSED" >> test-reports/qa-summary.md
-          echo "- Security Configuration: OWASP Hardened" >> test-reports/qa-summary.md
+          {
+            echo "# Fuzion Academy Automated QA & Security Report"
+            echo "Generated on: $(date -u)"
+            echo "Commit SHA: ${{ github.sha }}"
+            echo "Job Status: ${{ job.status }}"
+            echo "- TypeScript Type Check: ${{ steps.typecheck.outcome }}"
+            echo "- ESLint Check: ${{ steps.lint.outcome }}"
+            echo "- Dependency Security Audit: ${{ steps.audit.outcome }}"
+            echo "- Next.js Production Build: ${{ steps.build.outcome }}"
+          } > test-reports/qa-summary.md
 
       - name: Upload Test Report Artifact
         uses: actions/upload-artifact@v4
-        if: always()
+        if: ${{ !cancelled() }}
         with:
           name: qa-test-reports
           path: test-reports/

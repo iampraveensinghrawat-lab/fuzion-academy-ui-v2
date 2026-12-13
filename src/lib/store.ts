@@ -204,6 +204,9 @@ export interface AppState {
   markNotificationRead: (id: string) => void;
   markAllNotificationsRead: () => void;
   deleteNotification: (id: string) => void;
+
+  // Session Cleanup
+  clearSessionState: () => void;
 }
 
 export const useAppStore = create<AppState>()(
@@ -505,13 +508,26 @@ export const useAppStore = create<AppState>()(
       deleteNotification: (id) => set((state) => ({
         notifications: (state.notifications || []).filter((n) => n.id !== id),
       })),
+
+      clearSessionState: () => set({
+        currentRole: 'student',
+        studentName: '',
+        activeTab: 'dashboard',
+        activePlayingGame: null,
+        certificateModalOpen: false,
+        speakingHistory: [],
+        customMaterials: [],
+        customGames: [],
+        students: [],
+        studentsHydrated: false,
+        deletedStudentKeys: [],
+      }),
     }),
     {
       name: 'fuzion-academy-storage',
-      partialize: (state) => {
-        const { students, studentsHydrated, ...rest } = state;
-        return rest;
-      },
+      partialize: (state) => ({
+        theme: state.theme,
+      }),
     }
   )
 );

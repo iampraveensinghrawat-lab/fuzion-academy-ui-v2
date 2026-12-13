@@ -9,14 +9,37 @@ export interface PasswordResetPayload {
   exp: number;
 }
 
-function getResetSecret(): string {
-  return process.env.SESSION_SECRET || 'fuzion-dev-ephemeral-secret-change-in-prod';
+const globalForResetSecret = globalThis as unknown as {
+  __fuzionEphemeralSessionSecret?: string;
+};
+
+function getResetSecret(): string | null {
+  const configured = process.env.SESSION_SECRET?.trim();
+  if (configured) {
+    return configured;
+  }
+  if (process.env.NODE_ENV === 'production') {
+    return null;
+  }
+  if (!globalForResetSecret.__fuzionEphemeralSessionSecret) {
+    globalForResetSecret.__fuzionEphemeralSessionSecret = crypto.randomBytes(32).toString('hex');
+  }
+  return globalForResetSecret.__fuzionEphemeralSessionSecret;
 }
 
-export function computePasswordTag(passwordHash?: string): string {
+export function computePasswordTag(passwordHash?: string, sessionVersion?: number): string {
+  const material = `${passwordHash || 'unset'}:v${sessionVersion ?? 0}`;
+  const secret = getResetSecret();
+  if (secret) {
+    return crypto
+      .createHmac('sha256', secret)
+      .update(material, 'utf8')
+      .digest('hex')
+      .slice(0, 16);
+  }
   return crypto
     .createHash('sha256')
-    .update(passwordHash || 'no-password-hash-set', 'utf8')
+    .update(material, 'utf8')
     .digest('hex')
     .slice(0, 16);
 }
@@ -31,6 +54,11 @@ export function signPasswordResetToken(params: {
   role: PasswordResetPayload['role'];
   pwTag: string;
 }): string {
+  const secret = getResetSecret();
+  if (!secret) {
+    throw new Error('SESSION_SECRET environment variable is required in production');
+  }
+
   const payload: PasswordResetPayload = {
     email: params.email.trim().toLowerCase(),
     role: params.role,
@@ -40,7 +68,7 @@ export function signPasswordResetToken(params: {
 
   const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
   const sig = crypto
-    .createHmac('sha256', getResetSecret())
+    .createHmac('sha256', secret)
     .update(encoded)
     .digest('base64url');
 
@@ -49,6 +77,9 @@ export function signPasswordResetToken(params: {
 
 export function verifyPasswordResetToken(token?: string | null): PasswordResetPayload | null {
   if (!token || typeof token !== 'string') return null;
+  const secret = getResetSecret();
+  if (!secret) return null;
+
   const parts = token.trim().split('.');
   if (parts.length !== 2 || !parts[0] || !parts[1]) return null;
 
@@ -56,7 +87,7 @@ export function verifyPasswordResetToken(token?: string | null): PasswordResetPa
 
   try {
     const expectedBuf = crypto
-      .createHmac('sha256', getResetSecret())
+      .createHmac('sha256', secret)
       .update(encoded)
       .digest();
     const providedBuf = Buffer.from(providedSig, 'base64url');
@@ -67,10 +98,12 @@ export function verifyPasswordResetToken(token?: string | null): PasswordResetPa
       Buffer.from(encoded, 'base64url').toString('utf8')
     ) as Partial<PasswordResetPayload>;
 
+    const validRoles = new Set(['student', 'teacher', 'admin', 'parent']);
     if (
       !parsed ||
       typeof parsed.email !== 'string' ||
       typeof parsed.role !== 'string' ||
+      !validRoles.has(parsed.role) ||
       typeof parsed.pwTag !== 'string' ||
       typeof parsed.exp !== 'number' ||
       !Number.isFinite(parsed.exp) ||

@@ -1,21 +1,59 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useAppStore } from '@/lib/store';
+import { useAuthStore } from '@/lib/authStore';
 import { X, Trophy, Maximize2, Minimize2, CheckCircle2, Loader2 } from 'lucide-react';
 
 export default function GameModal() {
   const { activePlayingGame, closeGame, addXp } = useAppStore();
+  const { currentUser } = useAuthStore();
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [claimed, setClaimed] = useState(false);
   const [htmlDoc, setHtmlDoc] = useState<string | null>(null);
   const [loadingGame, setLoadingGame] = useState<boolean>(false);
+  const loggedSessionRef = useRef<string | null>(null);
+
+  const recordGamePlayed = (game: NonNullable<typeof activePlayingGame>) => {
+    if (!currentUser || currentUser.role !== 'student') return;
+    if (loggedSessionRef.current === game.id) return;
+    loggedSessionRef.current = game.id;
+
+    fetch('/api/student-activity', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({
+        type: 'game_played',
+        studentId: currentUser.id,
+        studentCode: currentUser.studentCode,
+        studentEmail: currentUser.email,
+        studentName: currentUser.name,
+        gameId: game.id,
+        gameTitle: game.title,
+        xpEarned: game.xpReward,
+      }),
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.activity && typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('fuzion-activity-updated', { detail: data.activity }));
+        }
+      })
+      .catch(() => {});
+  };
 
   useEffect(() => {
+    loggedSessionRef.current = null;
     if (!activePlayingGame) {
       setHtmlDoc(null);
       return;
     }
+
+    // Automatically log game play if student keeps the game open for 8+ seconds
+    const gameTimer = setTimeout(() => {
+      recordGamePlayed(activePlayingGame);
+    }, 8000);
 
     const path = activePlayingGame.filePath;
 
@@ -26,11 +64,11 @@ export default function GameModal() {
           const b64 = path.split('base64,')[1];
           const decoded = atob(b64);
           setHtmlDoc(decoded);
-          return;
+          return () => clearTimeout(gameTimer);
         } else {
           const raw = decodeURIComponent(path.split(',')[1] || '');
           setHtmlDoc(raw);
-          return;
+          return () => clearTimeout(gameTimer);
         }
       } catch (e) {
         console.warn('Data URL decode notice:', e);
@@ -69,11 +107,15 @@ export default function GameModal() {
       // Local bundled game in /games/*.html
       setHtmlDoc(null);
     }
+
+    return () => clearTimeout(gameTimer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activePlayingGame]);
 
   if (!activePlayingGame) return null;
 
   const handleClaim = () => {
+    recordGamePlayed(activePlayingGame);
     addXp(activePlayingGame.xpReward);
     setClaimed(true);
     setTimeout(() => {

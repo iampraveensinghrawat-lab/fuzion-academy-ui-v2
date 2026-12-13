@@ -1,12 +1,14 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuthStore, UserAccount } from '@/lib/authStore';
 import { useAppStore } from '@/lib/store';
-import { supabase } from '@/lib/supabase';
+import FernlyShell, { FernlyCustomNavItem } from '@/components/FernlyShell';
+import FacultyPortalTab from '@/components/FacultyPortalTab';
 import {
+  LayoutDashboard,
   ShieldCheck,
   Users,
   GraduationCap,
@@ -15,18 +17,47 @@ import {
   CheckCircle,
   XCircle,
   Clock,
-  LogOut,
   FileText,
   Search,
-  Filter,
-  Activity,
-  KeyRound,
-  Gamepad2,
-  Sparkles,
-  Phone,
-  Trash2,
   RefreshCw,
+  Trash2,
+  UserCheck,
+  UserPlus,
+  Ban,
+  ArrowUpRight,
+  SlidersHorizontal,
+  Activity,
+  Bell,
+  Plus,
+  Pencil,
+  Save,
+  X,
+  IndianRupee,
+  AlertCircle,
+  CalendarCheck,
+  Layers,
+  Briefcase,
 } from 'lucide-react';
+
+type AdminSection = 'overview' | 'teachers' | 'users' | 'lms' | 'notifications' | 'audit';
+
+interface CloudNotifItem {
+  id: string;
+  title: string;
+  message: string;
+  mode: 'online' | 'offline' | 'hybrid';
+  timing?: string;
+  createdAt: string;
+}
+
+interface CloudBatchItem {
+  id: string;
+  name: string;
+  mode: 'online' | 'offline' | 'hybrid';
+  timing?: string;
+  level?: string;
+  createdAt?: string;
+}
 
 export default function AdminDashboardPage() {
   const router = useRouter();
@@ -36,41 +67,212 @@ export default function AdminDashboardPage() {
     auditLogs,
     approveTeacher,
     rejectTeacher,
-    logout,
     currentUser,
     syncRemoteAccounts,
     applyRemoteAccountDeletions,
     removeStudentAccount,
   } = useAuthStore();
-  const { students, deleteStudent, applyRemoteStudentDeletions } = useAppStore();
+  const { students, reconcileStudentsFromServer, deleteStudent, applyRemoteStudentDeletions } = useAppStore();
 
-  const [activeTab, setActiveTab] = useState<'overview' | 'teachers' | 'users' | 'audit'>('overview');
+  const [activeTab, setActiveTab] = useState<AdminSection>('overview');
   const [roleFilter, setRoleFilter] = useState('All');
   const [searchUser, setSearchUser] = useState('');
   const [isSyncing, setIsSyncing] = useState(false);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string>('');
+  const [showCreateModal, setShowCreateModal] = useState(false);
+  const [createForm, setCreateForm] = useState({
+    name: '',
+    email: '',
+    password: '',
+    mobile: '',
+    role: 'student' as 'student' | 'teacher' | 'parent' | 'admin',
+    batch: 'B1-Evening',
+  });
+  const [createError, setCreateError] = useState('');
+  const [creating, setCreating] = useState(false);
+
+  // Cloud Batches state
+  const [batches, setBatches] = useState<CloudBatchItem[]>([
+    { id: 'batch-b1-evening', name: 'B1-Evening', mode: 'hybrid', timing: 'Mon–Fri • 6:00 PM', level: 'B1 Intermediate' },
+    { id: 'batch-a2-morning', name: 'A2-Morning', mode: 'offline', timing: 'Mon–Fri • 10:00 AM', level: 'A2 Elementary' },
+    { id: 'batch-b2-advanced', name: 'B2-Advanced', mode: 'hybrid', timing: 'Mon–Fri • 7:30 PM', level: 'B2 Upper-Intermediate' },
+    { id: 'batch-ielts', name: 'IELTS-Batch', mode: 'online', timing: 'Mon–Sat • 8:00 PM', level: 'IELTS 7.0+ Target' },
+  ]);
+  const [showCreateBatchModal, setShowCreateBatchModal] = useState(false);
+  const [newBatchForm, setNewBatchForm] = useState({
+    name: '',
+    mode: 'hybrid' as 'hybrid' | 'online' | 'offline',
+    timing: '',
+    level: '',
+  });
+  const [creatingBatch, setCreatingBatch] = useState(false);
+  const [batchError, setBatchError] = useState('');
+
+  // Notifications Control Room state
+  const [notifList, setNotifList] = useState<CloudNotifItem[]>([]);
+  const [pendingParentLinks, setPendingParentLinks] = useState<
+    Array<{
+      id: string;
+      parentId: string;
+      parentName: string;
+      parentEmail: string;
+      studentCode: string;
+      studentName: string;
+      requestedAt: string;
+    }>
+  >([]);
+  const [notifLoading, setNotifLoading] = useState(false);
+  const [newNotif, setNewNotif] = useState({
+    title: '',
+    mode: 'online' as 'online' | 'offline' | 'hybrid',
+    timing: '',
+    message: '',
+  });
+  const [editingNotifId, setEditingNotifId] = useState<string | null>(null);
+  const [editNotifDraft, setEditNotifDraft] = useState({
+    title: '',
+    mode: 'online' as 'online' | 'offline' | 'hybrid',
+    timing: '',
+    message: '',
+  });
+
+  const loadNotifications = useCallback(async () => {
+    setNotifLoading(true);
+    try {
+      const res = await fetch(`/api/notifications?t=${Date.now()}`, { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (Array.isArray(data.notifications)) {
+        setNotifList(data.notifications);
+      }
+    } catch {
+      // keep current state
+    } finally {
+      setNotifLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadNotifications();
+  }, [loadNotifications]);
+
+  const handlePublishNotif = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newNotif.title.trim() || !newNotif.message.trim()) return;
+    const res = await fetch('/api/notifications', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify(newNotif),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (Array.isArray(data.notifications)) setNotifList(data.notifications);
+      setNewNotif({ title: '', mode: 'online', timing: '', message: '' });
+    }
+  };
+
+  const handleSaveNotifEdit = async (id: string) => {
+    const res = await fetch('/api/notifications', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({ id, ...editNotifDraft }),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (Array.isArray(data.notifications)) setNotifList(data.notifications);
+      setEditingNotifId(null);
+    }
+  };
+
+  const handleDeleteNotif = async (id: string) => {
+    const res = await fetch(`/api/notifications?id=${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      credentials: 'include',
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (Array.isArray(data.notifications)) setNotifList(data.notifications);
+    }
+  };
 
   const syncAllUsers = useCallback(async () => {
     setIsSyncing(true);
     try {
-      const res = await fetch(`/api/users?t=${Date.now()}`, { cache: 'no-store' });
-      if (!res.ok) return;
-      const data = await res.json();
-      const remoteUsers = Array.isArray(data.users) ? data.users : null;
-      const deletedKeys = Array.isArray(data.deletedKeys) ? data.deletedKeys : [];
+      const ts = Date.now();
+      const [usersResult, studentsResult, batchesResult, parentLinksResult] = await Promise.allSettled([
+        fetch(`/api/users?t=${ts}`, {
+          cache: 'no-store',
+          credentials: 'include',
+        }),
+        fetch(`/api/students?t=${ts}`, {
+          cache: 'no-store',
+          credentials: 'include',
+        }),
+        fetch(`/api/batches?t=${ts}`, {
+          cache: 'no-store',
+          credentials: 'include',
+        }),
+        fetch(`/api/parent/children?pending=1&t=${ts}`, {
+          cache: 'no-store',
+          credentials: 'include',
+        }),
+      ]);
 
-      if (deletedKeys.length > 0) {
-        applyRemoteAccountDeletions(deletedKeys);
-        applyRemoteStudentDeletions(deletedKeys);
+      let syncedSomething = false;
+
+      if (usersResult.status === 'fulfilled' && usersResult.value.ok) {
+        const data = await usersResult.value.json();
+        const remoteUsers = Array.isArray(data.users) ? data.users : null;
+        const deletedKeys = Array.isArray(data.deletedKeys) ? data.deletedKeys : [];
+
+        if (deletedKeys.length > 0) {
+          applyRemoteAccountDeletions(deletedKeys);
+          applyRemoteStudentDeletions(deletedKeys);
+        }
+        if (remoteUsers) {
+          syncRemoteAccounts(remoteUsers, deletedKeys);
+        }
+        syncedSomething = true;
       }
-      if (remoteUsers) {
-        syncRemoteAccounts(remoteUsers, deletedKeys);
+
+      if (studentsResult.status === 'fulfilled' && studentsResult.value.ok) {
+        const studentData = await studentsResult.value.json();
+        if (Array.isArray(studentData.students)) {
+          const studentDeletedKeys = Array.isArray(studentData.deletedKeys)
+            ? studentData.deletedKeys
+            : [];
+          reconcileStudentsFromServer(studentData.students, studentDeletedKeys);
+          syncedSomething = true;
+        }
+      }
+
+      if (batchesResult.status === 'fulfilled' && batchesResult.value.ok) {
+        const batchData = await batchesResult.value.json();
+        if (Array.isArray(batchData.batches) && batchData.batches.length > 0) {
+          setBatches(batchData.batches);
+        }
+      }
+
+      if (parentLinksResult.status === 'fulfilled' && parentLinksResult.value.ok) {
+        const linksData = await parentLinksResult.value.json();
+        if (Array.isArray(linksData.pendingRequests)) {
+          setPendingParentLinks(linksData.pendingRequests);
+        }
+      }
+
+      if (syncedSomething) {
+        setLastSyncedAt(
+          new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+        );
       }
     } catch {
       // ignore transient network errors
     } finally {
       setIsSyncing(false);
     }
-  }, [syncRemoteAccounts, applyRemoteAccountDeletions, applyRemoteStudentDeletions]);
+  }, [syncRemoteAccounts, applyRemoteAccountDeletions, applyRemoteStudentDeletions, reconcileStudentsFromServer]);
 
   useEffect(() => {
     syncAllUsers();
@@ -82,36 +284,32 @@ export default function AdminDashboardPage() {
     document.addEventListener('visibilitychange', onVisibility);
     const interval = setInterval(syncAllUsers, 5000);
 
-    let channel: any = null;
-    if (supabase) {
-      channel = supabase
-        .channel('admin-users-realtime-sync')
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'user_accounts' }, () => {
-          syncAllUsers();
-        })
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'students' }, () => {
-          syncAllUsers();
-        })
-        .subscribe();
-    }
-
     return () => {
       window.removeEventListener('focus', onFocus);
       document.removeEventListener('visibilitychange', onVisibility);
       clearInterval(interval);
-      if (channel && supabase) {
-        supabase.removeChannel(channel);
-      }
     };
   }, [syncAllUsers]);
+
+  // Redirect to /auth/admin/login immediately if admin signs out
+  const hadAdminRef = useRef(false);
+  useEffect(() => {
+    if (currentUser?.role === 'admin') {
+      hadAdminRef.current = true;
+    } else if (hadAdminRef.current || accountsHydrated) {
+      router.replace('/auth/admin/login');
+    }
+  }, [currentUser, accountsHydrated, router]);
 
   const handleApproveTeacher = async (teacher: UserAccount) => {
     approveTeacher(teacher.id);
     await fetch('/api/users', {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
       body: JSON.stringify({ id: teacher.id, email: teacher.email, status: 'active' }),
     }).catch(() => {});
+    syncAllUsers();
   };
 
   const handleRejectTeacher = async (teacher: UserAccount) => {
@@ -119,8 +317,21 @@ export default function AdminDashboardPage() {
     await fetch('/api/users', {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
       body: JSON.stringify({ id: teacher.id, email: teacher.email, status: 'disabled' }),
     }).catch(() => {});
+    syncAllUsers();
+  };
+
+  const handleToggleUserStatus = async (user: UserAccount) => {
+    const nextStatus = user.status === 'active' ? 'disabled' : 'active';
+    await fetch('/api/users', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({ id: user.id, email: user.email, status: nextStatus }),
+    }).catch(() => {});
+    syncAllUsers();
   };
 
   const handleDeleteUserAccount = async (user: UserAccount) => {
@@ -135,11 +346,60 @@ export default function AdminDashboardPage() {
       method: 'DELETE',
       credentials: 'include',
     }).catch(() => {});
+    syncAllUsers();
   };
 
-  const handleLogout = () => {
-    logout();
-    router.push('/auth');
+  const handleCreateUser = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setCreateError('');
+    setCreating(true);
+    try {
+      const res = await fetch('/api/users', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify(createForm),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setCreateError(data.error || 'Failed to create user.');
+        return;
+      }
+      setShowCreateModal(false);
+      setCreateForm({
+        name: '',
+        email: '',
+        password: '',
+        mobile: '',
+        role: 'student',
+        batch: 'B1-Evening',
+      });
+      await syncAllUsers();
+    } catch {
+      setCreateError('Network error while creating user.');
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const handleReviewParentLink = async (requestId: string, action: 'approve' | 'reject') => {
+    try {
+      const res = await fetch('/api/parent/children', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ requestId, action }),
+      });
+      if (res.ok) {
+        const data = await res.json().catch(() => ({}));
+        if (Array.isArray(data.pendingRequests)) {
+          setPendingParentLinks(data.pendingRequests);
+        }
+        await syncAllUsers();
+      }
+    } catch {
+      // ignore transient network errors
+    }
   };
 
   const syncedAccounts = accountsHydrated ? accounts : [];
@@ -152,510 +412,1977 @@ export default function AdminDashboardPage() {
   const parentAccounts = syncedAccounts.filter((a) => a.role === 'parent');
   const studentAccounts = syncedAccounts.filter((a) => a.role === 'student');
 
+  const feeAndAttendanceMetrics = useMemo(() => {
+    const totalStudentsCount = students.length;
+    const feesPaidStudents = students.filter((s) => s.feeStatus === 'Paid');
+    const partialFeeStudents = students.filter((s) => s.feeStatus === 'Partial');
+    const unpaidFeeStudents = students.filter((s) => !s.feeStatus || s.feeStatus === 'Unpaid');
+    const pendingFeesCount = partialFeeStudents.length + unpaidFeeStudents.length;
+    const feeCollectionRate =
+      totalStudentsCount > 0 ? Math.round((feesPaidStudents.length / totalStudentsCount) * 100) : 0;
+
+    const totalCollectedAmount = students
+      .flatMap((s) => s.feeHistory || [])
+      .filter((f) => f.status === 'Paid')
+      .reduce((sum, f) => {
+        const numeric = Number(String(f.amount || '').replace(/[^\d.]/g, ''));
+        return sum + (Number.isFinite(numeric) ? numeric : 0);
+      }, 0);
+
+    const avgAttendance =
+      totalStudentsCount > 0
+        ? Math.round(
+            students.reduce(
+              (sum, s) => sum + (typeof s.attendance === 'number' ? s.attendance : 0),
+              0
+            ) / totalStudentsCount
+          )
+        : 0;
+
+    const batchMap = new Map<
+      string,
+      { count: number; attendanceSum: number; paidCount: number; pendingCount: number }
+    >();
+    for (const b of batches) {
+      const bName = b.name.trim();
+      if (bName && !batchMap.has(bName)) {
+        batchMap.set(bName, { count: 0, attendanceSum: 0, paidCount: 0, pendingCount: 0 });
+      }
+    }
+    for (const s of students) {
+      const batchName = (s.batch || 'General').trim() || 'General';
+      const entry = batchMap.get(batchName) || {
+        count: 0,
+        attendanceSum: 0,
+        paidCount: 0,
+        pendingCount: 0,
+      };
+      entry.count += 1;
+      entry.attendanceSum += typeof s.attendance === 'number' ? s.attendance : 0;
+      if (s.feeStatus === 'Paid') {
+        entry.paidCount += 1;
+      } else {
+        entry.pendingCount += 1;
+      }
+      batchMap.set(batchName, entry);
+    }
+
+    const batchMetrics = Array.from(batchMap.entries())
+      .map(([batch, info]) => ({
+        batch,
+        count: info.count,
+        avgAttendance: info.count > 0 ? Math.round(info.attendanceSum / info.count) : 0,
+        paidCount: info.paidCount,
+        pendingCount: info.pendingCount,
+      }))
+      .sort((a, b) => a.batch.localeCompare(b.batch));
+
+    return {
+      totalStudentsCount,
+      feesPaidCount: feesPaidStudents.length,
+      partialFeesCount: partialFeeStudents.length,
+      unpaidFeesCount: unpaidFeeStudents.length,
+      pendingFeesCount,
+      feeCollectionRate,
+      totalCollectedAmount,
+      avgAttendance,
+      batchMetrics,
+    };
+  }, [students, batches]);
+
+  const handleCreateBatch = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBatchError('');
+    if (newBatchForm.name.trim().length < 2) {
+      setBatchError('Batch name must be at least 2 characters.');
+      return;
+    }
+    setCreatingBatch(true);
+    try {
+      const res = await fetch('/api/batches', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          name: newBatchForm.name.trim(),
+          mode: newBatchForm.mode,
+          timing: newBatchForm.timing.trim() || undefined,
+          level: newBatchForm.level.trim() || undefined,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setBatchError(data.error || 'Failed to create batch.');
+        return;
+      }
+      if (Array.isArray(data.batches)) {
+        setBatches(data.batches);
+      }
+      setShowCreateBatchModal(false);
+      setNewBatchForm({ name: '', mode: 'hybrid', timing: '', level: '' });
+    } catch {
+      setBatchError('Network error while creating batch.');
+    } finally {
+      setCreatingBatch(false);
+    }
+  };
+
   const filteredUsers = syncedAccounts.filter((u) => {
     const matchesRole = roleFilter === 'All' || u.role === roleFilter;
     const matchesSearch =
+      !searchUser.trim() ||
       u.name.toLowerCase().includes(searchUser.toLowerCase()) ||
       u.email.toLowerCase().includes(searchUser.toLowerCase()) ||
-      (u.mobile && u.mobile.includes(searchUser));
+      (u.mobile && u.mobile.includes(searchUser)) ||
+      (u.studentCode && u.studentCode.toLowerCase().includes(searchUser.toLowerCase()));
     return matchesRole && matchesSearch;
   });
 
+  const filteredAuditLogs = auditLogs.filter(
+    (log) =>
+      !searchUser.trim() ||
+      log.email.toLowerCase().includes(searchUser.toLowerCase()) ||
+      log.action.toLowerCase().includes(searchUser.toLowerCase()) ||
+      log.details.toLowerCase().includes(searchUser.toLowerCase())
+  );
+
+  const navItems: FernlyCustomNavItem[] = [
+    { id: 'overview', label: 'Command Center', icon: LayoutDashboard },
+    {
+      id: 'teachers',
+      label: 'Faculty Approvals',
+      icon: UserCheck,
+      pill:
+        pendingTeachers.length + pendingParentLinks.length > 0
+          ? pendingTeachers.length + pendingParentLinks.length
+          : undefined,
+    },
+    { id: 'users', label: 'Users & Roles', icon: Users, pill: syncedAccounts.length },
+    { id: 'lms', label: 'LMS & Content', icon: SlidersHorizontal },
+    { id: 'crm', label: 'AI CRM & Leads', icon: Briefcase, pill: 'CRM' },
+    {
+      id: 'notifications',
+      label: 'Notifications',
+      icon: Bell,
+      pill: notifList.length > 0 ? notifList.length : undefined,
+    },
+    { id: 'audit', label: 'Security & Audit', icon: ShieldCheck },
+  ];
+
   return (
-    <div className="min-h-screen bg-[#f4f5fd] flex flex-col font-sans text-gray-900 selection:bg-slate-900 selection:text-white">
-      {/* Top Admin Security Bar */}
-      <div className="bg-slate-950 text-white py-2 px-4 sm:px-8 flex items-center justify-between text-xs font-semibold">
-        <div className="flex items-center gap-2">
-          <ShieldCheck className="w-4 h-4 text-emerald-400" />
-          <span>Fuzion Academy &bull; Super Administrator Control Console</span>
-          <span className="text-slate-400 hidden sm:inline">&bull; Authorized: {currentUser?.name || 'Super Admin'}</span>
-        </div>
-        <button
-          onClick={handleLogout}
-          className="flex items-center gap-1.5 px-3 py-1 rounded-lg bg-white/10 hover:bg-rose-600 transition-colors text-white text-[11px]"
-        >
-          <LogOut className="w-3.5 h-3.5" />
-          <span>Logout</span>
-        </button>
-      </div>
-
-      {/* Main Admin Navigation */}
-      <header className="bg-white border-b border-gray-200 py-4 px-4 sm:px-8">
-        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-slate-900 text-white flex items-center justify-center font-black text-lg shadow-md">
-              FA
-            </div>
-            <div>
-              <h1 className="text-xl font-black text-gray-900 leading-tight">
-                Institutional Management &amp; Security ERP
-              </h1>
-              <p className="text-xs text-gray-500 font-medium">
-                Complete oversight of students, faculty, parents, curriculum and audit logs
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 overflow-x-auto">
-            <button
-              onClick={() => setActiveTab('overview')}
-              className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all ${
-                activeTab === 'overview'
-                  ? 'bg-slate-900 text-white shadow-sm'
-                  : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-              }`}
-            >
-              Overview &amp; Metrics
-            </button>
-            <button
-              onClick={() => setActiveTab('teachers')}
-              className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 ${
-                activeTab === 'teachers'
-                  ? 'bg-slate-900 text-white shadow-sm'
-                  : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-              }`}
-            >
-              <span>Faculty Approvals</span>
-              {pendingTeachers.length > 0 && (
-                <span className="px-1.5 py-0.2 bg-amber-500 text-white text-[10px] rounded-full font-bold">
-                  {pendingTeachers.length}
+    <FernlyShell
+      customNavItems={navItems}
+      activeCustomNavId={activeTab}
+      onCustomNavSelect={(id) => {
+        if (id === 'crm') {
+          router.push('/crm/dashboard');
+          return;
+        }
+        setActiveTab(id as AdminSection);
+      }}
+      brandSubtitle="Admin Control Room"
+      menuLabel="Control Room"
+      searchPlaceholder="Search users, roles, logs..."
+      onSearchChange={(q) => setSearchUser(q)}
+      hideQuizzesItem
+      promoCard={{
+        badge: isSyncing ? 'Syncing Supabase...' : 'Supabase Live Sync',
+        description: lastSyncedAt
+          ? `Synced at ${lastSyncedAt} • ${syncedAccounts.length} accounts`
+          : 'Postgres user_accounts & Storage synced.',
+        ctaLabel: isSyncing ? 'Syncing...' : 'Sync Now',
+        onCtaClick: syncAllUsers,
+      }}
+    >
+      <div className="w-full space-y-6">
+        {/* Control Room Header */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              <span
+                className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider"
+                style={{
+                  backgroundColor: 'var(--fernly-accent-soft)',
+                  color: 'var(--fernly-accent-text)',
+                }}
+              >
+                <Activity className="w-3 h-3" />
+                Live Control Room
+              </span>
+              {lastSyncedAt && (
+                <span className="text-[11px]" style={{ color: 'var(--fernly-text-muted)' }}>
+                  Synced {lastSyncedAt}
                 </span>
               )}
+            </div>
+            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
+              {activeTab === 'overview' && 'Command Center'}
+              {activeTab === 'teachers' && 'Faculty & Approvals'}
+              {activeTab === 'users' && 'Users & Role Control'}
+              {activeTab === 'lms' && 'LMS & Curriculum Control'}
+              {activeTab === 'notifications' && 'Notifications & Announcements'}
+              {activeTab === 'audit' && 'Security & Audit Trail'}
+            </h1>
+            <p className="text-xs sm:text-sm" style={{ color: 'var(--fernly-text-muted)' }}>
+              Centralized oversight of accounts, faculty approvals, curriculum, and Supabase security.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <Link
+              href="/crm/dashboard"
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full border text-xs sm:text-sm font-semibold transition-colors hover:opacity-90"
+              style={{
+                backgroundColor: 'var(--fernly-surface)',
+                borderColor: 'var(--fernly-border)',
+                color: 'var(--fernly-text)',
+              }}
+            >
+              <Briefcase className="w-3.5 h-3.5" />
+              <span>AI CRM Portal</span>
+            </Link>
+            <button
+              type="button"
+              onClick={syncAllUsers}
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full border text-xs sm:text-sm font-semibold transition-colors cursor-pointer"
+              style={{
+                backgroundColor: 'var(--fernly-surface)',
+                borderColor: 'var(--fernly-border)',
+              }}
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
+              <span>{isSyncing ? 'Syncing...' : 'Refresh'}</span>
             </button>
             <button
-              onClick={() => setActiveTab('users')}
-              className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all ${
-                activeTab === 'users'
-                  ? 'bg-slate-900 text-white shadow-sm'
-                  : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-              }`}
+              type="button"
+              onClick={() => setShowCreateModal(true)}
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full text-white text-xs sm:text-sm font-semibold shadow-xs hover:opacity-95 transition-opacity cursor-pointer"
+              style={{ backgroundColor: 'var(--fernly-accent)' }}
             >
-              User Roster ({accounts.length})
-            </button>
-            <button
-              onClick={() => setActiveTab('audit')}
-              className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all ${
-                activeTab === 'audit'
-                  ? 'bg-slate-900 text-white shadow-sm'
-                  : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-              }`}
-            >
-              Security Audit Logs
+              <UserPlus className="w-4 h-4" />
+              <span>Add Account</span>
             </button>
           </div>
         </div>
-      </header>
 
-      {/* Main Body */}
-      <main className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 lg:p-8 space-y-6">
-        {/* TAB 1: OVERVIEW & SYSTEM METRICS */}
+        {/* SECTION 1: COMMAND OVERVIEW */}
         {activeTab === 'overview' && (
-          <div className="space-y-6 animate-fade-in">
-            {/* 4 Primary Metric Cards */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              <div className="bg-white p-5 rounded-3xl border border-gray-200 shadow-sm flex items-center justify-between">
-                <div>
-                  <span className="text-[11px] font-bold text-gray-500 uppercase tracking-wider block">
-                    Total Students
-                  </span>
-                  <span className="text-3xl font-black text-indigo-700 mt-1 block">
-                    {studentAccounts.length}
-                  </span>
-                  <span className="text-[11px] text-emerald-600 font-semibold">
-                    100% Active Enrolled
-                  </span>
+          <div className="space-y-6">
+            {/* 4 Bento KPI Cards */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+              <div
+                className="rounded-2xl sm:rounded-3xl p-4 sm:p-6 text-white flex flex-col justify-between gap-3 relative overflow-hidden shadow-sm"
+                style={{
+                  background:
+                    'linear-gradient(135deg, var(--accent, #0F5132) 0%, var(--accent-dark, #082F1E) 100%)',
+                }}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <span className="text-xs sm:text-sm font-medium text-white/90">Total Accounts</span>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('users')}
+                    className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center cursor-pointer"
+                    aria-label="Open Users"
+                  >
+                    <ArrowUpRight className="w-4 h-4" />
+                  </button>
                 </div>
-                <div className="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
-                  <GraduationCap className="w-6 h-6" />
+                <div>
+                  <p className="text-3xl sm:text-4xl font-semibold tabular-nums">
+                    {syncedAccounts.length}
+                  </p>
+                  <p className="text-[11px] sm:text-xs text-white/80 mt-0.5">
+                    Synced with Supabase SQL
+                  </p>
                 </div>
               </div>
 
-              <div className="bg-white p-5 rounded-3xl border border-gray-200 shadow-sm flex items-center justify-between">
+              <div
+                className="rounded-2xl sm:rounded-3xl border p-4 sm:p-6 flex flex-col justify-between gap-3 shadow-2xs"
+                style={{
+                  backgroundColor: 'var(--fernly-surface)',
+                  borderColor: 'var(--fernly-border)',
+                }}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <span className="text-xs sm:text-sm font-medium" style={{ color: 'var(--fernly-text-muted)' }}>
+                    Students
+                  </span>
+                  <div
+                    className="w-8 h-8 rounded-full flex items-center justify-center"
+                    style={{
+                      backgroundColor: 'var(--fernly-accent-soft)',
+                      color: 'var(--fernly-accent-text)',
+                    }}
+                  >
+                    <GraduationCap className="w-4 h-4" />
+                  </div>
+                </div>
                 <div>
-                  <span className="text-[11px] font-bold text-gray-500 uppercase tracking-wider block">
+                  <p className="text-3xl sm:text-4xl font-semibold tabular-nums">
+                    {studentAccounts.length}
+                  </p>
+                  <p className="text-[11px] sm:text-xs mt-0.5" style={{ color: 'var(--fernly-text-muted)' }}>
+                    Active enrolled learners
+                  </p>
+                </div>
+              </div>
+
+              <div
+                className="rounded-2xl sm:rounded-3xl border p-4 sm:p-6 flex flex-col justify-between gap-3 shadow-2xs"
+                style={{
+                  backgroundColor: 'var(--fernly-surface)',
+                  borderColor: 'var(--fernly-border)',
+                }}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <span className="text-xs sm:text-sm font-medium" style={{ color: 'var(--fernly-text-muted)' }}>
                     Faculty Trainers
                   </span>
-                  <span className="text-3xl font-black text-purple-700 mt-1 block">
+                  <div
+                    className="w-8 h-8 rounded-full flex items-center justify-center"
+                    style={{
+                      backgroundColor: 'var(--fernly-accent-soft)',
+                      color: 'var(--fernly-accent-text)',
+                    }}
+                  >
+                    <BookOpen className="w-4 h-4" />
+                  </div>
+                </div>
+                <div>
+                  <p className="text-3xl sm:text-4xl font-semibold tabular-nums">
                     {activeTeachers.length}
-                  </span>
-                  <span className="text-[11px] text-amber-600 font-semibold">
+                  </p>
+                  <p className="text-[11px] sm:text-xs text-amber-500 font-semibold mt-0.5">
                     {pendingTeachers.length} Pending Approval
-                  </span>
-                </div>
-                <div className="w-12 h-12 rounded-2xl bg-purple-50 text-purple-600 flex items-center justify-center">
-                  <BookOpen className="w-6 h-6" />
+                  </p>
                 </div>
               </div>
 
-              <div className="bg-white p-5 rounded-3xl border border-gray-200 shadow-sm flex items-center justify-between">
-                <div>
-                  <span className="text-[11px] font-bold text-gray-500 uppercase tracking-wider block">
-                    Parent Guardians
+              <div
+                className="rounded-2xl sm:rounded-3xl border p-4 sm:p-6 flex flex-col justify-between gap-3 shadow-2xs"
+                style={{
+                  backgroundColor: 'var(--fernly-surface)',
+                  borderColor: 'var(--fernly-border)',
+                }}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <span className="text-xs sm:text-sm font-medium" style={{ color: 'var(--fernly-text-muted)' }}>
+                    Parents &amp; Logs
                   </span>
-                  <span className="text-3xl font-black text-emerald-700 mt-1 block">
+                  <div
+                    className="w-8 h-8 rounded-full flex items-center justify-center"
+                    style={{
+                      backgroundColor: 'var(--fernly-accent-soft)',
+                      color: 'var(--fernly-accent-text)',
+                    }}
+                  >
+                    <HeartHandshake className="w-4 h-4" />
+                  </div>
+                </div>
+                <div>
+                  <p className="text-3xl sm:text-4xl font-semibold tabular-nums">
                     {parentAccounts.length}
-                  </span>
-                  <span className="text-[11px] text-emerald-600 font-semibold">
-                    Linked to Student Profiles
-                  </span>
-                </div>
-                <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
-                  <Users className="w-6 h-6" />
-                </div>
-              </div>
-
-              <div className="bg-white p-5 rounded-3xl border border-gray-200 shadow-sm flex items-center justify-between">
-                <div>
-                  <span className="text-[11px] font-bold text-gray-500 uppercase tracking-wider block">
-                    Curriculum Assets
-                  </span>
-                  <span className="text-3xl font-black text-slate-800 mt-1 block">
-                    126 PDFs / 37 Games
-                  </span>
-                  <span className="text-[11px] text-indigo-600 font-semibold">
-                    AI Speaking Lab Active
-                  </span>
-                </div>
-                <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-800 flex items-center justify-center">
-                  <Gamepad2 className="w-6 h-6" />
+                  </p>
+                  <p className="text-[11px] sm:text-xs mt-0.5" style={{ color: 'var(--fernly-text-muted)' }}>
+                    {auditLogs.length} Audit events recorded
+                  </p>
                 </div>
               </div>
             </div>
 
-            {/* Pending Approvals Notice Banner if any */}
-            {pendingTeachers.length > 0 && (
-              <div className="p-5 rounded-3xl bg-amber-50 border-2 border-amber-300 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-2xl bg-amber-200 text-amber-800 flex items-center justify-center shrink-0">
-                    <Clock className="w-5 h-5 animate-pulse" />
+            {/* Fees & Attendance Operations */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 sm:gap-4">
+              {/* Fees Paid */}
+              <div
+                className="rounded-2xl sm:rounded-3xl border p-4 sm:p-6 flex flex-col justify-between gap-3 shadow-2xs"
+                style={{
+                  backgroundColor: 'var(--fernly-surface)',
+                  borderColor: 'var(--fernly-border)',
+                }}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <div
+                      className="w-8 h-8 rounded-full flex items-center justify-center shrink-0"
+                      style={{
+                        backgroundColor: 'var(--fernly-accent-soft)',
+                        color: 'var(--fernly-accent-text)',
+                      }}
+                    >
+                      <IndianRupee className="w-4 h-4" />
+                    </div>
+                    <span className="text-xs sm:text-sm font-medium" style={{ color: 'var(--fernly-text-muted)' }}>
+                      Fees Paid
+                    </span>
                   </div>
-                  <div>
-                    <h3 className="font-bold text-sm text-amber-950">
-                      {pendingTeachers.length} Faculty Registration Awaiting Super Admin Review
-                    </h3>
-                    <p className="text-xs text-amber-800">
-                      New trainer accounts submitted with invitation code FA-TEACH-2026. Review credentials to activate teaching privileges.
-                    </p>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('lms')}
+                    className="w-8 h-8 rounded-full border flex items-center justify-center hover:opacity-80 transition-opacity cursor-pointer"
+                    style={{
+                      backgroundColor: 'var(--fernly-canvas)',
+                      borderColor: 'var(--fernly-border)',
+                      color: 'var(--fernly-text-muted)',
+                    }}
+                    aria-label="Manage Fees in LMS"
+                  >
+                    <ArrowUpRight className="w-4 h-4" />
+                  </button>
                 </div>
-
-                <button
-                  onClick={() => setActiveTab('teachers')}
-                  className="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs rounded-xl shadow-sm whitespace-nowrap"
-                >
-                  Review Faculty Approvals &rarr;
-                </button>
-              </div>
-            )}
-
-            {/* Quick Actions Grid */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-              <div className="bg-white rounded-3xl p-6 border border-gray-200 shadow-sm space-y-3">
-                <h3 className="font-extrabold text-sm text-gray-900 flex items-center gap-2">
-                  <Activity className="w-4 h-4 text-indigo-600" />
-                  <span>Recent Security Events</span>
-                </h3>
                 <div className="space-y-2">
-                  {auditLogs.slice(0, 3).map((log) => (
-                    <div key={log.id} className="p-3 bg-gray-50 rounded-2xl text-xs space-y-0.5">
-                      <div className="flex items-center justify-between font-bold">
-                        <span className="text-gray-800 capitalize">{log.action.replace('_', ' ')}</span>
-                        <span className="text-[10px] text-gray-400">{log.timestamp}</span>
+                  <div className="flex items-baseline gap-1.5">
+                    <p className="text-3xl sm:text-4xl font-semibold tabular-nums">
+                      {feeAndAttendanceMetrics.feesPaidCount}
+                    </p>
+                    <span className="text-sm font-medium tabular-nums" style={{ color: 'var(--fernly-text-muted)' }}>
+                      / {feeAndAttendanceMetrics.totalStudentsCount}
+                    </span>
+                  </div>
+                  <div
+                    className="h-1.5 w-full rounded-full overflow-hidden"
+                    style={{ backgroundColor: 'var(--fernly-canvas)' }}
+                  >
+                    <div
+                      className="h-full rounded-full transition-all duration-300"
+                      style={{
+                        width: `${feeAndAttendanceMetrics.feeCollectionRate}%`,
+                        backgroundColor: 'var(--fernly-accent)',
+                      }}
+                    />
+                  </div>
+                  <p className="text-[11px] sm:text-xs font-medium" style={{ color: 'var(--fernly-text-muted)' }}>
+                    {feeAndAttendanceMetrics.feeCollectionRate}% paid
+                    {feeAndAttendanceMetrics.totalCollectedAmount > 0
+                      ? ` • ₹${feeAndAttendanceMetrics.totalCollectedAmount.toLocaleString('en-IN')} logged`
+                      : ` • ${feeAndAttendanceMetrics.totalStudentsCount} learners`}
+                  </p>
+                </div>
+              </div>
+
+              {/* Pending Fees */}
+              <div
+                className="rounded-2xl sm:rounded-3xl border p-4 sm:p-6 flex flex-col justify-between gap-3 shadow-2xs"
+                style={{
+                  backgroundColor: 'var(--fernly-surface)',
+                  borderColor: 'var(--fernly-border)',
+                }}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <div
+                      className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${
+                        feeAndAttendanceMetrics.pendingFeesCount > 0
+                          ? 'bg-rose-500/15 text-rose-500'
+                          : 'bg-emerald-500/15 text-emerald-500'
+                      }`}
+                    >
+                      <AlertCircle className="w-4 h-4" />
+                    </div>
+                    <span className="text-xs sm:text-sm font-medium" style={{ color: 'var(--fernly-text-muted)' }}>
+                      Pending Fees
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('lms')}
+                    className="w-8 h-8 rounded-full border flex items-center justify-center hover:opacity-80 transition-opacity cursor-pointer"
+                    style={{
+                      backgroundColor: 'var(--fernly-canvas)',
+                      borderColor: 'var(--fernly-border)',
+                      color: 'var(--fernly-text-muted)',
+                    }}
+                    aria-label="Review Pending Fees"
+                  >
+                    <ArrowUpRight className="w-4 h-4" />
+                  </button>
+                </div>
+                <div className="space-y-2">
+                  <p className="text-3xl sm:text-4xl font-semibold tabular-nums">
+                    {feeAndAttendanceMetrics.pendingFeesCount}
+                  </p>
+                  <div
+                    className="h-1.5 w-full rounded-full overflow-hidden"
+                    style={{ backgroundColor: 'var(--fernly-canvas)' }}
+                  >
+                    <div
+                      className={`h-full rounded-full transition-all duration-300 ${
+                        feeAndAttendanceMetrics.pendingFeesCount > 0 ? 'bg-rose-500' : 'bg-emerald-500'
+                      }`}
+                      style={{
+                        width: `${
+                          feeAndAttendanceMetrics.totalStudentsCount > 0
+                            ? Math.round(
+                                (feeAndAttendanceMetrics.pendingFeesCount /
+                                  feeAndAttendanceMetrics.totalStudentsCount) *
+                                  100
+                              )
+                            : 0
+                        }%`,
+                      }}
+                    />
+                  </div>
+                  <p
+                    className={`text-[11px] sm:text-xs font-semibold ${
+                      feeAndAttendanceMetrics.pendingFeesCount > 0
+                        ? 'text-rose-500'
+                        : 'text-emerald-600 dark:text-emerald-400'
+                    }`}
+                  >
+                    {feeAndAttendanceMetrics.pendingFeesCount > 0
+                      ? `${feeAndAttendanceMetrics.unpaidFeesCount} Unpaid • ${feeAndAttendanceMetrics.partialFeesCount} Partial`
+                      : 'All dues cleared'}
+                  </p>
+                </div>
+              </div>
+
+              {/* Avg Attendance Across All Batches */}
+              <div
+                className="rounded-2xl sm:rounded-3xl border p-4 sm:p-6 flex flex-col justify-between gap-3 shadow-2xs"
+                style={{
+                  backgroundColor: 'var(--fernly-surface)',
+                  borderColor: 'var(--fernly-border)',
+                }}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <div
+                      className="w-8 h-8 rounded-full flex items-center justify-center shrink-0"
+                      style={{
+                        backgroundColor: 'var(--fernly-accent-soft)',
+                        color: 'var(--fernly-accent-text)',
+                      }}
+                    >
+                      <CalendarCheck className="w-4 h-4" />
+                    </div>
+                    <span className="text-xs sm:text-sm font-medium" style={{ color: 'var(--fernly-text-muted)' }}>
+                      Avg Attendance
+                    </span>
+                  </div>
+                  <span
+                    className="px-2.5 py-1 rounded-full text-[11px] font-bold tabular-nums"
+                    style={{
+                      backgroundColor: 'var(--fernly-accent-soft)',
+                      color: 'var(--fernly-accent-text)',
+                    }}
+                  >
+                    {feeAndAttendanceMetrics.batchMetrics.length} Batches
+                  </span>
+                </div>
+                <div className="space-y-2">
+                  <p className="text-3xl sm:text-4xl font-semibold tabular-nums">
+                    {feeAndAttendanceMetrics.avgAttendance}%
+                  </p>
+                  <div
+                    className="h-1.5 w-full rounded-full overflow-hidden"
+                    style={{ backgroundColor: 'var(--fernly-canvas)' }}
+                  >
+                    <div
+                      className={`h-full rounded-full transition-all duration-300 ${
+                        feeAndAttendanceMetrics.avgAttendance >= 85
+                          ? 'bg-emerald-500'
+                          : feeAndAttendanceMetrics.avgAttendance >= 70
+                          ? 'bg-amber-500'
+                          : 'bg-rose-500'
+                      }`}
+                      style={{ width: `${Math.min(100, Math.max(0, feeAndAttendanceMetrics.avgAttendance))}%` }}
+                    />
+                  </div>
+                  <p className="text-[11px] sm:text-xs" style={{ color: 'var(--fernly-text-muted)' }}>
+                    Across {feeAndAttendanceMetrics.totalStudentsCount} learners in{' '}
+                    {feeAndAttendanceMetrics.batchMetrics.length} batches
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* Batch Attendance & Fee Breakdown */}
+            <div
+              className="rounded-3xl border p-5 sm:p-6 space-y-4 shadow-2xs"
+              style={{
+                backgroundColor: 'var(--fernly-surface)',
+                borderColor: 'var(--fernly-border)',
+              }}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-base font-semibold">Batch Attendance &amp; Fee Breakdown</h2>
+                  <p className="text-xs" style={{ color: 'var(--fernly-text-muted)' }}>
+                    Live batch-wise attendance average and fee collection status
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBatchError('');
+                      setShowCreateBatchModal(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-white text-xs font-semibold hover:opacity-95 transition-opacity cursor-pointer"
+                    style={{ backgroundColor: 'var(--fernly-accent)' }}
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>New Batch</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('lms')}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border text-xs font-semibold hover:opacity-85 transition-opacity cursor-pointer"
+                    style={{
+                      backgroundColor: 'var(--fernly-canvas)',
+                      borderColor: 'var(--fernly-border)',
+                    }}
+                  >
+                    <span>Manage Records</span>
+                    <ArrowUpRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+              {feeAndAttendanceMetrics.batchMetrics.length === 0 ? (
+                <p className="text-xs py-4 text-center" style={{ color: 'var(--fernly-text-muted)' }}>
+                  No student batch records loaded yet.
+                </p>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  {feeAndAttendanceMetrics.batchMetrics.map((b) => (
+                    <div
+                      key={b.batch}
+                      className="rounded-2xl border p-4 space-y-2.5"
+                      style={{
+                        backgroundColor: 'var(--fernly-canvas)',
+                        borderColor: 'var(--fernly-border)',
+                      }}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-sm font-bold truncate">{b.batch}</span>
+                        <span
+                          className="text-[11px] font-semibold tabular-nums shrink-0"
+                          style={{ color: 'var(--fernly-text-muted)' }}
+                        >
+                          {b.count} {b.count === 1 ? 'student' : 'students'}
+                        </span>
                       </div>
-                      <p className="text-[11px] text-gray-600">{log.details}</p>
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between text-xs">
+                          <span style={{ color: 'var(--fernly-text-muted)' }}>Avg Attendance</span>
+                          <span className="font-bold tabular-nums">{b.avgAttendance}%</span>
+                        </div>
+                        <div
+                          className="h-1.5 w-full rounded-full overflow-hidden"
+                          style={{ backgroundColor: 'var(--fernly-surface)' }}
+                        >
+                          <div
+                            className={`h-full rounded-full ${
+                              b.avgAttendance >= 85
+                                ? 'bg-emerald-500'
+                                : b.avgAttendance >= 70
+                                ? 'bg-amber-500'
+                                : 'bg-rose-500'
+                            }`}
+                            style={{ width: `${Math.min(100, Math.max(0, b.avgAttendance))}%` }}
+                          />
+                        </div>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 pt-0.5 text-[11px] font-semibold tabular-nums">
+                        <span className="text-emerald-600 dark:text-emerald-400">
+                          {b.paidCount} Paid
+                        </span>
+                        <span
+                          className={
+                            b.pendingCount > 0 ? 'text-rose-500' : ''
+                          }
+                          style={b.pendingCount === 0 ? { color: 'var(--fernly-text-muted)' } : undefined}
+                        >
+                          {b.pendingCount} Pending
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Quick Control Launchpad */}
+            <div
+              className="rounded-3xl border p-5 sm:p-6 space-y-4 shadow-2xs"
+              style={{
+                backgroundColor: 'var(--fernly-surface)',
+                borderColor: 'var(--fernly-border)',
+              }}
+            >
+              <div className="flex items-center justify-between">
+                <h2 className="text-base font-semibold">Quick Control Launchpad</h2>
+                <span className="text-xs" style={{ color: 'var(--fernly-text-muted)' }}>
+                  Jump to any portal or module
+                </span>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('lms')}
+                  className="p-4 rounded-2xl border text-left hover:opacity-90 transition-all cursor-pointer"
+                  style={{
+                    backgroundColor: 'var(--fernly-canvas)',
+                    borderColor: 'var(--fernly-border)',
+                  }}
+                >
+                  <SlidersHorizontal className="w-5 h-5 mb-2" style={{ color: 'var(--fernly-accent-text)' }} />
+                  <p className="text-sm font-bold">Manage LMS &amp; Marks</p>
+                  <p className="text-[11px]" style={{ color: 'var(--fernly-text-muted)' }}>
+                    Games, PDFs, Fees, Quizzes
+                  </p>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('users')}
+                  className="p-4 rounded-2xl border text-left hover:opacity-90 transition-all cursor-pointer"
+                  style={{
+                    backgroundColor: 'var(--fernly-canvas)',
+                    borderColor: 'var(--fernly-border)',
+                  }}
+                >
+                  <Users className="w-5 h-5 mb-2" style={{ color: 'var(--fernly-accent-text)' }} />
+                  <p className="text-sm font-bold">User Roster</p>
+                  <p className="text-[11px]" style={{ color: 'var(--fernly-text-muted)' }}>
+                    Activate, suspend, delete
+                  </p>
+                </button>
+                <Link
+                  href="/teacher/dashboard"
+                  className="p-4 rounded-2xl border text-left hover:opacity-90 transition-all"
+                  style={{
+                    backgroundColor: 'var(--fernly-canvas)',
+                    borderColor: 'var(--fernly-border)',
+                  }}
+                >
+                  <BookOpen className="w-5 h-5 mb-2" style={{ color: 'var(--fernly-accent-text)' }} />
+                  <p className="text-sm font-bold">Teacher Portal</p>
+                  <p className="text-[11px]" style={{ color: 'var(--fernly-text-muted)' }}>
+                    Open faculty view
+                  </p>
+                </Link>
+                <Link
+                  href="/student/dashboard"
+                  className="p-4 rounded-2xl border text-left hover:opacity-90 transition-all"
+                  style={{
+                    backgroundColor: 'var(--fernly-canvas)',
+                    borderColor: 'var(--fernly-border)',
+                  }}
+                >
+                  <GraduationCap className="w-5 h-5 mb-2" style={{ color: 'var(--fernly-accent-text)' }} />
+                  <p className="text-sm font-bold">Student Portal</p>
+                  <p className="text-[11px]" style={{ color: 'var(--fernly-text-muted)' }}>
+                    Preview learner view
+                  </p>
+                </Link>
+                <Link
+                  href="/crm/dashboard"
+                  className="p-4 rounded-2xl border text-left hover:opacity-90 transition-all"
+                  style={{
+                    backgroundColor: 'var(--fernly-canvas)',
+                    borderColor: 'var(--fernly-border)',
+                  }}
+                >
+                  <Briefcase className="w-5 h-5 mb-2" style={{ color: 'var(--fernly-accent-text)' }} />
+                  <p className="text-sm font-bold">AI CRM &amp; Leads</p>
+                  <p className="text-[11px]" style={{ color: 'var(--fernly-text-muted)' }}>
+                    Counselor pipeline &amp; enquiries
+                  </p>
+                </Link>
+              </div>
+            </div>
+
+            {/* Pending Teacher Approvals Queue */}
+            <div
+              className="rounded-3xl border overflow-hidden shadow-2xs"
+              style={{
+                backgroundColor: 'var(--fernly-surface)',
+                borderColor: 'var(--fernly-border)',
+              }}
+            >
+              <div
+                className="p-5 border-b flex items-center justify-between"
+                style={{ borderColor: 'var(--fernly-border)' }}
+              >
+                <div className="flex items-center gap-2">
+                  <Clock className="w-5 h-5 text-amber-500" />
+                  <h2 className="font-bold text-base">Pending Teacher Approval Requests</h2>
+                </div>
+                <span className="px-3 py-1 bg-amber-500/15 text-amber-500 text-xs font-bold rounded-full">
+                  {pendingTeachers.length} Waiting
+                </span>
+              </div>
+
+              {pendingTeachers.length === 0 ? (
+                <div className="p-10 text-center space-y-2">
+                  <CheckCircle className="w-10 h-10 text-emerald-500 mx-auto" />
+                  <p className="text-sm font-bold">All faculty requests have been reviewed!</p>
+                  <p className="text-xs" style={{ color: 'var(--fernly-text-muted)' }}>
+                    New teacher signups using institutional invitation codes appear here automatically.
+                  </p>
+                </div>
+              ) : (
+                <div className="divide-y" style={{ borderColor: 'var(--fernly-border)' }}>
+                  {pendingTeachers.map((teacher) => (
+                    <div
+                      key={teacher.id}
+                      className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                    >
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <h3 className="font-bold text-sm">{teacher.name}</h3>
+                          <span className="px-2 py-0.5 bg-amber-500/15 text-amber-500 text-[10px] font-bold rounded-full">
+                            Code: {teacher.invitationCodeUsed || 'FA-TEACH-2026'}
+                          </span>
+                        </div>
+                        <p className="text-xs mt-1" style={{ color: 'var(--fernly-text-muted)' }}>
+                          {teacher.email} &bull; {teacher.mobile || 'No mobile'}
+                        </p>
+                        <p className="text-[11px] font-semibold mt-1" style={{ color: 'var(--fernly-accent-text)' }}>
+                          {teacher.qualification || 'Faculty'} &bull; {teacher.experienceYears || 'N/A'} &bull;{' '}
+                          {teacher.specialisation || 'Spoken English'}
+                        </p>
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleApproveTeacher(teacher)}
+                          className="px-4 py-2 rounded-xl text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                          style={{ backgroundColor: 'var(--fernly-accent)' }}
+                        >
+                          <CheckCircle className="w-3.5 h-3.5" />
+                          Approve
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleRejectTeacher(teacher)}
+                          className="px-4 py-2 bg-rose-500/10 hover:bg-rose-500/20 text-rose-500 text-xs font-bold rounded-xl flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <XCircle className="w-3.5 h-3.5" />
+                          Reject
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {pendingParentLinks.length > 0 && (
+              <div
+                className="rounded-3xl border overflow-hidden shadow-2xs"
+                style={{
+                  backgroundColor: 'var(--fernly-surface)',
+                  borderColor: 'var(--fernly-border)',
+                }}
+              >
+                <div
+                  className="p-5 border-b flex items-center justify-between"
+                  style={{ borderColor: 'var(--fernly-border)' }}
+                >
+                  <div className="flex items-center gap-2">
+                    <ShieldCheck className="w-5 h-5 text-amber-500" />
+                    <h2 className="font-bold text-base">Pending Parent-Child Link Requests</h2>
+                  </div>
+                  <span className="px-3 py-1 bg-amber-500/15 text-amber-500 text-xs font-bold rounded-full">
+                    {pendingParentLinks.length} Waiting
+                  </span>
+                </div>
+                <div className="divide-y" style={{ borderColor: 'var(--fernly-border)' }}>
+                  {pendingParentLinks.map((req) => (
+                    <div
+                      key={req.id}
+                      className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                    >
+                      <div>
+                        <p className="font-bold text-sm">
+                          {req.parentName}{' '}
+                          <span className="font-normal" style={{ color: 'var(--fernly-text-muted)' }}>
+                            ({req.parentEmail})
+                          </span>
+                        </p>
+                        <p className="text-xs mt-1" style={{ color: 'var(--fernly-accent-text)' }}>
+                          Requesting link to: <strong>{req.studentName}</strong> ({req.studentCode})
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleReviewParentLink(req.id, 'approve')}
+                          className="px-4 py-2 rounded-xl text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                          style={{ backgroundColor: 'var(--fernly-accent)' }}
+                        >
+                          <CheckCircle className="w-3.5 h-3.5" />
+                          Approve Link
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleReviewParentLink(req.id, 'reject')}
+                          className="px-4 py-2 bg-rose-500/10 hover:bg-rose-500/20 text-rose-500 text-xs font-bold rounded-xl flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <XCircle className="w-3.5 h-3.5" />
+                          Reject
+                        </button>
+                      </div>
                     </div>
                   ))}
                 </div>
               </div>
+            )}
+          </div>
+        )}
 
-              <div className="bg-white rounded-3xl p-6 border border-gray-200 shadow-sm space-y-3">
-                <h3 className="font-extrabold text-sm text-gray-900 flex items-center gap-2">
-                  <Sparkles className="w-4 h-4 text-pink-500" />
-                  <span>AI &amp; Curriculum Control</span>
-                </h3>
-                <p className="text-xs text-gray-600 leading-relaxed">
-                  Google Gemini 1.5 speech examiner integration is configured. Study materials catalog is synchronized with 126 verified PDF worksheets.
+        {/* SECTION 2: FACULTY & APPROVALS */}
+        {activeTab === 'teachers' && (
+          <div className="space-y-6">
+            <div
+              className="rounded-3xl border overflow-hidden shadow-2xs"
+              style={{
+                backgroundColor: 'var(--fernly-surface)',
+                borderColor: 'var(--fernly-border)',
+              }}
+            >
+              <div className="p-5 border-b" style={{ borderColor: 'var(--fernly-border)' }}>
+                <h2 className="font-bold text-base">Faculty Verification Queue</h2>
+                <p className="text-xs" style={{ color: 'var(--fernly-text-muted)' }}>
+                  Approve or suspend faculty accounts across Fuzion Academy.
                 </p>
-                <div className="pt-2">
-                  <Link
-                    href="/teacher/dashboard"
-                    className="inline-block px-4 py-2 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 rounded-xl font-bold text-xs"
-                  >
-                    Open Curriculum Hub &rarr;
-                  </Link>
-                </div>
               </div>
+              <div className="divide-y" style={{ borderColor: 'var(--fernly-border)' }}>
+                {syncedAccounts
+                  .filter((a) => a.role === 'teacher')
+                  .map((teacher) => (
+                    <div
+                      key={teacher.id}
+                      className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                    >
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="font-bold text-sm">{teacher.name}</span>
+                          <span
+                            className={`px-2 py-0.5 text-[10px] font-bold rounded-full ${
+                              teacher.status === 'active'
+                                ? 'bg-emerald-500/15 text-emerald-500'
+                                : teacher.status === 'pending_approval'
+                                  ? 'bg-amber-500/15 text-amber-500'
+                                  : 'bg-rose-500/15 text-rose-500'
+                            }`}
+                          >
+                            {teacher.status.replace('_', ' ').toUpperCase()}
+                          </span>
+                        </div>
+                        <p className="text-xs mt-1" style={{ color: 'var(--fernly-text-muted)' }}>
+                          {teacher.email} &bull; {teacher.mobile || 'No mobile'}
+                        </p>
+                      </div>
 
-              <div className="bg-white rounded-3xl p-6 border border-gray-200 shadow-sm space-y-3">
-                <h3 className="font-extrabold text-sm text-gray-900 flex items-center gap-2">
-                  <ShieldCheck className="w-4 h-4 text-emerald-600" />
-                  <span>Role-Based Access Enforcement</span>
-                </h3>
-                <p className="text-xs text-gray-600 leading-relaxed">
-                  Four distinct portals active: Students, Teachers, Parents, and Super Administration. Public administrator registration is strictly blocked.
-                </p>
-                <div className="flex items-center gap-2 text-[11px] text-emerald-700 font-bold bg-emerald-50 px-3 py-1.5 rounded-xl">
-                  <CheckCircle className="w-3.5 h-3.5" />
-                  <span>RLS &amp; Session Auth Enforced</span>
-                </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        {teacher.status !== 'active' && (
+                          <button
+                            type="button"
+                            onClick={() => handleApproveTeacher(teacher)}
+                            className="px-3.5 py-2 text-white text-xs font-bold rounded-xl cursor-pointer"
+                            style={{ backgroundColor: 'var(--fernly-accent)' }}
+                          >
+                            Activate Faculty
+                          </button>
+                        )}
+                        {teacher.status === 'active' && (
+                          <button
+                            type="button"
+                            onClick={() => handleRejectTeacher(teacher)}
+                            className="px-3.5 py-2 bg-rose-500/10 text-rose-500 text-xs font-bold rounded-xl cursor-pointer"
+                          >
+                            Suspend
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
               </div>
+            </div>
+
+            {/* Parent-Child Guardian Verification Queue */}
+            <div
+              className="rounded-3xl border overflow-hidden shadow-2xs"
+              style={{
+                backgroundColor: 'var(--fernly-surface)',
+                borderColor: 'var(--fernly-border)',
+              }}
+            >
+              <div
+                className="p-5 border-b flex items-center justify-between"
+                style={{ borderColor: 'var(--fernly-border)' }}
+              >
+                <div>
+                  <h2 className="font-bold text-base">Parent-Child Guardian Link Requests</h2>
+                  <p className="text-xs" style={{ color: 'var(--fernly-text-muted)' }}>
+                    Approve verified guardian requests before granting parent access to student academic &amp; fee records.
+                  </p>
+                </div>
+                <span className="px-3 py-1 bg-amber-500/15 text-amber-500 text-xs font-bold rounded-full">
+                  {pendingParentLinks.length} Pending
+                </span>
+              </div>
+              {pendingParentLinks.length === 0 ? (
+                <div className="p-8 text-center text-xs" style={{ color: 'var(--fernly-text-muted)' }}>
+                  No pending parent-child link requests.
+                </div>
+              ) : (
+                <div className="divide-y" style={{ borderColor: 'var(--fernly-border)' }}>
+                  {pendingParentLinks.map((req) => (
+                    <div
+                      key={req.id}
+                      className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                    >
+                      <div>
+                        <p className="font-bold text-sm">
+                          {req.parentName}{' '}
+                          <span className="font-normal" style={{ color: 'var(--fernly-text-muted)' }}>
+                            ({req.parentEmail})
+                          </span>
+                        </p>
+                        <p className="text-xs mt-1" style={{ color: 'var(--fernly-accent-text)' }}>
+                          Student: <strong>{req.studentName}</strong> ({req.studentCode})
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleReviewParentLink(req.id, 'approve')}
+                          className="px-3.5 py-2 text-white text-xs font-bold rounded-xl cursor-pointer"
+                          style={{ backgroundColor: 'var(--fernly-accent)' }}
+                        >
+                          Approve Link
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleReviewParentLink(req.id, 'reject')}
+                          className="px-3.5 py-2 bg-rose-500/10 text-rose-500 text-xs font-bold rounded-xl cursor-pointer"
+                        >
+                          Reject
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         )}
 
-        {/* TAB 2: TEACHER APPROVALS */}
-        {activeTab === 'teachers' && (
-          <div className="bg-white rounded-3xl p-6 sm:p-8 border border-gray-200 shadow-sm space-y-6 animate-fade-in">
-            <div>
-              <h2 className="text-lg font-black text-gray-900">
-                Faculty Registrations &bull; Pending Super Admin Approval
-              </h2>
-              <p className="text-xs text-gray-500 mt-1">
-                Trainers who have completed registration with an authorized invitation code. Once approved, the teacher can log in and manage students.
-              </p>
+        {/* SECTION 3: USERS & ROLE CONTROL */}
+        {activeTab === 'users' && (
+          <div className="space-y-4">
+            <div
+              className="rounded-3xl border p-4 flex flex-col sm:flex-row items-center justify-between gap-3 shadow-2xs"
+              style={{
+                backgroundColor: 'var(--fernly-surface)',
+                borderColor: 'var(--fernly-border)',
+              }}
+            >
+              <div className="relative w-full sm:w-80">
+                <Search
+                  className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2"
+                  style={{ color: 'var(--fernly-text-muted)' }}
+                />
+                <input
+                  type="text"
+                  placeholder="Filter by name, email, code, or mobile..."
+                  value={searchUser}
+                  onChange={(e) => setSearchUser(e.target.value)}
+                  className="w-full pl-9 pr-4 py-2 rounded-xl border text-xs font-medium focus:outline-none"
+                  style={{
+                    backgroundColor: 'var(--fernly-canvas)',
+                    borderColor: 'var(--fernly-border)',
+                    color: 'var(--fernly-text)',
+                  }}
+                />
+              </div>
+
+              <div className="flex items-center gap-1.5 overflow-x-auto w-full sm:w-auto">
+                {['All', 'student', 'teacher', 'parent', 'admin'].map((r) => (
+                  <button
+                    key={r}
+                    type="button"
+                    onClick={() => setRoleFilter(r)}
+                    className="px-3 py-1.5 rounded-xl text-xs font-bold capitalize transition-colors cursor-pointer"
+                    style={
+                      roleFilter === r
+                        ? {
+                            backgroundColor: 'var(--fernly-accent)',
+                            color: '#ffffff',
+                          }
+                        : {
+                            backgroundColor: 'var(--fernly-canvas)',
+                            color: 'var(--fernly-text-muted)',
+                          }
+                    }
+                  >
+                    {r}
+                  </button>
+                ))}
+              </div>
             </div>
 
-            {pendingTeachers.length === 0 ? (
-              <div className="p-8 text-center bg-gray-50 rounded-2xl border border-gray-100 space-y-2">
-                <CheckCircle className="w-8 h-8 text-emerald-600 mx-auto" />
-                <h3 className="font-bold text-sm text-gray-900">All Faculty Applications Processed</h3>
-                <p className="text-xs text-gray-500">
-                  There are currently no pending teacher registrations requiring approval.
-                </p>
+            <div
+              className="rounded-3xl border overflow-hidden shadow-2xs"
+              style={{
+                backgroundColor: 'var(--fernly-surface)',
+                borderColor: 'var(--fernly-border)',
+              }}
+            >
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead
+                    className="uppercase tracking-wider font-semibold border-b"
+                    style={{
+                      backgroundColor: 'var(--fernly-canvas)',
+                      borderColor: 'var(--fernly-border)',
+                      color: 'var(--fernly-text-muted)',
+                    }}
+                  >
+                    <tr>
+                      <th className="py-3.5 px-5">Name / Identity</th>
+                      <th className="py-3.5 px-5">Role</th>
+                      <th className="py-3.5 px-5">Details / Batch</th>
+                      <th className="py-3.5 px-5">Status</th>
+                      <th className="py-3.5 px-5 text-right">Controls</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y" style={{ borderColor: 'var(--fernly-border)' }}>
+                    {filteredUsers.map((u) => (
+                      <tr key={u.id} className="hover:opacity-95 transition-opacity">
+                        <td className="py-3.5 px-5">
+                          <div className="flex items-center gap-2.5">
+                            <div
+                              className="w-8 h-8 rounded-full overflow-hidden flex items-center justify-center font-bold text-[11px] shrink-0"
+                              style={{
+                                backgroundColor: 'var(--fernly-accent-soft)',
+                                color: 'var(--fernly-accent-text)',
+                              }}
+                            >
+                              {u.avatar ? (
+                                <img src={u.avatar} alt={u.name} className="w-full h-full object-cover" />
+                              ) : (
+                                u.name.slice(0, 2).toUpperCase()
+                              )}
+                            </div>
+                            <div>
+                              <span className="font-bold block">{u.name}</span>
+                              <span className="text-[11px]" style={{ color: 'var(--fernly-text-muted)' }}>
+                                {u.email}
+                              </span>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="py-3.5 px-5">
+                          <span
+                            className="px-2 py-0.5 rounded-lg text-[10px] font-bold uppercase"
+                            style={{
+                              backgroundColor: 'var(--fernly-accent-soft)',
+                              color: 'var(--fernly-accent-text)',
+                            }}
+                          >
+                            {u.role}
+                          </span>
+                        </td>
+                        <td className="py-3.5 px-5 text-[11px]" style={{ color: 'var(--fernly-text-muted)' }}>
+                          {u.role === 'student' && `${u.studentCode || 'No Code'} • ${u.batch || 'B1'}`}
+                          {u.role === 'teacher' && (u.specialisation || 'Trainer')}
+                          {u.role === 'parent' && `${u.relationship || 'Guardian'}`}
+                          {u.role === 'admin' && 'Super Administrator'}
+                        </td>
+                        <td className="py-3.5 px-5">
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                              u.status === 'active'
+                                ? 'bg-emerald-500/15 text-emerald-500'
+                                : u.status === 'pending_approval'
+                                  ? 'bg-amber-500/15 text-amber-500'
+                                  : 'bg-rose-500/15 text-rose-500'
+                            }`}
+                          >
+                            {u.status}
+                          </span>
+                        </td>
+                        <td className="py-3.5 px-5 text-right">
+                          {u.email !== 'admin@fuzion.com' ? (
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => handleToggleUserStatus(u)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-bold cursor-pointer"
+                                style={{ borderColor: 'var(--fernly-border)' }}
+                                title={u.status === 'active' ? 'Suspend Account' : 'Activate Account'}
+                              >
+                                <Ban className="w-3 h-3" />
+                                <span>{u.status === 'active' ? 'Suspend' : 'Activate'}</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteUserAccount(u)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-500 text-[11px] font-bold cursor-pointer"
+                                title="Delete Account"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                                <span>Delete</span>
+                              </button>
+                            </div>
+                          ) : (
+                            <span className="text-[11px] font-semibold" style={{ color: 'var(--fernly-text-muted)' }}>
+                              Root Protected
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {/* Parent-Child Guardian Verification Queue */}
+            <div
+              className="rounded-3xl border overflow-hidden shadow-2xs"
+              style={{
+                backgroundColor: 'var(--fernly-surface)',
+                borderColor: 'var(--fernly-border)',
+              }}
+            >
+              <div
+                className="p-5 border-b flex items-center justify-between"
+                style={{ borderColor: 'var(--fernly-border)' }}
+              >
+                <div>
+                  <h2 className="font-bold text-base">Parent-Child Guardian Link Requests</h2>
+                  <p className="text-xs" style={{ color: 'var(--fernly-text-muted)' }}>
+                    Approve verified guardian requests before granting parent access to student academic &amp; fee records.
+                  </p>
+                </div>
+                <span className="px-3 py-1 bg-amber-500/15 text-amber-500 text-xs font-bold rounded-full">
+                  {pendingParentLinks.length} Pending
+                </span>
+              </div>
+              {pendingParentLinks.length === 0 ? (
+                <div className="p-8 text-center text-xs" style={{ color: 'var(--fernly-text-muted)' }}>
+                  No pending parent-child link requests.
+                </div>
+              ) : (
+                <div className="divide-y" style={{ borderColor: 'var(--fernly-border)' }}>
+                  {pendingParentLinks.map((req) => (
+                    <div
+                      key={req.id}
+                      className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                    >
+                      <div>
+                        <p className="font-bold text-sm">
+                          {req.parentName}{' '}
+                          <span className="font-normal" style={{ color: 'var(--fernly-text-muted)' }}>
+                            ({req.parentEmail})
+                          </span>
+                        </p>
+                        <p className="text-xs mt-1" style={{ color: 'var(--fernly-accent-text)' }}>
+                          Student: <strong>{req.studentName}</strong> ({req.studentCode})
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleReviewParentLink(req.id, 'approve')}
+                          className="px-3.5 py-2 text-white text-xs font-bold rounded-xl cursor-pointer"
+                          style={{ backgroundColor: 'var(--fernly-accent)' }}
+                        >
+                          Approve Link
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleReviewParentLink(req.id, 'reject')}
+                          className="px-3.5 py-2 bg-rose-500/10 text-rose-500 text-xs font-bold rounded-xl cursor-pointer"
+                        >
+                          Reject
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* SECTION 4: LMS & CURRICULUM CONTROL */}
+        {activeTab === 'lms' && (
+          <div className="space-y-4">
+            <FacultyPortalTab />
+          </div>
+        )}
+
+        {/* SECTION 5: NOTIFICATIONS & ANNOUNCEMENTS CONTROL */}
+        {activeTab === 'notifications' && (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+            {/* Left: Publish New Announcement (5 cols) */}
+            <form
+              onSubmit={handlePublishNotif}
+              className="lg:col-span-5 rounded-3xl border p-5 sm:p-6 space-y-4 shadow-2xs"
+              style={{
+                backgroundColor: 'var(--fernly-surface)',
+                borderColor: 'var(--fernly-border)',
+              }}
+            >
+              <div className="flex items-center gap-2">
+                <Plus className="w-5 h-5" style={{ color: 'var(--fernly-accent-text)' }} />
+                <h2 className="font-bold text-base">Publish New Batch Update</h2>
+              </div>
+
+              <div className="space-y-3 text-xs">
+                <div>
+                  <label className="font-semibold block mb-1">Announcement Title</label>
+                  <input
+                    type="text"
+                    required
+                    value={newNotif.title}
+                    onChange={(e) => setNewNotif((p) => ({ ...p, title: e.target.value }))}
+                    placeholder="e.g. New Spoken English Evening Batch (B1-B2)"
+                    className="w-full px-3 py-2 rounded-xl border focus:outline-none"
+                    style={{
+                      backgroundColor: 'var(--fernly-canvas)',
+                      borderColor: 'var(--fernly-border)',
+                    }}
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="font-semibold block mb-1">Mode</label>
+                    <select
+                      value={newNotif.mode}
+                      onChange={(e) =>
+                        setNewNotif((p) => ({
+                          ...p,
+                          mode: e.target.value as 'online' | 'offline' | 'hybrid',
+                        }))
+                      }
+                      className="w-full px-3 py-2 rounded-xl border focus:outline-none"
+                      style={{
+                        backgroundColor: 'var(--fernly-canvas)',
+                        borderColor: 'var(--fernly-border)',
+                      }}
+                    >
+                      <option value="online">Online Batch</option>
+                      <option value="offline">Offline Batch</option>
+                      <option value="hybrid">Online + Offline</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="font-semibold block mb-1">Schedule / Timing</label>
+                    <input
+                      type="text"
+                      value={newNotif.timing}
+                      onChange={(e) => setNewNotif((p) => ({ ...p, timing: e.target.value }))}
+                      placeholder="Mon-Fri • 7:00 PM IST"
+                      className="w-full px-3 py-2 rounded-xl border focus:outline-none"
+                      style={{
+                        backgroundColor: 'var(--fernly-canvas)',
+                        borderColor: 'var(--fernly-border)',
+                      }}
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="font-semibold block mb-1">Message Details</label>
+                  <textarea
+                    required
+                    rows={3}
+                    value={newNotif.message}
+                    onChange={(e) => setNewNotif((p) => ({ ...p, message: e.target.value }))}
+                    placeholder="Batch start date, center info, or key highlights..."
+                    className="w-full px-3 py-2 rounded-xl border focus:outline-none resize-none"
+                    style={{
+                      backgroundColor: 'var(--fernly-canvas)',
+                      borderColor: 'var(--fernly-border)',
+                    }}
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  className="w-full py-2.5 rounded-xl text-white font-bold text-xs cursor-pointer hover:opacity-95 transition-opacity"
+                  style={{ backgroundColor: 'var(--fernly-accent)' }}
+                >
+                  Publish to All Portals
+                </button>
+              </div>
+            </form>
+
+            {/* Right: Live Announcements Roster with Edit & Delete (7 cols) */}
+            <div
+              className="lg:col-span-7 rounded-3xl border overflow-hidden shadow-2xs"
+              style={{
+                backgroundColor: 'var(--fernly-surface)',
+                borderColor: 'var(--fernly-border)',
+              }}
+            >
+              <div
+                className="p-5 border-b flex items-center justify-between"
+                style={{ borderColor: 'var(--fernly-border)' }}
+              >
+                <div className="flex items-center gap-2">
+                  <Bell className="w-5 h-5" style={{ color: 'var(--fernly-accent-text)' }} />
+                  <h2 className="font-bold text-base">Live Batch &amp; Academy Updates</h2>
+                </div>
+                <span className="text-xs font-semibold" style={{ color: 'var(--fernly-text-muted)' }}>
+                  {notifLoading ? 'Loading...' : `${notifList.length} Active`}
+                </span>
+              </div>
+
+              {notifList.length === 0 ? (
+                <div className="p-10 text-center text-xs" style={{ color: 'var(--fernly-text-muted)' }}>
+                  No announcements published yet. Use the form to add one.
+                </div>
+              ) : (
+                <div className="divide-y" style={{ borderColor: 'var(--fernly-border)' }}>
+                  {notifList.map((n) => {
+                    const isEditing = editingNotifId === n.id;
+                    return (
+                      <div key={n.id} className="p-5 space-y-2.5">
+                        {isEditing ? (
+                          <div className="space-y-2.5 text-xs">
+                            <input
+                              type="text"
+                              value={editNotifDraft.title}
+                              onChange={(e) =>
+                                setEditNotifDraft((p) => ({ ...p, title: e.target.value }))
+                              }
+                              className="w-full px-3 py-2 rounded-xl border focus:outline-none font-semibold"
+                              style={{
+                                backgroundColor: 'var(--fernly-canvas)',
+                                borderColor: 'var(--fernly-border)',
+                              }}
+                            />
+                            <div className="grid grid-cols-2 gap-2">
+                              <select
+                                value={editNotifDraft.mode}
+                                onChange={(e) =>
+                                  setEditNotifDraft((p) => ({
+                                    ...p,
+                                    mode: e.target.value as 'online' | 'offline' | 'hybrid',
+                                  }))
+                                }
+                                className="px-3 py-2 rounded-xl border focus:outline-none"
+                                style={{
+                                  backgroundColor: 'var(--fernly-canvas)',
+                                  borderColor: 'var(--fernly-border)',
+                                }}
+                              >
+                                <option value="online">Online Batch</option>
+                                <option value="offline">Offline Batch</option>
+                                <option value="hybrid">Online + Offline</option>
+                              </select>
+                              <input
+                                type="text"
+                                value={editNotifDraft.timing}
+                                onChange={(e) =>
+                                  setEditNotifDraft((p) => ({ ...p, timing: e.target.value }))
+                                }
+                                placeholder="Timing"
+                                className="px-3 py-2 rounded-xl border focus:outline-none"
+                                style={{
+                                  backgroundColor: 'var(--fernly-canvas)',
+                                  borderColor: 'var(--fernly-border)',
+                                }}
+                              />
+                            </div>
+                            <textarea
+                              rows={2}
+                              value={editNotifDraft.message}
+                              onChange={(e) =>
+                                setEditNotifDraft((p) => ({ ...p, message: e.target.value }))
+                              }
+                              className="w-full px-3 py-2 rounded-xl border focus:outline-none resize-none"
+                              style={{
+                                backgroundColor: 'var(--fernly-canvas)',
+                                borderColor: 'var(--fernly-border)',
+                              }}
+                            />
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => handleSaveNotifEdit(n.id)}
+                                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-white font-bold cursor-pointer"
+                                style={{ backgroundColor: 'var(--fernly-accent)' }}
+                              >
+                                <Save className="w-3.5 h-3.5" />
+                                <span>Save</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setEditingNotifId(null)}
+                                className="px-3 py-1.5 rounded-xl border font-semibold cursor-pointer"
+                                style={{ borderColor: 'var(--fernly-border)' }}
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="space-y-1 min-w-0">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span
+                                  className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase"
+                                  style={{
+                                    backgroundColor: 'var(--fernly-accent-soft)',
+                                    color: 'var(--fernly-accent-text)',
+                                  }}
+                                >
+                                  {n.mode === 'online'
+                                    ? 'Online Batch'
+                                    : n.mode === 'offline'
+                                      ? 'Offline Batch'
+                                      : 'Online + Offline'}
+                                </span>
+                                <span
+                                  className="text-[11px]"
+                                  style={{ color: 'var(--fernly-text-muted)' }}
+                                >
+                                  {n.createdAt}
+                                </span>
+                              </div>
+                              <h3 className="font-bold text-sm">{n.title}</h3>
+                              <p
+                                className="text-xs leading-relaxed"
+                                style={{ color: 'var(--fernly-text-muted)' }}
+                              >
+                                {n.message}
+                              </p>
+                              {n.timing && (
+                                <p
+                                  className="inline-flex items-center gap-1 text-[11px] font-medium pt-0.5"
+                                  style={{ color: 'var(--fernly-text-muted)' }}
+                                >
+                                  <Clock className="w-3 h-3" />
+                                  <span>{n.timing}</span>
+                                </p>
+                              )}
+                            </div>
+
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingNotifId(n.id);
+                                  setEditNotifDraft({
+                                    title: n.title,
+                                    mode: n.mode,
+                                    timing: n.timing || '',
+                                    message: n.message,
+                                  });
+                                }}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border text-[11px] font-bold cursor-pointer"
+                                style={{ borderColor: 'var(--fernly-border)' }}
+                              >
+                                <Pencil className="w-3 h-3" />
+                                <span>Edit</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteNotif(n.id)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-500 text-[11px] font-bold cursor-pointer"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                                <span>Delete</span>
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {pendingParentLinks.length > 0 && (
+              <div
+                className="rounded-3xl border overflow-hidden shadow-2xs"
+                style={{
+                  backgroundColor: 'var(--fernly-surface)',
+                  borderColor: 'var(--fernly-border)',
+                }}
+              >
+                <div
+                  className="p-5 border-b flex items-center justify-between"
+                  style={{ borderColor: 'var(--fernly-border)' }}
+                >
+                  <div className="flex items-center gap-2">
+                    <ShieldCheck className="w-5 h-5 text-amber-500" />
+                    <h2 className="font-bold text-base">Pending Parent-Child Link Requests</h2>
+                  </div>
+                  <span className="px-3 py-1 bg-amber-500/15 text-amber-500 text-xs font-bold rounded-full">
+                    {pendingParentLinks.length} Waiting
+                  </span>
+                </div>
+                <div className="divide-y" style={{ borderColor: 'var(--fernly-border)' }}>
+                  {pendingParentLinks.map((req) => (
+                    <div
+                      key={req.id}
+                      className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                    >
+                      <div>
+                        <p className="font-bold text-sm">
+                          {req.parentName}{' '}
+                          <span className="font-normal" style={{ color: 'var(--fernly-text-muted)' }}>
+                            ({req.parentEmail})
+                          </span>
+                        </p>
+                        <p className="text-xs mt-1" style={{ color: 'var(--fernly-accent-text)' }}>
+                          Requesting link to: <strong>{req.studentName}</strong> ({req.studentCode})
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleReviewParentLink(req.id, 'approve')}
+                          className="px-4 py-2 rounded-xl text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                          style={{ backgroundColor: 'var(--fernly-accent)' }}
+                        >
+                          <CheckCircle className="w-3.5 h-3.5" />
+                          Approve Link
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleReviewParentLink(req.id, 'reject')}
+                          className="px-4 py-2 bg-rose-500/10 hover:bg-rose-500/20 text-rose-500 text-xs font-bold rounded-xl flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <XCircle className="w-3.5 h-3.5" />
+                          Reject
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* SECTION 5: SECURITY & AUDIT LOGS */}
+        {activeTab === 'audit' && (
+          <div
+            className="rounded-3xl border overflow-hidden shadow-2xs"
+            style={{
+              backgroundColor: 'var(--fernly-surface)',
+              borderColor: 'var(--fernly-border)',
+            }}
+          >
+            <div
+              className="p-5 border-b flex items-center justify-between"
+              style={{ borderColor: 'var(--fernly-border)' }}
+            >
+              <div className="flex items-center gap-2">
+                <FileText className="w-5 h-5" style={{ color: 'var(--fernly-accent-text)' }} />
+                <h2 className="font-bold text-base">Live Security &amp; Authentication Audit Trail</h2>
+              </div>
+              <span className="text-xs font-semibold" style={{ color: 'var(--fernly-text-muted)' }}>
+                {filteredAuditLogs.length} Events Logged
+              </span>
+            </div>
+
+            {filteredAuditLogs.length === 0 ? (
+              <div className="p-10 text-center text-xs" style={{ color: 'var(--fernly-text-muted)' }}>
+                No audit events captured in this browser session yet.
               </div>
             ) : (
-              <div className="space-y-3">
-                {pendingTeachers.map((teacher) => (
-                  <div
-                    key={teacher.id}
-                    className="p-5 rounded-2xl border-2 border-amber-200 bg-amber-50/40 flex flex-col md:flex-row md:items-center justify-between gap-4"
-                  >
-                    <div className="space-y-1">
-                      <div className="flex items-center gap-2">
-                        <span className="font-black text-base text-gray-900">{teacher.name}</span>
-                        <span className="px-2 py-0.5 rounded-full bg-amber-200 text-amber-900 font-bold text-[10px]">
-                          Pending Approval
-                        </span>
-                      </div>
-                      <p className="text-xs text-gray-600">
-                        <span className="font-bold">Email:</span> {teacher.email} &bull;{' '}
-                        <span className="font-bold">Mobile:</span> {teacher.mobile}
-                      </p>
-                      <div className="flex flex-wrap items-center gap-3 text-xs text-gray-700 pt-1">
-                        <span><span className="font-semibold text-gray-500">Qualification:</span> {teacher.qualification}</span>
-                        <span>&bull;</span>
-                        <span><span className="font-semibold text-gray-500">Experience:</span> {teacher.experienceYears}</span>
-                        <span>&bull;</span>
-                        <span><span className="font-semibold text-gray-500">Specialisation:</span> {teacher.specialisation}</span>
-                      </div>
-                      <div className="text-[11px] text-purple-700 font-mono font-bold pt-1">
-                        Invitation Code Verified: {teacher.invitationCodeUsed || 'FA-TEACH-2026'}
+              <div className="divide-y" style={{ borderColor: 'var(--fernly-border)' }}>
+                {filteredAuditLogs.map((log) => (
+                  <div key={log.id} className="p-4 flex items-center justify-between gap-4 text-xs">
+                    <div className="flex items-center gap-3">
+                      <span
+                        className={`px-2 py-0.5 rounded-lg text-[10px] font-bold ${
+                          log.action.includes('FAILED') || log.action.includes('REJECTED')
+                            ? 'bg-rose-500/15 text-rose-500'
+                            : 'bg-emerald-500/15 text-emerald-500'
+                        }`}
+                      >
+                        {log.action}
+                      </span>
+                      <div>
+                        <span className="font-bold">{log.email}</span>{' '}
+                        <span style={{ color: 'var(--fernly-text-muted)' }}>({log.role})</span>
+                        <p className="text-[11px]" style={{ color: 'var(--fernly-text-muted)' }}>
+                          {log.details}
+                        </p>
                       </div>
                     </div>
-
-                    <div className="flex items-center gap-2">
-                      <button
-                        onClick={() => handleApproveTeacher(teacher)}
-                        className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl shadow-sm flex items-center gap-1.5 transition-colors"
-                      >
-                        <CheckCircle className="w-3.5 h-3.5" />
-                        <span>Approve Access</span>
-                      </button>
-                      <button
-                        onClick={() => handleRejectTeacher(teacher)}
-                        className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs rounded-xl shadow-sm flex items-center gap-1.5 transition-colors"
-                      >
-                        <XCircle className="w-3.5 h-3.5" />
-                        <span>Reject</span>
-                      </button>
-                    </div>
+                    <span className="text-[11px] font-mono shrink-0" style={{ color: 'var(--fernly-text-muted)' }}>
+                      {log.timestamp}
+                    </span>
                   </div>
                 ))}
               </div>
             )}
           </div>
         )}
+      </div>
 
-        {/* TAB 3: USER ROSTER MANAGEMENT */}
-        {activeTab === 'users' && (
-          <div className="bg-white rounded-3xl p-6 sm:p-8 border border-gray-200 shadow-sm space-y-5 animate-fade-in">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div>
-                <h2 className="text-lg font-black text-gray-900">Academy User Accounts Roster</h2>
-                <p className="text-xs text-gray-500">Manage all registered credentials across portals.</p>
+      {/* CREATE ACCOUNT MODAL */}
+      {showCreateModal && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div
+            className="w-full max-w-md rounded-3xl border p-6 space-y-4 shadow-2xl"
+            style={{
+              backgroundColor: 'var(--fernly-surface)',
+              borderColor: 'var(--fernly-border)',
+            }}
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-extrabold">Create New Account</h2>
+              <button
+                type="button"
+                onClick={() => setShowCreateModal(false)}
+                className="p-1.5 rounded-lg"
+                aria-label="Close"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {createError && (
+              <div className="p-3 rounded-xl bg-rose-500/10 text-rose-500 text-xs font-semibold">
+                {createError}
               </div>
+            )}
 
-              <div className="flex flex-wrap items-center gap-3">
-                <button
-                  onClick={syncAllUsers}
-                  disabled={isSyncing}
-                  className="px-3 py-2 rounded-xl border border-gray-200 bg-gray-50 hover:bg-gray-100 text-gray-700 text-xs font-bold flex items-center gap-1.5 transition-colors"
-                  title="Sync latest users & deletions"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin text-indigo-600' : ''}`} />
-                  <span>{isSyncing ? 'Syncing...' : 'Sync Live'}</span>
-                </button>
-
-                <select
-                  value={roleFilter}
-                  onChange={(e) => setRoleFilter(e.target.value)}
-                  className="p-2 border rounded-xl text-xs font-bold bg-white"
-                >
-                  <option value="All">All Roles</option>
-                  <option value="student">Students</option>
-                  <option value="teacher">Teachers</option>
-                  <option value="parent">Parents</option>
-                  <option value="admin">Administrators</option>
-                </select>
-
-                <div className="relative">
-                  <Search className="w-3.5 h-3.5 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <form onSubmit={handleCreateUser} className="space-y-3 text-xs">
+              <div>
+                <label className="font-semibold block mb-1">Full Name</label>
+                <input
+                  type="text"
+                  required
+                  value={createForm.name}
+                  onChange={(e) => setCreateForm((p) => ({ ...p, name: e.target.value }))}
+                  placeholder="e.g. Aarav Sharma"
+                  className="w-full px-3 py-2 rounded-xl border focus:outline-none"
+                  style={{
+                    backgroundColor: 'var(--fernly-canvas)',
+                    borderColor: 'var(--fernly-border)',
+                  }}
+                />
+              </div>
+              <div>
+                <label className="font-semibold block mb-1">Email</label>
+                <input
+                  type="email"
+                  required
+                  value={createForm.email}
+                  onChange={(e) => setCreateForm((p) => ({ ...p, email: e.target.value }))}
+                  placeholder="name@example.com"
+                  className="w-full px-3 py-2 rounded-xl border focus:outline-none"
+                  style={{
+                    backgroundColor: 'var(--fernly-canvas)',
+                    borderColor: 'var(--fernly-border)',
+                  }}
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="font-semibold block mb-1">Role</label>
+                  <select
+                    value={createForm.role}
+                    onChange={(e) =>
+                      setCreateForm((p) => ({
+                        ...p,
+                        role: e.target.value as 'student' | 'teacher' | 'parent' | 'admin',
+                      }))
+                    }
+                    className="w-full px-3 py-2 rounded-xl border focus:outline-none"
+                    style={{
+                      backgroundColor: 'var(--fernly-canvas)',
+                      borderColor: 'var(--fernly-border)',
+                    }}
+                  >
+                    <option value="student">Student</option>
+                    <option value="teacher">Teacher</option>
+                    <option value="parent">Parent</option>
+                    <option value="admin">Admin</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="font-semibold block mb-1">Mobile</label>
                   <input
                     type="text"
-                    placeholder="Search name/email..."
-                    value={searchUser}
-                    onChange={(e) => setSearchUser(e.target.value)}
-                    className="pl-9 pr-3 py-2 border rounded-xl text-xs font-medium"
+                    value={createForm.mobile}
+                    onChange={(e) => setCreateForm((p) => ({ ...p, mobile: e.target.value }))}
+                    placeholder="98XXXXXXXX"
+                    className="w-full px-3 py-2 rounded-xl border focus:outline-none"
+                    style={{
+                      backgroundColor: 'var(--fernly-canvas)',
+                      borderColor: 'var(--fernly-border)',
+                    }}
                   />
                 </div>
               </div>
-            </div>
-
-            <div className="overflow-x-auto rounded-2xl border border-gray-100">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-gray-50 text-gray-500 uppercase font-semibold">
-                  <tr>
-                    <th className="py-3 px-4">Name</th>
-                    <th className="py-3 px-4">Email</th>
-                    <th className="py-3 px-4">Portal Role</th>
-                    <th className="py-3 px-4">Identifier / Code</th>
-                    <th className="py-3 px-4">Status</th>
-                    <th className="py-3 px-4">Registered Date</th>
-                    <th className="py-3 px-4 text-center">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-100 font-medium">
-                  {filteredUsers.map((u) => (
-                    <tr key={u.id} className="hover:bg-gray-50/50">
-                      <td className="py-3 px-4 font-bold text-gray-900">{u.name}</td>
-                      <td className="py-3 px-4 text-gray-600">{u.email}</td>
-                      <td className="py-3 px-4">
-                        <span
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${
-                            u.role === 'admin'
-                              ? 'bg-slate-900 text-white'
-                              : u.role === 'teacher'
-                              ? 'bg-purple-100 text-purple-800'
-                              : u.role === 'parent'
-                              ? 'bg-emerald-100 text-emerald-800'
-                              : 'bg-indigo-100 text-indigo-800'
-                          }`}
-                        >
-                          {u.role}
-                        </span>
-                      </td>
-                      <td className="py-3 px-4 font-mono text-[11px] text-gray-500">
-                        {u.studentCode || (u.linkedStudentCodes ? `Child: ${u.linkedStudentCodes.join(', ')}` : '-')}
-                      </td>
-                      <td className="py-3 px-4">
-                        <span
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                            u.status === 'active'
-                              ? 'bg-emerald-100 text-emerald-800'
-                              : u.status === 'pending_approval'
-                              ? 'bg-amber-100 text-amber-800'
-                              : 'bg-rose-100 text-rose-800'
-                          }`}
-                        >
-                          {u.status}
-                        </span>
-                      </td>
-                      <td className="py-3 px-4 text-gray-400 text-[11px]">{u.createdDate}</td>
-                      <td className="py-3 px-4 text-center">
-                        {u.role !== 'admin' ? (
-                          <button
-                            onClick={() => handleDeleteUserAccount(u)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white text-[11px] font-bold transition-colors"
-                            title="Delete account across all portals"
-                          >
-                            <Trash2 className="w-3 h-3" />
-                            <span>Delete</span>
-                          </button>
-                        ) : (
-                          <span className="text-[10px] text-gray-400 font-semibold">Protected</span>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+              {createForm.role === 'student' && (
+                <div>
+                  <label className="font-semibold block mb-1">Assign Batch</label>
+                  <select
+                    value={createForm.batch}
+                    onChange={(e) => setCreateForm((p) => ({ ...p, batch: e.target.value }))}
+                    className="w-full px-3 py-2 rounded-xl border focus:outline-none"
+                    style={{
+                      backgroundColor: 'var(--fernly-canvas)',
+                      borderColor: 'var(--fernly-border)',
+                    }}
+                  >
+                    {batches.map((b) => (
+                      <option key={b.id} value={b.name}>
+                        {b.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+              <div>
+                <label className="font-semibold block mb-1">Password</label>
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  value={createForm.password}
+                  onChange={(e) => setCreateForm((p) => ({ ...p, password: e.target.value }))}
+                  placeholder="Minimum 6 characters"
+                  className="w-full px-3 py-2 rounded-xl border focus:outline-none"
+                  style={{
+                    backgroundColor: 'var(--fernly-canvas)',
+                    borderColor: 'var(--fernly-border)',
+                  }}
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={creating}
+                className="w-full py-2.5 rounded-xl text-white font-bold text-xs cursor-pointer disabled:opacity-60"
+                style={{ backgroundColor: 'var(--fernly-accent)' }}
+              >
+                {creating ? 'Creating in Supabase...' : 'Create Account'}
+              </button>
+            </form>
           </div>
-        )}
-
-        {/* TAB 4: SECURITY AUDIT LOGS */}
-        {activeTab === 'audit' && (
-          <div className="bg-white rounded-3xl p-6 sm:p-8 border border-gray-200 shadow-sm space-y-5 animate-fade-in">
-            <div>
-              <h2 className="text-lg font-black text-gray-900">Security &amp; Authentication Audit Logs</h2>
-              <p className="text-xs text-gray-500">
-                Tamper-resistant log of authentications, role transitions, password resets, and access validations.
-              </p>
-            </div>
-
-            <div className="overflow-x-auto rounded-2xl border border-gray-100">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-gray-50 text-gray-500 uppercase font-semibold">
-                  <tr>
-                    <th className="py-3 px-4">Timestamp</th>
-                    <th className="py-3 px-4">Account Email</th>
-                    <th className="py-3 px-4">Role</th>
-                    <th className="py-3 px-4">Action</th>
-                    <th className="py-3 px-4">Security Details</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-100 font-medium">
-                  {auditLogs.map((log) => (
-                    <tr key={log.id} className="hover:bg-gray-50/50">
-                      <td className="py-3 px-4 text-gray-400 font-mono text-[11px]">{log.timestamp}</td>
-                      <td className="py-3 px-4 font-bold text-gray-800">{log.email}</td>
-                      <td className="py-3 px-4 uppercase text-[10px] font-bold text-gray-500">{log.role}</td>
-                      <td className="py-3 px-4">
-                        <span
-                          className={`px-2 py-0.5 rounded text-[10px] font-black ${
-                            log.action === 'LOGIN_SUCCESS'
-                              ? 'bg-emerald-100 text-emerald-800'
-                              : log.action === 'LOGIN_FAILED'
-                              ? 'bg-rose-100 text-rose-800'
-                              : log.action === 'TEACHER_APPROVED'
-                              ? 'bg-purple-100 text-purple-800'
-                              : 'bg-indigo-100 text-indigo-800'
-                          }`}
-                        >
-                          {log.action}
-                        </span>
-                      </td>
-                      <td className="py-3 px-4 text-gray-600 text-xs">{log.details}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
-      </main>
-
-      {/* Admin Footer */}
-      <footer className="w-full bg-white border-t border-gray-200 py-6 text-xs text-gray-500 mt-auto">
-        <div className="max-w-7xl mx-auto px-4 sm:px-8 flex flex-col sm:flex-row items-center justify-between gap-4">
-          <p className="font-extrabold text-gray-800">
-            Fuzion Academy &bull; Sector-11, Pratap Vihar, Ghaziabad &bull; Super Admin Console
-          </p>
-          <p className="text-[11px] text-gray-400">
-            Confidential &bull; Authenticated Institutional Session
-          </p>
         </div>
-      </footer>
-    </div>
+      )}
+
+      {/* Create New Batch Modal */}
+      {showCreateBatchModal && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div
+            className="w-full max-w-md rounded-3xl border p-6 space-y-4 shadow-xl"
+            style={{
+              backgroundColor: 'var(--fernly-surface)',
+              borderColor: 'var(--fernly-border)',
+            }}
+          >
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Layers className="w-5 h-5" style={{ color: 'var(--fernly-accent-text)' }} />
+                <h3 className="text-lg font-bold">Create New Batch</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowCreateBatchModal(false)}
+                className="p-1.5 rounded-full hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+                aria-label="Close create batch modal"
+              >
+                <XCircle className="w-5 h-5" />
+              </button>
+            </div>
+            {batchError && (
+              <p className="text-xs font-semibold text-rose-500 bg-rose-500/10 px-3 py-2 rounded-xl">
+                {batchError}
+              </p>
+            )}
+            <form onSubmit={handleCreateBatch} className="space-y-3 text-xs">
+              <div>
+                <label className="font-semibold block mb-1">Batch Name *</label>
+                <input
+                  type="text"
+                  required
+                  value={newBatchForm.name}
+                  onChange={(e) => setNewBatchForm((p) => ({ ...p, name: e.target.value }))}
+                  placeholder="e.g. C1-Morning or Spoken-Weekend"
+                  className="w-full px-3 py-2 rounded-xl border focus:outline-none"
+                  style={{
+                    backgroundColor: 'var(--fernly-canvas)',
+                    borderColor: 'var(--fernly-border)',
+                  }}
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="font-semibold block mb-1">Class Mode</label>
+                  <select
+                    value={newBatchForm.mode}
+                    onChange={(e) =>
+                      setNewBatchForm((p) => ({
+                        ...p,
+                        mode: e.target.value as 'hybrid' | 'online' | 'offline',
+                      }))
+                    }
+                    className="w-full px-3 py-2 rounded-xl border focus:outline-none"
+                    style={{
+                      backgroundColor: 'var(--fernly-canvas)',
+                      borderColor: 'var(--fernly-border)',
+                    }}
+                  >
+                    <option value="hybrid">Hybrid</option>
+                    <option value="online">Online</option>
+                    <option value="offline">Offline</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="font-semibold block mb-1">Level</label>
+                  <input
+                    type="text"
+                    value={newBatchForm.level}
+                    onChange={(e) => setNewBatchForm((p) => ({ ...p, level: e.target.value }))}
+                    placeholder="e.g. B1 Intermediate"
+                    className="w-full px-3 py-2 rounded-xl border focus:outline-none"
+                    style={{
+                      backgroundColor: 'var(--fernly-canvas)',
+                      borderColor: 'var(--fernly-border)',
+                    }}
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="font-semibold block mb-1">Timing / Schedule</label>
+                <input
+                  type="text"
+                  value={newBatchForm.timing}
+                  onChange={(e) => setNewBatchForm((p) => ({ ...p, timing: e.target.value }))}
+                  placeholder="e.g. Mon–Fri • 5:00 PM"
+                  className="w-full px-3 py-2 rounded-xl border focus:outline-none"
+                  style={{
+                    backgroundColor: 'var(--fernly-canvas)',
+                    borderColor: 'var(--fernly-border)',
+                  }}
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={creatingBatch}
+                className="w-full py-2.5 rounded-xl text-white font-bold text-xs cursor-pointer disabled:opacity-60"
+                style={{ backgroundColor: 'var(--fernly-accent)' }}
+              >
+                {creatingBatch ? 'Creating Batch...' : 'Create Batch'}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+    </FernlyShell>
   );
 }

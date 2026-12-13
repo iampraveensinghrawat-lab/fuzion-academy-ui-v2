@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseServer } from '@/lib/supabaseServer';
 import { validateQuizInput } from '@/lib/security/validator';
+import { getSessionFromRequest } from '@/lib/security/session';
 import { safeErrorResponse } from '@/lib/security/errorHandler';
 
 export const dynamic = 'force-dynamic';
@@ -22,8 +23,13 @@ const DEFAULT_QUIZZES = [
   },
 ];
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
+    const session = getSessionFromRequest(req);
+    if (!session) {
+      return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
+    }
+
     const { data, error } = await supabaseServer
       .from('quizzes')
       .select('*')
@@ -53,6 +59,17 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
+    const session = getSessionFromRequest(req);
+    if (!session) {
+      return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
+    }
+    if (session.role !== 'teacher' && session.role !== 'admin') {
+      return NextResponse.json(
+        { error: 'Forbidden: teacher or admin access required' },
+        { status: 403 }
+      );
+    }
+
     let body: any;
     try {
       body = await req.json();
@@ -107,6 +124,17 @@ export async function POST(req: NextRequest) {
 
 export async function DELETE(req: NextRequest) {
   try {
+    const session = getSessionFromRequest(req);
+    if (!session) {
+      return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
+    }
+    if (session.role !== 'teacher' && session.role !== 'admin') {
+      return NextResponse.json(
+        { error: 'Forbidden: teacher or admin access required' },
+        { status: 403 }
+      );
+    }
+
     const { searchParams } = new URL(req.url);
     const id = searchParams.get('id');
 

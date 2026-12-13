@@ -9,9 +9,12 @@ import { Mail, ArrowRight, Loader2, AlertCircle, CheckCircle, KeyRound } from 'l
 
 export const dynamic = 'force-dynamic';
 
+const VALID_ROLES = new Set<UserRole>(['student', 'teacher', 'admin', 'parent']);
+
 function ForgotPasswordContent() {
   const searchParams = useSearchParams();
-  const initialRole = (searchParams.get('role') as UserRole) || 'student';
+  const rawRole = (searchParams.get('role') || '').trim().toLowerCase() as UserRole;
+  const initialRole: UserRole = VALID_ROLES.has(rawRole) ? rawRole : 'student';
 
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<UserRole>(initialRole);

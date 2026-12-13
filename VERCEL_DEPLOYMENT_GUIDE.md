@@ -33,9 +33,13 @@ Before clicking "Deploy", expand the **Environment Variables** section in Vercel
 
 | Key | Value | Description |
 | :--- | :--- | :--- |
-| `NEXT_PUBLIC_SUPABASE_URL` | `https://amzptluvdjlhwluolufa.supabase.co` | Supabase Database URL |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | `sb_publishable_fRFkl6m5y3sPhusPtn5CzQ_LeKq94wI` | Supabase Publishable Key |
-| `GEMINI_API_KEY` | `AQ.Ab8RN6JxuPLktXD5fr9Dki5jO53hFg6x1HBnId4sDL0rUDOosw` | Google Gemini API Key |
+| `NEXT_PUBLIC_SUPABASE_URL` | `<your-supabase-project-url>` | Supabase Database URL |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | `<your-supabase-anon-key>` | Supabase Publishable / Anon Key |
+| `SUPABASE_SERVICE_ROLE_KEY` | `<your-supabase-service-role-key>` | Supabase Service Role Key (server-side only; required for RLS-protected writes) |
+| `GEMINI_API_KEY` | `<your-gemini-api-key>` | Google Gemini API Key |
+| `SESSION_SECRET` | `<high-entropy-random-secret>` | HMAC-SHA256 secret for signing `fa_session` cookies and reset tokens |
+| `ADMIN_PASSWORD` | `<strong-admin-password>` | Initial administrator login password (if not stored in `passwordHash`) |
+| `NEXT_PUBLIC_SITE_URL` | `https://your-domain.vercel.app` | Canonical public site URL for links and metadata |
 | `NEXT_PUBLIC_ACADEMY_NAME` | `Fuzion Academy` | Academy Branding |
 | `NEXT_PUBLIC_ACADEMY_LOCATION` | `Sector-11, Pratap Vihar, Ghaziabad` | Campus Location |
 | `NEXT_PUBLIC_ACADEMY_HELPLINE` | `9582774387` | Official Support Hotline |

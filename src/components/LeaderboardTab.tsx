@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { useAppStore } from '@/lib/store';
 import { useAuthStore } from '@/lib/authStore';
 import { useStudentRealtimeSync } from '@/lib/useStudentRealtimeSync';
@@ -15,33 +15,106 @@ import {
   CheckCircle,
 } from 'lucide-react';
 
+interface LeaderboardRow {
+  id?: string;
+  rank?: number;
+  name: string;
+  batch: string;
+  cefrLevel?: string;
+  xp: number;
+  attendance?: number;
+  testMarks?: string;
+  isCurrentUser?: boolean;
+}
+
 export default function LeaderboardTab() {
   const { students, studentName } = useAppStore();
   const { currentUser } = useAuthStore();
   const activeName = currentUser?.name || studentName;
+  const [leaderboardStudents, setLeaderboardStudents] = useState<LeaderboardRow[]>([]);
 
   useStudentRealtimeSync();
 
-  const sortedStudents = [...students].sort((a, b) => (b.xp ?? 0) - (a.xp ?? 0));
+  useEffect(() => {
+    let active = true;
+    const loadLeaderboard = async () => {
+      try {
+        const res = await fetch(`/api/leaderboard?t=${Date.now()}`, {
+          cache: 'no-store',
+          credentials: 'include',
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (active && Array.isArray(data.students)) {
+          setLeaderboardStudents(data.students);
+        }
+      } catch {
+        // Keep current list on transient network error
+      }
+    };
+
+    loadLeaderboard();
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') loadLeaderboard();
+    }, 30000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, []);
+
+  const baseStudents: LeaderboardRow[] =
+    leaderboardStudents.length > 0
+      ? leaderboardStudents
+      : students.map((s) => ({
+          id: s.id,
+          name: s.name,
+          batch: s.batch,
+          xp: s.xp ?? 0,
+          attendance: s.attendance ?? 100,
+          testMarks: s.testMarks || 'Pending',
+        }));
+
+  // Ensure the currently signed-in student appears even if newly registered locally
+  const hasActiveStudent =
+    currentUser?.role === 'student' &&
+    baseStudents.some((s) => s.id === currentUser.id || s.name === currentUser.name);
+
+  const mergedStudents: LeaderboardRow[] =
+    currentUser?.role === 'student' && !hasActiveStudent
+      ? [
+          ...baseStudents,
+          {
+            id: currentUser.id,
+            name: currentUser.name,
+            batch: currentUser.batch || 'B1-Evening',
+            xp: currentUser.xp ?? 200,
+            attendance: currentUser.attendanceRate ?? 100,
+            testMarks: 'Pending',
+          },
+        ]
+      : baseStudents;
+
+  const sortedStudents = [...mergedStudents].sort((a, b) => (b.xp ?? 0) - (a.xp ?? 0));
 
   return (
     <div className="space-y-6 animate-fade-in pb-16">
       {/* 1. Header */}
-      <div className="bg-white rounded-3xl p-6 sm:p-8 border border-indigo-100 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-200/80 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2">
-            <Trophy className="w-6 h-6 text-yellow-500" />
-            <h1 className="text-xl sm:text-2xl font-black text-[#1a2b6b] tracking-tight">
+            <Trophy className="w-6 h-6 text-amber-500" />
+            <h1 className="text-xl sm:text-2xl font-extrabold fy-text-accent tracking-tight">
               Academy Performance &amp; Leaderboard
             </h1>
           </div>
-          <p className="text-xs sm:text-sm text-gray-500 mt-1">
+          <p className="text-xs sm:text-sm text-slate-500 mt-1">
             Real-time rankings calculated from game scores, speaking studio drills, and homework completion.
           </p>
         </div>
 
-        <div className="flex items-center gap-2 bg-indigo-50 px-4 py-2 rounded-2xl border border-indigo-200 text-xs font-bold text-indigo-700">
-          <Sparkles className="w-4 h-4 text-pink-500" />
+        <div className="flex items-center gap-2 fy-badge-accent px-4 py-2 rounded-2xl border text-xs font-bold">
+          <Sparkles className="w-4 h-4 fy-text-accent" />
           <span>Weekly Reset: Every Sunday midnight</span>
         </div>
       </div>
@@ -49,37 +122,36 @@ export default function LeaderboardTab() {
       {/* 2. Top 3 Podium */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         {sortedStudents.slice(0, 3).map((std, idx) => {
-          const rankColors = [
-            'from-yellow-400 to-amber-600 text-yellow-950 border-amber-300',
-            'from-slate-200 to-slate-400 text-slate-900 border-slate-300',
-            'from-amber-600 to-amber-800 text-amber-100 border-amber-700',
-          ];
           const rankBadges = ['🥇 1st Place', '🥈 2nd Place', '🥉 3rd Place'];
 
           return (
             <div
-              key={std.id}
-              className={`p-6 rounded-3xl bg-white border-2 shadow-sm flex flex-col items-center text-center relative overflow-hidden ${
-                std.name === activeName ? 'border-indigo-600 ring-2 ring-indigo-200' : 'border-indigo-100'
+              key={std.id || `podium-${idx}-${std.name}`}
+              className={`p-6 rounded-3xl bg-white border shadow-xs flex flex-col items-center text-center relative overflow-hidden ${
+                std.isCurrentUser || std.name === activeName ? 'fy-selected-card' : 'border-slate-200/80'
               }`}
             >
-              <span className="text-xs font-extrabold uppercase px-3 py-1 rounded-full bg-gradient-to-r text-white mb-3 shadow-sm bg-indigo-600">
+              <span className="text-xs font-extrabold uppercase px-3 py-1 rounded-full fy-badge-accent border mb-3">
                 {rankBadges[idx]}
               </span>
-              <div className="w-16 h-16 rounded-2xl bg-gradient-to-tr from-indigo-600 to-pink-500 text-white flex items-center justify-center font-black text-xl shadow-md my-2">
+              <div className="w-16 h-16 rounded-2xl fy-hero-accent flex items-center justify-center font-black text-xl shadow-sm my-2">
                 {std.name.split(' ').map((n) => n[0]).join('')}
               </div>
-              <h3 className="font-extrabold text-base text-gray-900 mt-1">{std.name}</h3>
-              <p className="text-xs text-gray-500">{std.batch}</p>
+              <h3 className="font-extrabold text-base text-slate-900 mt-1">{std.name}</h3>
+              <p className="text-xs text-slate-500">{std.batch}</p>
 
-              <div className="mt-4 pt-4 border-t border-gray-100 w-full flex items-center justify-around">
+              <div className="mt-4 pt-4 border-t border-slate-100 w-full flex items-center justify-around">
                 <div>
-                  <span className="text-[10px] text-gray-400 font-bold uppercase block">Total XP</span>
-                  <span className="text-lg font-black text-indigo-600">{std.xp} XP</span>
+                  <span className="text-[10px] text-slate-400 font-bold uppercase block">Total XP</span>
+                  <span className="text-lg font-black fy-text-accent">{std.xp} XP</span>
                 </div>
                 <div>
-                  <span className="text-[10px] text-gray-400 font-bold uppercase block">Test Mark</span>
-                  <span className="text-lg font-black text-emerald-600">{std.testMarks}</span>
+                  <span className="text-[10px] text-slate-400 font-bold uppercase block">
+                    {std.testMarks ? 'Test Mark' : 'Level'}
+                  </span>
+                  <span className="text-lg font-black fy-text-accent">
+                    {std.testMarks || std.cefrLevel || 'B1'}
+                  </span>
                 </div>
               </div>
             </div>
@@ -88,17 +160,17 @@ export default function LeaderboardTab() {
       </div>
 
       {/* 3. Full Leaderboard Table */}
-      <div className="bg-white rounded-3xl border border-indigo-100 shadow-sm overflow-hidden">
-        <div className="p-5 border-b border-gray-100 flex items-center justify-between">
-          <h2 className="font-bold text-sm sm:text-base text-gray-900">
+      <div className="bg-white rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden">
+        <div className="p-5 border-b border-slate-100 flex items-center justify-between">
+          <h2 className="font-bold text-sm sm:text-base text-slate-900">
             Academy-Wide Student Standings
           </h2>
-          <span className="text-xs text-gray-500">{sortedStudents.length} Students Enrolled</span>
+          <span className="text-xs text-slate-500">{sortedStudents.length} Students Enrolled</span>
         </div>
 
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="bg-gray-50/80 text-gray-500 uppercase tracking-wider font-semibold border-b border-gray-200">
+            <thead className="bg-[#F8FAFC] text-slate-500 uppercase tracking-wider font-semibold border-b border-slate-200">
               <tr>
                 <th className="py-3 px-5">Rank</th>
                 <th className="py-3 px-5">Student</th>
@@ -108,43 +180,47 @@ export default function LeaderboardTab() {
                 <th className="py-3 px-5">Total XP</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-100 font-medium">
+            <tbody className="divide-y divide-slate-100 font-medium">
               {sortedStudents.map((std, index) => {
-                const isCurrent = std.name === activeName;
+                const isCurrent = Boolean(std.isCurrentUser) || std.name === activeName;
                 return (
                   <tr
-                    key={std.id}
+                    key={std.id || `row-${index}-${std.name}`}
                     className={`transition-colors ${
-                      isCurrent ? 'bg-indigo-50/70 font-bold' : 'hover:bg-gray-50/50'
+                      isCurrent ? 'fy-selected-card font-bold' : 'hover:bg-[#F8FAFC]'
                     }`}
                   >
                     <td className="py-3.5 px-5">
-                      <span className="font-black text-gray-700">#{index + 1}</span>
+                      <span className="font-black text-slate-700">#{std.rank ?? index + 1}</span>
                     </td>
                     <td className="py-3.5 px-5">
                       <div className="flex items-center gap-2.5">
-                        <div className="w-8 h-8 rounded-xl bg-indigo-600 text-white flex items-center justify-center font-bold text-xs">
+                        <div className="w-8 h-8 rounded-xl fy-btn-accent flex items-center justify-center font-bold text-xs">
                           {std.name.split(' ').map((n) => n[0]).join('')}
                         </div>
                         <div>
-                          <span className="text-gray-900 block">{std.name}</span>
+                          <span className="text-slate-900 block">{std.name}</span>
                           {isCurrent && (
-                            <span className="text-[10px] text-indigo-600 font-bold">(You)</span>
+                            <span className="text-[10px] fy-text-accent font-bold">(You)</span>
                           )}
                         </div>
                       </div>
                     </td>
                     <td className="py-3.5 px-5">
-                      <span className="px-2 py-0.5 rounded bg-gray-100 text-gray-700">
+                      <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700">
                         {std.batch}
                       </span>
                     </td>
                     <td className="py-3.5 px-5">
-                      <span className="text-emerald-600 font-bold">{std.attendance}%</span>
+                      <span className="fy-text-accent font-bold">
+                        {typeof std.attendance === 'number' ? `${std.attendance}%` : '—'}
+                      </span>
                     </td>
-                    <td className="py-3.5 px-5 text-gray-700 font-semibold">{std.testMarks}</td>
+                    <td className="py-3.5 px-5 text-slate-700 font-semibold">
+                      {std.testMarks || std.cefrLevel || '—'}
+                    </td>
                     <td className="py-3.5 px-5">
-                      <span className="text-indigo-600 font-black">{std.xp} XP</span>
+                      <span className="fy-text-accent font-black">{std.xp} XP</span>
                     </td>
                   </tr>
                 );

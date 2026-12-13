@@ -1,25 +1,151 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, type ReactNode } from 'react';
+import Link from 'next/link';
+import { AnimatePresence, motion, animate, useMotionValue, useReducedMotion, useSpring } from 'framer-motion';
 import { useAppStore } from '@/lib/store';
 import { useAuthStore } from '@/lib/authStore';
+import { STUDY_MATERIALS } from '@/lib/materialsData';
+import { FEATURE_FLAGS } from '@/lib/featureFlags';
 import {
-  Flame,
-  Award,
-  Sparkles,
+  ArrowUpRight,
+  Play,
+  Pause,
+  RotateCcw,
+  Check,
+  Clock,
+  FileText,
+  BookOpen,
   Gamepad2,
   Mic,
-  FileCheck,
-  TrendingUp,
-  ArrowRight,
-  BookOpen,
-  CalendarCheck,
-  CheckCircle2,
-  Clock,
-  ExternalLink,
-  HelpCircle,
+  Video,
+  Plus,
+  BellRing,
+  X,
+  Receipt,
+  Phone,
+  ClipboardCheck,
+  Trophy,
 } from 'lucide-react';
-import { GAMES_CATALOG } from '@/lib/gamesData';
+
+function formatDuration(totalSeconds: number): string {
+  const s = Math.max(0, Math.round(totalSeconds || 0));
+  if (s === 0) return '0m';
+  if (s < 60) return `${s}s`;
+  const hrs = Math.floor(s / 3600);
+  const mins = Math.floor((s % 3600) / 60);
+  if (hrs === 0) return `${mins}m`;
+  return `${hrs}h ${mins}m`;
+}
+
+function formatTimer(totalSeconds: number): string {
+  const hrs = Math.floor(totalSeconds / 3600);
+  const mins = Math.floor((totalSeconds % 3600) / 60);
+  const secs = totalSeconds % 60;
+  return [hrs, mins, secs].map((v) => String(v).padStart(2, '0')).join(':');
+}
+
+function AnimatedNumber({
+  value,
+  format = (n: number) => Math.round(n).toString(),
+}: {
+  value: number;
+  format?: (n: number) => string;
+}) {
+  const [display, setDisplay] = useState(0);
+
+  useEffect(() => {
+    const controls = animate(0, Number(value) || 0, {
+      duration: 0.9,
+      ease: [0.22, 1, 0.36, 1],
+      onUpdate: (latest) => setDisplay(latest),
+    });
+    return () => controls.stop();
+  }, [value]);
+
+  return <>{format(display)}</>;
+}
+
+function RiseTitle({ text }: { text: string }) {
+  return (
+    <h1
+      aria-label={text}
+      className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100"
+    >
+      <span aria-hidden="true" className="inline-block overflow-hidden align-top">
+        {[...text].map((char, i) => (
+          <motion.span
+            key={i}
+            className="inline-block"
+            initial={{ y: '115%' }}
+            animate={{ y: '0%' }}
+            transition={{ duration: 0.75, ease: [0.16, 1, 0.3, 1], delay: 0.04 + i * 0.024 }}
+          >
+            {char === ' ' ? '\u00A0' : char}
+          </motion.span>
+        ))}
+      </span>
+    </h1>
+  );
+}
+
+function MagneticButton({
+  children,
+  onClick,
+  style,
+  className = '',
+}: {
+  children: ReactNode;
+  onClick: () => void;
+  style?: React.CSSProperties;
+  className?: string;
+}) {
+  const reduce = useReducedMotion();
+  const mx = useMotionValue(0);
+  const my = useMotionValue(0);
+  const x = useSpring(mx, { stiffness: 260, damping: 26, mass: 0.6 });
+  const y = useSpring(my, { stiffness: 260, damping: 26, mass: 0.6 });
+
+  return (
+    <motion.button
+      type="button"
+      onClick={onClick}
+      style={{ x, y, ...style }}
+      onPointerMove={(e) => {
+        if (reduce || e.pointerType !== 'mouse') return;
+        const r = e.currentTarget.getBoundingClientRect();
+        mx.set((e.clientX - r.left - r.width / 2) * 0.22);
+        my.set((e.clientY - r.top - r.height / 2) * 0.28);
+      }}
+      onPointerLeave={() => {
+        mx.set(0);
+        my.set(0);
+      }}
+      className={className}
+    >
+      {children}
+    </motion.button>
+  );
+}
+
+function Digit({ d }: { d: number }) {
+  return (
+    <span className="inline-block h-[1.15em] overflow-hidden leading-[1.15]">
+      <motion.span
+        className="grid"
+        initial={{ y: '0%' }}
+        animate={{ y: `${-d * 10}%` }}
+        transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
+      >
+        {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => (
+          <span key={n} className="h-[1.15em]">
+            {n}
+          </span>
+        ))}
+      </motion.span>
+    </span>
+  );
+}
 
 export default function DashboardTab() {
   const {
@@ -31,33 +157,90 @@ export default function DashboardTab() {
     studentStreak,
     studentAttendance,
     setActiveTab,
-    openGame,
     homeworks,
     toggleHomework,
     speakingHistory,
   } = useAppStore();
   const { currentUser } = useAuthStore();
 
-  const displayName = currentUser?.name || studentName;
-  const displayLevel = currentUser?.level ?? studentLevel;
-  const displayBatch = currentUser?.batch || studentBatch;
-  const displayCefr = currentUser?.cefrLevel || studentCefr;
-  const displayXp = currentUser?.xp ?? studentXp;
-  const displayStreak = currentUser?.streak ?? studentStreak;
-  const displayAttendance = currentUser?.attendanceRate ?? studentAttendance;
+  const isStudentUser = currentUser?.role === 'student';
+  const displayName = (isStudentUser ? currentUser?.name : undefined) || studentName;
+  const displayLevel = (isStudentUser ? currentUser?.level : undefined) ?? studentLevel;
+  const displayBatch = (isStudentUser ? currentUser?.batch : undefined) || studentBatch;
+  const displayCefr = (isStudentUser ? currentUser?.cefrLevel : undefined) || studentCefr;
+  const displayXp = (isStudentUser ? currentUser?.xp : undefined) ?? studentXp;
+  const displayStreak = (isStudentUser ? currentUser?.streak : undefined) ?? studentStreak;
+  const displayAttendance = (isStudentUser ? currentUser?.attendanceRate : undefined) ?? studentAttendance;
+
+  const nonStudentPortalHref =
+    currentUser?.role === 'admin'
+      ? '/admin/dashboard'
+      : currentUser?.role === 'teacher'
+        ? '/teacher/dashboard'
+        : currentUser?.role === 'parent'
+          ? '/parent/dashboard'
+          : null;
 
   const [liveQuizzes, setLiveQuizzes] = useState<any[]>([]);
   const [liveHomeworks, setLiveHomeworks] = useState<any[]>([]);
   const [hwLoaded, setHwLoaded] = useState(false);
 
+  // Live website time, games played & quiz activity tracker
+  const [studentActivity, setStudentActivity] = useState<{
+    totalTimeSeconds: number;
+    todayTimeSeconds: number;
+    gamesPlayedCount: number;
+    recentGames: Array<{ gameId: string; gameTitle: string; xpEarned: number; playedAt: string }>;
+    quizzesSolvedCount: number;
+    avgQuizScorePct: number;
+    quizAttempts: Array<{
+      id: string;
+      quizTitle: string;
+      score: number;
+      total: number;
+      percentage: number;
+      completedAt: string;
+    }>;
+  } | null>(null);
+
+  // Interactive Time Tracker state
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const [timerRunning, setTimerRunning] = useState(false);
+
+  // Fee Reminder Alert state (sent by Admin / Faculty)
+  const [feeReminder, setFeeReminder] = useState<{
+    id: string;
+    title: string;
+    message: string;
+    feeStatus: 'Unpaid' | 'Partial';
+    sentBy: string;
+    sentAt: string;
+  } | null>(null);
+  const [dismissedReminderIds, setDismissedReminderIds] = useState<string[]>(() => {
+    if (typeof window === 'undefined') return [];
+    try {
+      const raw = window.localStorage.getItem('fuzion_dismissed_fee_reminders');
+      return raw ? (JSON.parse(raw) as string[]) : [];
+    } catch {
+      return [];
+    }
+  });
+
   const studentIdentityKey = currentUser?.studentCode || currentUser?.email || '';
 
   useEffect(() => {
-    fetch('/api/quizzes')
-      .then((res) => res.json())
+    if (!timerRunning) return;
+    const id = setInterval(() => {
+      setElapsedSeconds((prev) => prev + 1);
+    }, 1000);
+    return () => clearInterval(id);
+  }, [timerRunning]);
+
+  useEffect(() => {
+    fetch('/api/quizzes', { cache: 'no-store', credentials: 'include' })
+      .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
-        if (data.quizzes && Array.isArray(data.quizzes)) {
-          // Filter quizzes for student's batch or 'All Batches'
+        if (data?.quizzes && Array.isArray(data.quizzes)) {
           const relevant = data.quizzes.filter(
             (q: any) => q.batch === 'All Batches' || q.batch === displayBatch
           );
@@ -91,7 +274,9 @@ export default function DashboardTab() {
     fetchHomework();
     const onFocus = () => fetchHomework();
     window.addEventListener('focus', onFocus);
-    const interval = setInterval(fetchHomework, 15000);
+    const interval = setInterval(() => {
+      if (document.visibilityState === 'visible') fetchHomework();
+    }, 60000);
     return () => {
       active = false;
       window.removeEventListener('focus', onFocus);
@@ -99,7 +284,96 @@ export default function DashboardTab() {
     };
   }, [displayBatch, studentIdentityKey]);
 
+  useEffect(() => {
+    if (currentUser && currentUser.role !== 'student') {
+      setFeeReminder(null);
+      return;
+    }
+    let active = true;
+    const loadFeeReminder = () => {
+      const params = new URLSearchParams();
+      if (currentUser?.email) params.set('email', currentUser.email);
+      if (currentUser?.id) params.set('studentId', currentUser.id);
+      if (displayName) params.set('name', displayName);
+      params.set('t', String(Date.now()));
+
+      fetch(`/api/fee-reminders?${params.toString()}`, {
+        cache: 'no-store',
+        credentials: 'include',
+      })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (!active || !data || !Array.isArray(data.reminders)) return;
+          const next = data.reminders.find(
+            (r: { id: string }) => !dismissedReminderIds.includes(r.id)
+          );
+          setFeeReminder(next || null);
+        })
+        .catch(() => {});
+    };
+
+    loadFeeReminder();
+    const onFocus = () => loadFeeReminder();
+    window.addEventListener('focus', onFocus);
+    return () => {
+      active = false;
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [currentUser, displayName, dismissedReminderIds]);
+
+  useEffect(() => {
+    if (currentUser && currentUser.role !== 'student') return;
+    let active = true;
+
+    const loadActivity = () => {
+      const params = new URLSearchParams();
+      if (currentUser?.studentCode) params.set('studentCode', currentUser.studentCode);
+      if (currentUser?.email) params.set('email', currentUser.email);
+      if (currentUser?.id) params.set('studentId', currentUser.id);
+      params.set('t', String(Date.now()));
+
+      fetch(`/api/student-activity?${params.toString()}`, {
+        cache: 'no-store',
+        credentials: 'include',
+      })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (active && data?.activity) {
+            setStudentActivity(data.activity);
+          }
+        })
+        .catch(() => {});
+    };
+
+    const onUpdated = (e: Event) => {
+      const detail = (e as CustomEvent).detail;
+      if (detail) setStudentActivity(detail);
+    };
+
+    loadActivity();
+    window.addEventListener('focus', loadActivity);
+    window.addEventListener('fuzion-activity-updated', onUpdated);
+    return () => {
+      active = false;
+      window.removeEventListener('focus', loadActivity);
+      window.removeEventListener('fuzion-activity-updated', onUpdated);
+    };
+  }, [currentUser?.id, currentUser?.role, currentUser?.studentCode, currentUser?.email]);
+
+  const handleDismissFeeReminder = () => {
+    if (!feeReminder) return;
+    const updated = [...dismissedReminderIds, feeReminder.id];
+    setDismissedReminderIds(updated);
+    setFeeReminder(null);
+    try {
+      window.localStorage.setItem('fuzion_dismissed_fee_reminders', JSON.stringify(updated));
+    } catch {
+      // ignore storage errors
+    }
+  };
+
   const displayedHomeworks = hwLoaded ? liveHomeworks : homeworks;
+  const pendingCount = displayedHomeworks.filter((h: any) => !h.completed).length;
 
   const handleToggleHomework = async (hw: any) => {
     if (!hwLoaded) {
@@ -130,283 +404,878 @@ export default function DashboardTab() {
     }
   };
 
-  const featuredGames = GAMES_CATALOG.filter((g) => g.isPopular).slice(0, 4);
+  // Compute real Weekly Speaking Analytics (S M T W T F S) from speakingHistory
+  const weeklyAnalytics = React.useMemo(() => {
+    const dayLabels = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+    const buckets: number[][] = Array.from({ length: 7 }, () => []);
+    const now = new Date();
+    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const sevenDaysAgo = startOfToday - 6 * 24 * 60 * 60 * 1000;
+
+    let weeklyCount = 0;
+
+    for (const rec of speakingHistory) {
+      let recDate: Date | null = null;
+      const idMatch = typeof rec.id === 'string' ? rec.id.match(/^spk-(\d{13})$/) : null;
+      if (idMatch) {
+        recDate = new Date(Number(idMatch[1]));
+      } else if (typeof rec.date === 'string') {
+        const lower = rec.date.toLowerCase();
+        if (lower.includes('just now') || lower.includes('today')) {
+          recDate = new Date();
+        } else if (lower.includes('yesterday')) {
+          recDate = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+        } else {
+          const parsed = new Date(rec.date);
+          if (!Number.isNaN(parsed.getTime())) recDate = parsed;
+        }
+      }
+
+      if (!recDate) continue;
+      const recDayStart = new Date(
+        recDate.getFullYear(),
+        recDate.getMonth(),
+        recDate.getDate()
+      ).getTime();
+
+      if (recDayStart >= sevenDaysAgo && recDayStart <= startOfToday) {
+        const dayIdx = recDate.getDay();
+        const score = Math.min(100, Math.max(0, Number(rec.overallScore) || 0));
+        buckets[dayIdx].push(score);
+        weeklyCount++;
+      }
+    }
+
+    const bars = dayLabels.map((day, idx) => {
+      const scores = buckets[idx];
+      if (scores.length === 0) {
+        return { day, pct: 0, heightPct: 18, active: false, count: 0 };
+      }
+      const avg = Math.round(scores.reduce((a, b) => a + b, 0) / scores.length);
+      return {
+        day,
+        pct: avg,
+        heightPct: Math.max(18, avg),
+        active: true,
+        count: scores.length,
+      };
+    });
+
+    const activePcts = bars.filter((b) => b.active).map((b) => b.pct);
+    const peakPct = activePcts.length > 0 ? Math.max(...activePcts) : 0;
+
+    return { bars, peakPct, weeklyCount };
+  }, [speakingHistory]);
+
+  const weeklyBars = weeklyAnalytics.bars;
+  const peakPct = weeklyAnalytics.peakPct;
+  const weeklySessionCount = weeklyAnalytics.weeklyCount;
+
+  // Course Progress SVG semi-circular / circular ring metrics
+  const clampedAttendance = Math.min(100, Math.max(0, Number(displayAttendance) || 0));
+  const ringRadius = 56;
+  const ringCircumference = 2 * Math.PI * ringRadius;
+  const ringOffset = ringCircumference - (clampedAttendance / 100) * ringCircumference;
+
+  const topMaterials = STUDY_MATERIALS.slice(0, 5);
+  const [selectedBar, setSelectedBar] = useState(3);
+  const timerDigits = formatTimer(elapsedSeconds).replace(/:/g, '').split('').map(Number);
 
   return (
-    <div className="space-y-6 animate-fade-in pb-12">
-      {/* 1. Welcome Hero Banner */}
-      <div className="relative overflow-hidden rounded-3xl gradient-hero text-white p-6 sm:p-8 shadow-xl">
-        <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
-          <div className="space-y-2 max-w-xl">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 backdrop-blur-md border border-white/20 text-xs font-semibold text-pink-300">
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>English Fluency &amp; Soft Skills Track</span>
-            </div>
-            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
-              Welcome back, {displayName}! 👋
-            </h1>
-            <p className="text-sm text-indigo-100 leading-relaxed">
-              Continue your daily streak! Practice with AI Speaking Studio or test your tense reflexes in our 100+ Games Arcade.
-            </p>
-
-            <div className="flex flex-wrap items-center gap-3 pt-2">
-              <div className="flex items-center gap-1.5 bg-black/20 px-3 py-1.5 rounded-xl border border-white/10 text-xs">
-                <span className="text-indigo-200">Current Level:</span>
-                <span className="font-bold text-white">{displayCefr}</span>
-              </div>
-              <div className="flex items-center gap-1.5 bg-black/20 px-3 py-1.5 rounded-xl border border-white/10 text-xs">
-                <span className="text-indigo-200">Batch:</span>
-                <span className="font-bold text-yellow-300">{displayBatch}</span>
-              </div>
-              {currentUser?.studentCode && (
-                <div className="flex items-center gap-1.5 bg-black/20 px-3 py-1.5 rounded-xl border border-white/10 text-xs">
-                  <span className="text-indigo-200">ID:</span>
-                  <span className="font-bold text-emerald-300">{currentUser.studentCode}</span>
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Quick Stats Pill Cards */}
-          <div className="grid grid-cols-2 sm:grid-cols-2 gap-3 min-w-[280px]">
-            <div className="bg-white/10 backdrop-blur-md border border-white/20 rounded-2xl p-4 text-center">
-              <div className="flex items-center justify-center text-amber-400 mb-1">
-                <Flame className="w-6 h-6 animate-pulse" />
-              </div>
-              <div className="text-2xl font-black">{displayStreak} Days</div>
-              <div className="text-[11px] text-indigo-200 uppercase font-semibold">Active Streak</div>
-            </div>
-
-            <div className="bg-white/10 backdrop-blur-md border border-white/20 rounded-2xl p-4 text-center">
-              <div className="flex items-center justify-center text-pink-400 mb-1">
-                <Award className="w-6 h-6" />
-              </div>
-              <div className="text-2xl font-black text-pink-300">{displayXp} XP</div>
-              <div className="text-[11px] text-indigo-200 uppercase font-semibold">Level {displayLevel} Rank</div>
-            </div>
-
-            <div className="bg-white/10 backdrop-blur-md border border-white/20 rounded-2xl p-4 text-center">
-              <div className="flex items-center justify-center text-emerald-400 mb-1">
-                <CalendarCheck className="w-6 h-6" />
-              </div>
-              <div className="text-2xl font-black text-emerald-300">{displayAttendance}%</div>
-              <div className="text-[11px] text-indigo-200 uppercase font-semibold">Class Attendance</div>
-            </div>
-
-            <div className="bg-white/10 backdrop-blur-md border border-white/20 rounded-2xl p-4 text-center">
-              <div className="flex items-center justify-center text-blue-400 mb-1">
-                <FileCheck className="w-6 h-6" />
-              </div>
-              <div className="text-2xl font-black text-blue-300">88/100</div>
-              <div className="text-[11px] text-indigo-200 uppercase font-semibold">Latest Test</div>
-            </div>
-          </div>
+    <div className="w-full space-y-6">
+      {/* Staff / Parent Preview Mode Banner (prevents confusion when non-students preview /student/dashboard) */}
+      {currentUser && !isStudentUser && nonStudentPortalHref && (
+        <div
+          className="rounded-2xl border px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs"
+          style={{
+            backgroundColor: 'var(--fernly-accent-soft, #ECFDF5)',
+            borderColor: 'var(--fernly-border, #E3E7E4)',
+            color: 'var(--fernly-accent-text, #0F5132)',
+          }}
+        >
+          <span className="font-semibold">
+            Previewing Student Learning View while signed in as{' '}
+            <strong>{currentUser.name}</strong> ({currentUser.role.toUpperCase()}).
+          </span>
+          <Link
+            href={nonStudentPortalHref}
+            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-white font-bold hover:opacity-95 transition-opacity"
+            style={{ backgroundColor: 'var(--accent, #0F5132)' }}
+          >
+            <span>Return to {currentUser.role.charAt(0).toUpperCase() + currentUser.role.slice(1)} Portal</span>
+            <ArrowUpRight className="w-3.5 h-3.5" />
+          </Link>
         </div>
-      </div>
+      )}
 
-      {/* 2. Teacher Remark Banner */}
-      <div className="bg-gradient-to-r from-purple-50 via-indigo-50 to-pink-50 border border-purple-200 rounded-2xl p-4 sm:p-5 flex items-start gap-3.5 shadow-sm">
-        <div className="w-10 h-10 rounded-xl bg-purple-600 text-white flex items-center justify-center font-bold text-sm shrink-0">
-          FA
-        </div>
-        <div className="flex-1">
-          <div className="flex items-center gap-2">
-            <span className="font-bold text-xs text-purple-900 uppercase tracking-wide">
-              Faculty Feedback &bull; Praveen Sir
-            </span>
-            <span className="text-[11px] text-purple-600">Updated this week</span>
-          </div>
-          <p className="text-xs sm:text-sm text-gray-800 mt-1 font-medium">
-            &ldquo;Outstanding fluency and vocabulary usage during roleplay drills. Keep practicing the 60-Second Time Bomb and record your restaurant roleplay before next session.&rdquo;
+      {/* 1. PAGE HEADER */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="space-y-1">
+          <RiseTitle text="Dashboard" />
+          <p className="text-sm text-neutral-500 dark:text-slate-400">
+            Everything you&apos;re learning at Fuzion Academy, in one calm place.
           </p>
         </div>
+
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2.5 w-full sm:w-auto shrink-0">
+          {FEATURE_FLAGS.SPEAKING_LAB_ENABLED ? (
+            <MagneticButton
+              onClick={() => setActiveTab('speaking')}
+              style={{ backgroundColor: 'var(--accent, #0F5132)' }}
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 sm:px-5 py-2.5 rounded-full text-white text-xs sm:text-sm font-medium shadow-xs hover:opacity-95 transition-opacity cursor-pointer"
+            >
+              <Mic className="w-4 h-4 shrink-0" />
+              <span>Start Speaking</span>
+            </MagneticButton>
+          ) : (
+            <MagneticButton
+              onClick={() => setActiveTab('materials')}
+              style={{ backgroundColor: 'var(--accent, #0F5132)' }}
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 sm:px-5 py-2.5 rounded-full text-white text-xs sm:text-sm font-medium shadow-xs hover:opacity-95 transition-opacity cursor-pointer"
+            >
+              <BookOpen className="w-4 h-4 shrink-0" />
+              <span>Study Library</span>
+            </MagneticButton>
+          )}
+          <MagneticButton
+            onClick={() => setActiveTab('games')}
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 sm:px-5 py-2.5 rounded-full bg-white dark:bg-[#141A18] border border-slate-200/90 dark:border-white/15 text-slate-800 dark:text-slate-100 text-xs sm:text-sm font-medium hover:border-slate-300 dark:hover:border-white/30 transition-colors cursor-pointer"
+          >
+            <Gamepad2 className="w-4 h-4 shrink-0" style={{ color: 'var(--accent, #0F5132)' }} />
+            <span>Quick Game</span>
+          </MagneticButton>
+        </div>
       </div>
 
-      {/* 3. Recommended Practice & Homework Section */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Left 2 Cols: Assigned Games & Practice */}
-        <div className="lg:col-span-2 space-y-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Gamepad2 className="w-5 h-5 text-indigo-600" />
-              <h2 className="text-base sm:text-lg font-bold text-gray-900">
-                Recommended Practice Games
-              </h2>
-            </div>
-            <button
-              onClick={() => setActiveTab('games')}
-              className="text-xs font-bold text-indigo-600 hover:text-indigo-800 flex items-center gap-1"
-            >
-              <span>Explore all 100+</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {featuredGames.map((game) => (
-              <div
-                key={game.id}
-                className="bg-white rounded-2xl p-4 border border-indigo-100 shadow-sm hover:shadow-md transition-all flex flex-col justify-between"
-              >
-                <div>
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700">
-                      {game.category}
-                    </span>
-                    <span className="text-[11px] font-semibold text-gray-500">
-                      {game.cefrLevel}
-                    </span>
-                  </div>
-                  <h3 className="font-bold text-sm text-gray-900 line-clamp-1">{game.title}</h3>
-                  <p className="text-xs text-gray-600 mt-1 line-clamp-2">{game.description}</p>
-                </div>
-
-                <div className="mt-4 pt-3 border-t border-gray-100 flex items-center justify-between">
-                  <span className="text-xs font-bold text-emerald-600">
-                    +{game.xpReward} XP Reward
+      {/* FEE REMINDER NOTIFICATION BANNER */}
+      {feeReminder && (
+        <motion.div
+          initial={{ opacity: 0, y: -8 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="rounded-2xl sm:rounded-3xl border border-rose-500/30 bg-rose-500/[0.07] dark:bg-rose-500/10 p-4 sm:p-5 shadow-2xs"
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-start gap-3.5 min-w-0">
+              <div className="w-10 h-10 rounded-2xl bg-rose-500/15 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
+                <BellRing className="w-5 h-5" />
+              </div>
+              <div className="space-y-1 min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-rose-500/15 text-rose-600 dark:text-rose-400">
+                    Fee Reminder • {feeReminder.feeStatus}
                   </span>
-                  <button
-                    onClick={() => openGame(game)}
-                    className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-sm transition-colors"
-                  >
-                    Play Now
-                  </button>
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Sent {feeReminder.sentAt} by {feeReminder.sentBy}
+                  </span>
                 </div>
-              </div>
-            ))}
-          </div>
-
-          {/* Quick AI Speaking Trigger */}
-          <div className="bg-gradient-to-r from-indigo-900 via-purple-900 to-indigo-950 rounded-2xl p-5 text-white flex flex-col sm:flex-row items-center justify-between gap-4 shadow-md">
-            <div className="flex items-center gap-4">
-              <div className="w-12 h-12 rounded-2xl bg-pink-500/30 flex items-center justify-center text-pink-400 shrink-0">
-                <Mic className="w-6 h-6 animate-pulse" />
-              </div>
-              <div>
-                <h3 className="font-bold text-sm sm:text-base">
-                  Ready for today&apos;s AI Speaking Drill?
-                </h3>
-                <p className="text-xs text-indigo-200">
-                  Record 2 minutes on &ldquo;Introduce yourself &amp; career goals&rdquo; and receive immediate fluency &amp; grammar metrics.
+                <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100">
+                  {feeReminder.title}
+                </h2>
+                <p className="text-xs sm:text-[13px] text-slate-600 dark:text-slate-300 leading-relaxed">
+                  {feeReminder.message}
                 </p>
               </div>
             </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0 sm:self-center">
+              <button
+                type="button"
+                onClick={() => setActiveTab('profile')}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-bold text-white shadow-xs hover:opacity-95 transition-opacity cursor-pointer"
+                style={{ backgroundColor: 'var(--accent, #0F5132)' }}
+              >
+                <Receipt className="w-3.5 h-3.5" />
+                <span>View Fee History</span>
+              </button>
+              <a
+                href="tel:9582774387"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border border-slate-200 dark:border-white/15 bg-white dark:bg-[#141A18] text-xs font-semibold text-slate-700 dark:text-slate-200 hover:opacity-85 transition-opacity"
+              >
+                <Phone className="w-3.5 h-3.5" />
+                <span>9582774387</span>
+              </a>
+              <button
+                type="button"
+                onClick={handleDismissFeeReminder}
+                aria-label="Dismiss fee reminder"
+                className="w-8 h-8 rounded-full border border-slate-200 dark:border-white/15 bg-white dark:bg-[#141A18] text-slate-500 hover:text-slate-800 dark:hover:text-white flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        </motion.div>
+      )}
+
+      {/* 2. ROW 1 — 4 KPI STAT CARDS */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        {/* Card 1: Dark Accent Gradient Card */}
+        <motion.div
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.3, delay: 0.04 }}
+          whileHover={{ y: -3 }}
+          style={{
+            background:
+              'linear-gradient(135deg, var(--accent, #0F5132) 0%, var(--accent-dark, #082F1E) 100%)',
+          }}
+          className="rounded-2xl sm:rounded-3xl p-4 sm:p-6 text-white flex flex-col justify-between gap-3 sm:gap-4 shadow-sm relative overflow-hidden"
+        >
+          {/* Subtle circular texture */}
+          <svg
+            className="pointer-events-none absolute inset-0 w-full h-full opacity-[0.12]"
+            viewBox="0 0 320 180"
+            fill="none"
+            aria-hidden="true"
+          >
+            <circle cx="270" cy="30" r="52" stroke="white" strokeWidth="1.25" />
+            <circle cx="270" cy="30" r="88" stroke="white" strokeWidth="1.25" />
+            <circle cx="270" cy="30" r="124" stroke="white" strokeWidth="1" />
+            <circle cx="40" cy="165" r="64" stroke="white" strokeWidth="1" />
+          </svg>
+          <div className="relative z-10 flex items-start justify-between gap-2 sm:gap-3">
+            <span className="text-[13px] sm:text-[15px] font-medium text-white/90">Total XP</span>
             <button
-              onClick={() => setActiveTab('speaking')}
-              className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-gradient-to-r from-pink-500 to-purple-600 hover:from-pink-600 text-white font-bold text-xs shadow-lg whitespace-nowrap"
+              type="button"
+              onClick={() => setActiveTab('leaderboard')}
+              aria-label="Open Leaderboard"
+              className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center transition-colors shrink-0 cursor-pointer"
             >
-              Start Recording
+              <ArrowUpRight className="w-4 h-4" />
             </button>
+          </div>
+          <div className="relative z-10 space-y-1">
+            <p className="text-3xl sm:text-4xl font-semibold tracking-tight tabular-nums">
+              <AnimatedNumber value={displayXp} format={(n) => Math.round(n).toLocaleString()} />
+            </p>
+            <p className="text-[11px] sm:text-xs font-normal text-white/80 truncate">
+              Level {displayLevel} &bull; {displayCefr} Fluent
+            </p>
+          </div>
+        </motion.div>
+
+        {/* Card 2: Speaking Streak */}
+        <motion.div
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.3, delay: 0.08 }}
+          whileHover={{ y: -3 }}
+          className="rounded-2xl sm:rounded-3xl bg-white dark:bg-[#141A18] border border-slate-200/80 dark:border-white/10 p-4 sm:p-6 flex flex-col justify-between gap-3 sm:gap-4 shadow-2xs"
+        >
+          <div className="flex items-start justify-between gap-2 sm:gap-3">
+            <span className="text-[13px] sm:text-[15px] font-medium text-slate-600 dark:text-slate-300">
+              Speaking Streak
+            </span>
+            <button
+              type="button"
+              onClick={() =>
+                setActiveTab(FEATURE_FLAGS.SPEAKING_LAB_ENABLED ? 'speaking' : 'games')
+              }
+              aria-label={FEATURE_FLAGS.SPEAKING_LAB_ENABLED ? 'Open Speaking Lab' : 'Open Games Hub'}
+              className="w-8 h-8 sm:w-9 sm:h-9 rounded-full border border-slate-200 dark:border-white/15 hover:bg-slate-50 dark:hover:bg-white/5 text-slate-700 dark:text-slate-200 flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+            >
+              <ArrowUpRight className="w-4 h-4" />
+            </button>
+          </div>
+          <div className="space-y-1">
+            <p className="text-3xl sm:text-4xl font-semibold tracking-tight text-slate-900 dark:text-slate-100 tabular-nums">
+              <AnimatedNumber value={displayStreak} /> {displayStreak === 1 ? 'Day' : 'Days'}
+            </p>
+            <p className="text-[11px] sm:text-xs font-normal text-slate-500 dark:text-slate-400 truncate">
+              Consistent daily practice
+            </p>
+          </div>
+        </motion.div>
+
+        {/* Card 3: Attendance Rate */}
+        <motion.div
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.3, delay: 0.12 }}
+          whileHover={{ y: -3 }}
+          className="rounded-2xl sm:rounded-3xl bg-white dark:bg-[#141A18] border border-slate-200/80 dark:border-white/10 p-4 sm:p-6 flex flex-col justify-between gap-3 sm:gap-4 shadow-2xs"
+        >
+          <div className="flex items-start justify-between gap-2 sm:gap-3">
+            <span className="text-[13px] sm:text-[15px] font-medium text-slate-600 dark:text-slate-300">
+              Attendance Rate
+            </span>
+            <button
+              type="button"
+              onClick={() => setActiveTab('profile')}
+              aria-label="Open Profile"
+              className="w-8 h-8 sm:w-9 sm:h-9 rounded-full border border-slate-200 dark:border-white/15 hover:bg-slate-50 dark:hover:bg-white/5 text-slate-700 dark:text-slate-200 flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+            >
+              <ArrowUpRight className="w-4 h-4" />
+            </button>
+          </div>
+          <div className="space-y-1">
+            <p className="text-3xl sm:text-4xl font-semibold tracking-tight text-slate-900 dark:text-slate-100 tabular-nums">
+              <AnimatedNumber value={displayAttendance} />%
+            </p>
+            <p className="text-[11px] sm:text-xs font-normal text-slate-500 dark:text-slate-400 truncate">
+              {displayBatch}
+            </p>
+          </div>
+        </motion.div>
+
+        {/* Card 4: Pending Homework */}
+        <motion.div
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.3, delay: 0.16 }}
+          whileHover={{ y: -3 }}
+          className="rounded-2xl sm:rounded-3xl bg-white dark:bg-[#141A18] border border-slate-200/80 dark:border-white/10 p-4 sm:p-6 flex flex-col justify-between gap-3 sm:gap-4 shadow-2xs"
+        >
+          <div className="flex items-start justify-between gap-2 sm:gap-3">
+            <span className="text-[13px] sm:text-[15px] font-medium text-slate-600 dark:text-slate-300">
+              Pending Homework
+            </span>
+            <button
+              type="button"
+              onClick={() => setActiveTab('materials')}
+              aria-label="Open Study Library"
+              className="w-8 h-8 sm:w-9 sm:h-9 rounded-full border border-slate-200 dark:border-white/15 hover:bg-slate-50 dark:hover:bg-white/5 text-slate-700 dark:text-slate-200 flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+            >
+              <ArrowUpRight className="w-4 h-4" />
+            </button>
+          </div>
+          <div className="space-y-1">
+            <p className="text-3xl sm:text-4xl font-semibold tracking-tight text-slate-900 dark:text-slate-100 tabular-nums">
+              <AnimatedNumber value={pendingCount} />
+            </p>
+            <p className="text-[11px] sm:text-xs font-normal text-slate-500 dark:text-slate-400 truncate">
+              Awaiting completion
+            </p>
+          </div>
+        </motion.div>
+      </div>
+
+      {/* 2b. WEBSITE TIME, GAMES PLAYED & QUIZZES TRACKER */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-3 sm:gap-4">
+        {/* Time Spent on Website */}
+        <div className="rounded-2xl sm:rounded-3xl bg-white dark:bg-[#141A18] border border-slate-200/80 dark:border-white/10 p-4 sm:p-5 flex items-center justify-between gap-3 shadow-2xs">
+          <div className="space-y-1 min-w-0">
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400 block">
+              Time Spent on Website
+            </span>
+            <p className="text-2xl sm:text-3xl font-semibold tracking-tight text-slate-900 dark:text-slate-100 tabular-nums">
+              {formatDuration(studentActivity?.totalTimeSeconds || 0)}
+            </p>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+              Today: {formatDuration(studentActivity?.todayTimeSeconds || 0)} active
+            </p>
+          </div>
+          <div
+            className="w-11 h-11 rounded-2xl flex items-center justify-center shrink-0"
+            style={{
+              backgroundColor: 'var(--fernly-accent-soft, #ECFDF5)',
+              color: 'var(--fernly-accent-text, #0F5132)',
+            }}
+          >
+            <Clock className="w-5 h-5" />
           </div>
         </div>
 
-        {/* Right 1 Col: Pending Homework & Study Materials */}
-        <div className="space-y-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <BookOpen className="w-5 h-5 text-indigo-600" />
-              <h2 className="text-base sm:text-lg font-bold text-gray-900">
-                Pending Tasks &amp; Homework
-              </h2>
+        {/* Games Played So Far */}
+        <div className="rounded-2xl sm:rounded-3xl bg-white dark:bg-[#141A18] border border-slate-200/80 dark:border-white/10 p-4 sm:p-5 flex items-center justify-between gap-3 shadow-2xs">
+          <div className="space-y-1 min-w-0">
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400 block">
+              Games Played So Far
+            </span>
+            <p className="text-2xl sm:text-3xl font-semibold tracking-tight text-slate-900 dark:text-slate-100 tabular-nums">
+              <AnimatedNumber value={studentActivity?.gamesPlayedCount || 0} />
+            </p>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+              {studentActivity?.recentGames?.[0]?.gameTitle
+                ? `Latest: ${studentActivity.recentGames[0].gameTitle}`
+                : 'Play any game to log progress'}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setActiveTab('games')}
+            aria-label="Open 100+ Games"
+            className="w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 hover:opacity-85 transition-opacity cursor-pointer"
+            style={{
+              backgroundColor: 'var(--fernly-accent-soft, #ECFDF5)',
+              color: 'var(--fernly-accent-text, #0F5132)',
+            }}
+          >
+            <Gamepad2 className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Quizzes Solved & Score */}
+        <div className="rounded-2xl sm:rounded-3xl bg-white dark:bg-[#141A18] border border-slate-200/80 dark:border-white/10 p-4 sm:p-5 flex items-center justify-between gap-3 shadow-2xs">
+          <div className="space-y-1 min-w-0">
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400 block">
+              Quizzes Solved &amp; Score
+            </span>
+            <div className="flex items-baseline gap-2">
+              <p className="text-2xl sm:text-3xl font-semibold tracking-tight text-slate-900 dark:text-slate-100 tabular-nums">
+                <AnimatedNumber value={studentActivity?.quizzesSolvedCount || 0} />
+              </p>
+              <span
+                className="text-xs font-bold tabular-nums px-2 py-0.5 rounded-full"
+                style={{
+                  backgroundColor: 'var(--fernly-accent-soft, #ECFDF5)',
+                  color: 'var(--fernly-accent-text, #0F5132)',
+                }}
+              >
+                Avg {studentActivity?.avgQuizScorePct || 0}%
+              </span>
+            </div>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate tabular-nums">
+              {studentActivity?.quizAttempts?.[0]
+                ? `Latest: ${studentActivity.quizAttempts[0].score}/${studentActivity.quizAttempts[0].total} (${studentActivity.quizAttempts[0].percentage}%)`
+                : 'Log scores in Quizzes tab'}
+            </p>
+          </div>
+          <div
+            className="w-11 h-11 rounded-2xl flex items-center justify-center shrink-0"
+            style={{
+              backgroundColor: 'var(--fernly-accent-soft, #ECFDF5)',
+              color: 'var(--fernly-accent-text, #0F5132)',
+            }}
+          >
+            <Trophy className="w-5 h-5" />
+          </div>
+        </div>
+      </div>
+
+      {/* 3. ROW 2 & 3 — ASYMMETRIC BENTO GRID */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        {/* LEFT / CENTER (8 cols) */}
+        <div className="lg:col-span-8 space-y-5">
+          {/* Top 2-col row */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+            {/* Weekly Speaking Analytics */}
+            <div className="rounded-3xl bg-white dark:bg-[#141A18] border border-slate-200/80 dark:border-white/10 p-5 flex flex-col justify-between gap-5 shadow-2xs">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                    Weekly Speaking Analytics
+                  </h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    {weeklySessionCount > 0
+                      ? `${weeklySessionCount} ${weeklySessionCount === 1 ? 'session' : 'sessions'} this week`
+                      : 'No sessions logged this week'}
+                  </p>
+                </div>
+                <span
+                  style={{
+                    backgroundColor: 'var(--accent-soft, #ECFDF5)',
+                    color: 'var(--accent, #0F5132)',
+                  }}
+                  className="px-2.5 py-1 rounded-full text-xs font-medium shrink-0"
+                >
+                  {peakPct > 0 ? `Peak ${peakPct}%` : 'Peak 0%'}
+                </span>
+              </div>
+
+              <div className="h-40 flex items-end justify-between gap-2.5 pt-5">
+                {weeklyBars.map((bar, idx) => {
+                  const isSel = selectedBar === idx;
+                  return (
+                    <button
+                      key={`${bar.day}-${idx}`}
+                      type="button"
+                      onPointerEnter={() => setSelectedBar(idx)}
+                      onClick={() => setSelectedBar(idx)}
+                      className="flex-1 flex flex-col items-center gap-2 h-full justify-end cursor-pointer focus:outline-none"
+                    >
+                      <div className="relative w-full flex-1 flex items-end justify-center">
+                        {isSel && (
+                          <motion.span
+                            layoutId="fy-bar-tip"
+                            style={{ backgroundColor: 'var(--accent-dark, #082F1E)' }}
+                            transition={{ type: 'spring', bounce: 0, duration: 0.4 }}
+                            className="absolute -top-6 px-2 py-0.5 rounded-full text-[10px] font-bold text-white shadow-xs whitespace-nowrap z-10"
+                          >
+                            {bar.pct}%
+                          </motion.span>
+                        )}
+                        <div
+                          style={{ height: `${bar.heightPct}%` }}
+                          className="relative w-full max-w-[34px] rounded-full overflow-hidden"
+                        >
+                          <motion.span
+                            initial={{ y: '101%' }}
+                            animate={{ y: '0%' }}
+                            transition={{ duration: 0.85, ease: [0.16, 1, 0.3, 1], delay: 0.25 + idx * 0.06 }}
+                            style={bar.active ? { backgroundColor: 'var(--accent, #0F5132)' } : undefined}
+                            className={`absolute inset-0 rounded-full transition-[filter] hover:brightness-110 ${
+                              bar.active
+                                ? ''
+                                : 'fernly-stripes bg-slate-100 dark:bg-white/5 border border-slate-200/70 dark:border-white/10'
+                            }`}
+                          />
+                        </div>
+                      </div>
+                      <span
+                        className={`text-[11px] font-bold ${
+                          isSel
+                            ? 'text-slate-900 dark:text-slate-100'
+                            : 'text-slate-500 dark:text-slate-400'
+                        }`}
+                      >
+                        {bar.day}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Today's Speaking Drill (Reminders-style card) */}
+            <div className="rounded-3xl bg-white dark:bg-[#141A18] border border-slate-200/80 dark:border-white/10 p-5 flex flex-col justify-between gap-5 shadow-2xs">
+              <div className="space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                    Today&apos;s Speaking Drill
+                  </span>
+                  <span
+                    style={{
+                      backgroundColor: 'var(--accent-soft, #ECFDF5)',
+                      color: 'var(--accent, #0F5132)',
+                    }}
+                    className="px-2.5 py-1 rounded-full text-xs font-medium"
+                  >
+                    Live Lab
+                  </span>
+                </div>
+
+                <div className="space-y-1.5 pt-1">
+                  <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100 leading-snug">
+                    Check-in with {(displayName || 'Student').trim().split(/\s+/)[0]}
+                  </h2>
+                  <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                    Topic: Introduce yourself &amp; career goals
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 pt-1">
+                  <Clock className="w-3.5 h-3.5" />
+                  <span>15 min guided session &bull; {liveQuizzes.length} active quizzes</span>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() =>
+                  setActiveTab(FEATURE_FLAGS.SPEAKING_LAB_ENABLED ? 'speaking' : 'games')
+                }
+                style={{
+                  background:
+                    'linear-gradient(135deg, var(--accent, #0F5132) 0%, var(--accent-dark, #082F1E) 100%)',
+                }}
+                className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-full text-white text-sm font-medium shadow-xs hover:opacity-95 transition-opacity cursor-pointer"
+              >
+                <Video className="w-4 h-4" />
+                <span>
+                  {FEATURE_FLAGS.SPEAKING_LAB_ENABLED ? 'Start Speaking' : 'Start Practice'}
+                </span>
+              </button>
             </div>
           </div>
 
-          <div className="bg-white rounded-2xl p-4 border border-indigo-100 shadow-sm space-y-3">
-            {displayedHomeworks.length === 0 ? (
-              <div className="p-4 text-center text-xs text-gray-500">
-                No pending homework right now. Check back after your next session!
+          {/* Bottom 2-col row */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+            {/* Active Homework */}
+            <div className="rounded-3xl bg-white dark:bg-[#141A18] border border-slate-200/80 dark:border-white/10 p-5 space-y-4 shadow-2xs">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                  Active Homework
+                </h2>
+                <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                  {pendingCount} Pending
+                </span>
               </div>
-            ) : (
-              displayedHomeworks.map((hw) => (
-                <div
-                  key={hw.id}
-                  onClick={() => handleToggleHomework(hw)}
-                  className={`p-3 rounded-xl border cursor-pointer transition-all flex items-start gap-3 ${
-                    hw.completed
-                      ? 'bg-emerald-50/50 border-emerald-200 opacity-75'
-                      : 'bg-gray-50 border-gray-200 hover:border-indigo-300'
-                  }`}
-                >
-                  <div className="mt-0.5">
-                    {hw.completed ? (
-                      <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                    ) : (
-                      <div className="w-4 h-4 rounded-full border-2 border-gray-400" />
-                    )}
-                  </div>
-                  <div className="flex-1">
-                    <p
-                      className={`text-xs font-bold ${
-                        hw.completed ? 'line-through text-gray-500' : 'text-gray-900'
-                      }`}
+
+              {displayedHomeworks.length === 0 ? (
+                <p className="text-xs text-slate-400 py-6 text-center">
+                  No active homework assigned right now.
+                </p>
+              ) : (
+                <div className="space-y-2.5">
+                  {displayedHomeworks.slice(0, 4).map((hw: any) => (
+                    <button
+                      key={hw.id}
+                      type="button"
+                      onClick={() => handleToggleHomework(hw)}
+                      className="w-full flex items-center justify-between gap-3 p-3 rounded-2xl bg-slate-50/80 dark:bg-white/[0.03] hover:bg-slate-100/80 dark:hover:bg-white/[0.06] border border-slate-200/60 dark:border-white/10 text-left transition-colors cursor-pointer"
                     >
-                      {hw.title}
-                    </p>
-                    {hw.description && (
-                      <p className="text-[11px] text-gray-600 mt-0.5 leading-snug">
-                        {hw.description}
-                      </p>
-                    )}
-                    <div className="flex flex-wrap items-center gap-2 text-[10px] text-gray-500 mt-1">
-                      <span className="inline-flex items-center gap-1">
-                        <Clock className="w-3 h-3" />
-                        <span>Due: {hw.dueDate}</span>
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span
+                          style={
+                            hw.completed
+                              ? { backgroundColor: 'var(--accent, #0F5132)' }
+                              : undefined
+                          }
+                          className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 transition-colors ${
+                            hw.completed
+                              ? 'text-white'
+                              : 'border border-slate-300 dark:border-white/25 bg-white dark:bg-transparent'
+                          }`}
+                        >
+                          {hw.completed && <Check className="w-3 h-3" />}
+                        </span>
+                        <div className="min-w-0">
+                          <p
+                            className={`text-sm font-semibold leading-snug ${
+                              hw.completed
+                                ? 'text-slate-500 dark:text-slate-400'
+                                : 'text-slate-800 dark:text-slate-100'
+                            }`}
+                          >
+                            {hw.title}
+                          </p>
+                          <p className="text-xs text-neutral-500 dark:text-slate-400 truncate">
+                            Due {hw.dueDate || 'Today'}
+                          </p>
+                        </div>
+                      </div>
+
+                      <span
+                        style={
+                          hw.completed
+                            ? {
+                                backgroundColor: 'var(--accent-soft, #ECFDF5)',
+                                color: 'var(--accent, #0F5132)',
+                              }
+                            : undefined
+                        }
+                        className={`px-2.5 py-1 rounded-full text-xs font-medium shrink-0 ${
+                          hw.completed
+                            ? ''
+                            : 'bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300'
+                        }`}
+                      >
+                        {hw.completed ? 'Completed' : 'Pending'}
                       </span>
-                      {hw.assignedBy && <span>&bull; By {hw.assignedBy}</span>}
-                    </div>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Course Progress */}
+            <div className="rounded-3xl bg-white dark:bg-[#141A18] border border-slate-200/80 dark:border-white/10 p-5 flex flex-col justify-between gap-4 shadow-2xs">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                  Course Progress
+                </h2>
+                <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                  {displayCefr} Track
+                </span>
+              </div>
+
+              <div className="flex items-center justify-center py-2">
+                <div className="relative w-40 h-40 flex items-center justify-center">
+                  <svg className="w-40 h-40 -rotate-90" viewBox="0 0 136 136">
+                    <circle
+                      cx="68"
+                      cy="68"
+                      r={ringRadius}
+                      fill="none"
+                      stroke="currentColor"
+                      className="text-slate-100 dark:text-white/10"
+                      strokeWidth="12"
+                    />
+                    <motion.circle
+                      cx="68"
+                      cy="68"
+                      r={ringRadius}
+                      fill="none"
+                      stroke="var(--accent, #0F5132)"
+                      strokeWidth="12"
+                      strokeLinecap="round"
+                      strokeDasharray={ringCircumference}
+                      initial={{ strokeDashoffset: ringCircumference }}
+                      animate={{ strokeDashoffset: ringOffset }}
+                      transition={{ duration: 1.1, ease: [0.65, 0, 0.35, 1], delay: 0.2 }}
+                    />
+                  </svg>
+                  <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+                    <span className="text-4xl font-bold text-slate-900 dark:text-slate-100 tabular-nums">
+                      <AnimatedNumber value={displayAttendance} />%
+                    </span>
+                    <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                      Course Pace
+                    </span>
                   </div>
                 </div>
-              ))
-            )}
-          </div>
-
-          {/* Active Online Quizzes (Cross-Device Synced) */}
-          {liveQuizzes.length > 0 && (
-            <div className="bg-white rounded-2xl p-4 border border-indigo-100 shadow-sm space-y-3">
-              <div className="flex items-center gap-2">
-                <HelpCircle className="w-4 h-4 text-indigo-600" />
-                <h3 className="font-bold text-xs text-gray-900 uppercase">
-                  Assigned Batch Quizzes
-                </h3>
               </div>
-              <div className="space-y-2">
-                {liveQuizzes.map((quiz) => (
-                  <a
-                    key={quiz.id}
-                    href={quiz.url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="p-3 bg-indigo-50/60 hover:bg-indigo-100/70 border border-indigo-100 rounded-xl flex items-center justify-between text-xs transition-colors group"
-                  >
-                    <div>
-                      <p className="font-bold text-gray-900 group-hover:text-indigo-700">
-                        {quiz.title}
-                      </p>
-                      <p className="text-[10px] text-gray-500 mt-0.5">
-                        {quiz.questions} Questions • {quiz.batch}
-                      </p>
-                    </div>
-                    <ExternalLink className="w-3.5 h-3.5 text-indigo-500 group-hover:translate-x-0.5 transition-transform" />
-                  </a>
-                ))}
+
+              <div className="flex items-center justify-center gap-4 pt-1 text-xs font-semibold text-slate-600 dark:text-slate-300">
+                <span className="inline-flex items-center gap-1.5">
+                  <span
+                    className="w-2.5 h-2.5 rounded-full"
+                    style={{ backgroundColor: 'var(--accent, #0F5132)' }}
+                  />
+                  Completed
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span
+                    className="w-2.5 h-2.5 rounded-full"
+                    style={{ backgroundColor: 'var(--accent-dark, #082F1E)' }}
+                  />
+                  In Progress
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-full bg-slate-300 dark:bg-white/20" />
+                  Pending
+                </span>
               </div>
             </div>
-          )}
+          </div>
+        </div>
 
-          {/* Quick PDF study activity shortcut */}
-          <div className="bg-indigo-50/70 border border-indigo-100 rounded-2xl p-4">
-            <h3 className="font-bold text-xs text-indigo-900 mb-1">
-              Class Study Materials (120+ PDFs)
-            </h3>
-            <p className="text-xs text-gray-600 mb-3">
-              Practice sheets, discussion cards, and pronunciation guides available for offline study.
-            </p>
-            <button
-              onClick={() => setActiveTab('materials')}
-              className="w-full py-2 bg-white hover:bg-indigo-600 hover:text-white border border-indigo-200 text-indigo-700 text-xs font-bold rounded-xl transition-all shadow-sm"
+        {/* RIGHT RAIL (4 cols) */}
+        <div className="lg:col-span-4 space-y-5">
+          {/* Study Materials Quick Card */}
+          <div className="rounded-3xl bg-white dark:bg-[#141A18] border border-slate-200/80 dark:border-white/10 p-5 space-y-4 shadow-2xs">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                Study Materials
+              </h2>
+              <button
+                type="button"
+                onClick={() => setActiveTab('materials')}
+                style={{
+                  backgroundColor: 'var(--accent-soft, #ECFDF5)',
+                  color: 'var(--accent, #0F5132)',
+                }}
+                className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-medium hover:opacity-90 transition-opacity cursor-pointer"
+              >
+                <Plus className="w-3 h-3" />
+                <span>View All</span>
+              </button>
+            </div>
+
+            <div className="space-y-2">
+              {topMaterials.map((mat) => (
+                <a
+                  key={mat.id}
+                  href={
+                    typeof mat.filePath === 'string' &&
+                    (mat.filePath.startsWith('/api/pdf') || mat.filePath.startsWith('https://'))
+                      ? mat.filePath
+                      : '#'
+                  }
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex items-center justify-between gap-3 p-2.5 rounded-2xl hover:bg-slate-50 dark:hover:bg-white/[0.04] border border-transparent hover:border-slate-200/70 dark:hover:border-white/10 transition-colors"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div
+                      style={{
+                        backgroundColor: 'var(--accent-soft, #ECFDF5)',
+                        color: 'var(--accent, #0F5132)',
+                      }}
+                      className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
+                    >
+                      <FileText className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-slate-800 dark:text-slate-100 truncate">
+                        {mat.title}
+                      </p>
+                      <p className="text-xs text-neutral-500 dark:text-slate-400 truncate">
+                        {mat.level} &bull; {mat.category}
+                      </p>
+                    </div>
+                  </div>
+                  <ArrowUpRight className="w-4 h-4 text-slate-400 shrink-0" />
+                </a>
+              ))}
+            </div>
+          </div>
+
+          {/* Time Tracker Dark Textured Card */}
+          <div
+            style={{
+              background:
+                'linear-gradient(155deg, var(--accent-dark, #082F1E) 0%, #071510 100%)',
+            }}
+            className="rounded-3xl p-6 text-white space-y-5 relative overflow-hidden shadow-sm"
+          >
+            {/* Subtle arc textures radiating from adjacent corners */}
+            <svg
+              className="pointer-events-none absolute inset-0 w-full h-full opacity-[0.16]"
+              viewBox="0 0 340 220"
+              fill="none"
+              aria-hidden="true"
             >
-              Browse PDF Library
-            </button>
+              <path d="M0 44 A44 44 0 0 0 44 0" stroke="white" strokeWidth="1.25" />
+              <path d="M0 84 A84 84 0 0 0 84 0" stroke="white" strokeWidth="1.25" />
+              <path d="M0 124 A124 124 0 0 0 124 0" stroke="white" strokeWidth="1" />
+              <path d="M340 176 A44 44 0 0 0 296 220" stroke="white" strokeWidth="1.25" />
+              <path d="M340 136 A84 84 0 0 0 256 220" stroke="white" strokeWidth="1.25" />
+              <path d="M340 96 A124 124 0 0 0 216 220" stroke="white" strokeWidth="1" />
+            </svg>
+            <div className="relative z-10 flex items-center justify-between">
+              <span className="text-base font-semibold text-white/90">Time Tracker</span>
+              <span className="px-2.5 py-0.5 rounded-full bg-white/10 text-xs font-medium text-white/80">
+                {timerRunning ? 'Active' : 'Ready'}
+              </span>
+            </div>
+
+            <div className="relative z-10 py-2 text-center">
+              <p className="text-3xl font-semibold tracking-wider tabular-nums flex justify-center">
+                <span className="flex">
+                  {timerDigits.map((d, i) => (
+                    <span key={i} className="flex">
+                      {i === 2 || i === 4 ? <span className="px-0.5">:</span> : null}
+                      <Digit d={d} />
+                    </span>
+                  ))}
+                </span>
+              </p>
+              <p className="text-xs text-white/65 mt-1">
+                Focused speaking &amp; study timer
+              </p>
+            </div>
+
+            <div className="relative z-10 flex items-center justify-center gap-3">
+              <motion.button
+                type="button"
+                whileHover={{ scale: 1.07 }}
+                whileTap={{ scale: 0.94 }}
+                onClick={() => setTimerRunning((prev) => !prev)}
+                aria-label={timerRunning ? 'Pause timer' : 'Start timer'}
+                className="w-11 h-11 rounded-full bg-white text-slate-900 hover:bg-white/90 flex items-center justify-center shadow-sm transition-colors cursor-pointer"
+              >
+                <AnimatePresence mode="wait" initial={false}>
+                  <motion.span
+                    key={timerRunning ? 'pause' : 'play'}
+                    initial={{ scale: 0.6, opacity: 0 }}
+                    animate={{ scale: 1, opacity: 1 }}
+                    exit={{ scale: 0.6, opacity: 0 }}
+                    transition={{ type: 'spring', bounce: 0, duration: 0.35 }}
+                  >
+                    {timerRunning ? (
+                      <Pause className="w-4 h-4 fill-current" />
+                    ) : (
+                      <Play className="w-4 h-4 fill-current ml-0.5" />
+                    )}
+                  </motion.span>
+                </AnimatePresence>
+              </motion.button>
+              <motion.button
+                type="button"
+                whileHover={{ scale: 1.07 }}
+                whileTap={{ scale: 0.94 }}
+                onClick={() => {
+                  setTimerRunning(false);
+                  setElapsedSeconds(0);
+                }}
+                aria-label="Reset timer"
+                className="w-11 h-11 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center transition-colors cursor-pointer"
+              >
+                <RotateCcw className="w-4 h-4" />
+              </motion.button>
+            </div>
           </div>
         </div>
       </div>

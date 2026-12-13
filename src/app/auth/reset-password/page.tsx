@@ -18,11 +18,14 @@ import {
 
 export const dynamic = 'force-dynamic';
 
+const VALID_ROLES = new Set<UserRole>(['student', 'teacher', 'admin', 'parent']);
+
 function ResetPasswordContent() {
   const searchParams = useSearchParams();
   const token = searchParams.get('token') || '';
   const email = searchParams.get('email') || '';
-  const roleParam = (searchParams.get('role') as UserRole) || 'student';
+  const rawRole = (searchParams.get('role') || '').trim().toLowerCase() as UserRole;
+  const roleParam: UserRole = VALID_ROLES.has(rawRole) ? rawRole : 'student';
 
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');

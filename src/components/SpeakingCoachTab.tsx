@@ -35,6 +35,7 @@ export default function SpeakingCoachTab() {
   const [accent, setAccent] = useState<'en-IN' | 'en-US' | 'en-GB'>('en-IN');
   const [isEditingTranscript, setIsEditingTranscript] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+  const [infoNotice, setInfoNotice] = useState('');
   const [activeSubTab, setActiveSubTab] = useState<'coach' | 'history'>('coach');
 
   const recognitionRef = useRef<any>(null);
@@ -42,7 +43,11 @@ export default function SpeakingCoachTab() {
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
   const audioBase64Ref = useRef<string>('');
+  const audioMimeTypeRef = useRef<string>('audio/webm');
+  const audioStopPromiseRef = useRef<Promise<string> | null>(null);
+  const committedTranscriptRef = useRef<string>('');
   const isRecordingRef = useRef<boolean>(false);
+  const speechBlockedRef = useRef<boolean>(false);
 
   // Initialize Speech Recognition with continuous stream & restart protection
   useEffect(() => {
@@ -57,26 +62,53 @@ export default function SpeakingCoachTab() {
         recognition.lang = accent;
 
         recognition.onresult = (event: any) => {
-          let currentTranscript = '';
+          let sessionFinal = '';
+          let interim = '';
           for (let i = 0; i < event.results.length; i++) {
-            currentTranscript += event.results[i][0].transcript + ' ';
+            const chunk = event.results[i][0]?.transcript || '';
+            if (event.results[i].isFinal) {
+              sessionFinal += chunk + ' ';
+            } else {
+              interim += chunk + ' ';
+            }
           }
-          setTranscript(currentTranscript.trim());
+          const combined = [committedTranscriptRef.current, sessionFinal.trim(), interim.trim()]
+            .filter(Boolean)
+            .join(' ')
+            .trim();
+          setTranscript(combined);
         };
 
         recognition.onerror = (event: any) => {
           console.warn('Speech recognition warning:', event.error);
-          if (event.error === 'not-allowed') {
-            setErrorMessage('Microphone access was denied. Please allow microphone permissions in your browser or type your spoken response below.');
+          if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+            speechBlockedRef.current = true;
+            setErrorMessage(
+              'Microphone permission is blocked. Click the lock/mic icon in your browser address bar to Allow Microphone, or click "Edit / Type Text" below.'
+            );
+          } else if (event.error === 'audio-capture') {
+            speechBlockedRef.current = true;
+            setErrorMessage(
+              'No working microphone was found on this device. Please connect a mic or type your answer below.'
+            );
+          } else if (event.error === 'network') {
+            speechBlockedRef.current = true;
+            setInfoNotice(
+              'Audio is recording. Live text typing is unavailable in this browser window—type or edit text below if needed.'
+            );
           }
         };
 
-        // If the browser halts recognition on silence while user is still recording, restart it
+        // If the browser halts recognition on silence while user is still recording, preserve text & restart
         recognition.onend = () => {
-          if (isRecordingRef.current) {
+          if (isRecordingRef.current && !speechBlockedRef.current) {
+            setTranscript((prev) => {
+              committedTranscriptRef.current = prev;
+              return prev;
+            });
             try {
               recognition.start();
-            } catch (err) {
+            } catch {
               // Ignore restart collision
             }
           }
@@ -91,7 +123,7 @@ export default function SpeakingCoachTab() {
       if (recognitionRef.current) {
         try {
           recognitionRef.current.stop();
-        } catch (e) {}
+        } catch {}
       }
     };
   }, [accent]);
@@ -99,17 +131,42 @@ export default function SpeakingCoachTab() {
   // Start Voice & Audio Recording
   const startRecording = async () => {
     setErrorMessage('');
+    setInfoNotice('');
     setTranscript('');
     setAnalysisResult(null);
     setRecordingSeconds(0);
     audioChunksRef.current = [];
     audioBase64Ref.current = '';
+    audioStopPromiseRef.current = null;
+    committedTranscriptRef.current = '';
+    speechBlockedRef.current = false;
 
-    // Request raw audio stream for high-fidelity acoustic analysis
+    let micStreamReady = false;
+
+    // Request raw audio stream for acoustic analysis & reliable audio fallback
     try {
       if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        const mediaRecorder = new MediaRecorder(stream);
+        micStreamReady = true;
+
+        const preferredMimes = [
+          'audio/webm;codecs=opus',
+          'audio/webm',
+          'audio/mp4',
+          'audio/ogg;codecs=opus',
+        ];
+        const supportedMime =
+          typeof MediaRecorder !== 'undefined'
+            ? preferredMimes.find((m) => MediaRecorder.isTypeSupported(m)) || ''
+            : '';
+
+        const mediaRecorder = supportedMime
+          ? new MediaRecorder(stream, { mimeType: supportedMime })
+          : new MediaRecorder(stream);
+
+        audioMimeTypeRef.current = (mediaRecorder.mimeType || supportedMime || 'audio/webm')
+          .split(';')[0]
+          .trim();
         mediaRecorderRef.current = mediaRecorder;
 
         mediaRecorder.ondataavailable = (event) => {
@@ -118,34 +175,60 @@ export default function SpeakingCoachTab() {
           }
         };
 
+        let resolveAudio!: (val: string) => void;
+        audioStopPromiseRef.current = new Promise<string>((resolve) => {
+          resolveAudio = resolve;
+        });
+
         mediaRecorder.onstop = () => {
-          const audioBlob = new Blob(audioChunksRef.current, { type: 'audio/webm' });
+          const blobType = audioMimeTypeRef.current || 'audio/webm';
+          const audioBlob = new Blob(audioChunksRef.current, { type: blobType });
           const reader = new FileReader();
           reader.onloadend = () => {
-            if (reader.result && typeof reader.result === 'string') {
-              audioBase64Ref.current = reader.result;
-            }
+            const result = typeof reader.result === 'string' ? reader.result : '';
+            audioBase64Ref.current = result;
+            resolveAudio(result);
           };
+          reader.onerror = () => resolveAudio('');
           reader.readAsDataURL(audioBlob);
 
           // Stop all microphone tracks cleanly
           stream.getTracks().forEach((track) => track.stop());
         };
 
-        mediaRecorder.start(250); // Slice audio every 250ms
+        mediaRecorder.start(250);
       }
     } catch (micErr: any) {
-      console.warn('MediaRecorder microphone capture:', micErr.message);
+      console.warn('MediaRecorder microphone capture:', micErr?.message || micErr);
+      if (!recognitionRef.current) {
+        setErrorMessage(
+          'Could not access your microphone. Please allow microphone permission in your browser (or use HTTPS/localhost) or click "Edit / Type Text" below.'
+        );
+        return;
+      }
     }
 
     // Start Web Speech Recognition
+    let speechStarted = false;
     if (recognitionRef.current) {
       try {
         recognitionRef.current.lang = accent;
         recognitionRef.current.start();
-      } catch (e) {
-        // Recognition might already be running
+        speechStarted = true;
+      } catch {
+        // Ignore if recognition already active
       }
+    } else if (micStreamReady) {
+      setInfoNotice(
+        'Audio is recording! Live word preview only appears in standard Google Chrome/Edge.'
+      );
+    }
+
+    if (!micStreamReady && !speechStarted) {
+      setErrorMessage(
+        'Your browser blocked microphone access. Allow the mic in browser settings or click "Edit / Type Text" to type your answer.'
+      );
+      return;
     }
 
     isRecordingRef.current = true;
@@ -156,36 +239,59 @@ export default function SpeakingCoachTab() {
     }, 1000);
   };
 
-  // Stop Recording
-  const stopRecording = () => {
+  // Stop Recording and wait for audio encoding to finish
+  const stopRecording = async (): Promise<string> => {
     isRecordingRef.current = false;
     setIsRecording(false);
+    setInfoNotice('');
     if (timerRef.current) clearInterval(timerRef.current);
 
     if (recognitionRef.current) {
       try {
         recognitionRef.current.stop();
-      } catch (e) {}
+      } catch {}
     }
 
     if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
       try {
         mediaRecorderRef.current.stop();
-      } catch (e) {}
+      } catch {}
     }
+
+    if (audioStopPromiseRef.current) {
+      try {
+        const result = await Promise.race([
+          audioStopPromiseRef.current,
+          new Promise<string>((resolve) =>
+            setTimeout(() => resolve(audioBase64Ref.current), 1500)
+          ),
+        ]);
+        return result || audioBase64Ref.current;
+      } catch {
+        return audioBase64Ref.current;
+      }
+    }
+
+    return audioBase64Ref.current;
   };
 
   // Submit Spoken Content to Honest AI Examiner
   const runAiEvaluation = async () => {
     setErrorMessage('');
+    setInfoNotice('');
 
+    let capturedAudio = audioBase64Ref.current;
     if (isRecording) {
-      stopRecording();
+      capturedAudio = await stopRecording();
+    } else if (!capturedAudio && audioStopPromiseRef.current) {
+      capturedAudio = await audioStopPromiseRef.current;
     }
 
     const trimmedText = transcript.trim();
-    if (!trimmedText && audioChunksRef.current.length === 0) {
-      setErrorMessage('Please speak into your microphone or type your response in the box before analyzing.');
+    if (!trimmedText && !capturedAudio && audioChunksRef.current.length === 0) {
+      setErrorMessage(
+        'No speech found yet. Click the microphone to speak, or click "Edit / Type Text" to type your answer.'
+      );
       return;
     }
 
@@ -195,10 +301,11 @@ export default function SpeakingCoachTab() {
       const res = await fetch('/api/speaking-evaluate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
         body: JSON.stringify({
           transcript: trimmedText,
-          audioBase64: audioBase64Ref.current,
-          audioMimeType: 'audio/webm',
+          audioBase64: capturedAudio,
+          audioMimeType: audioMimeTypeRef.current || 'audio/webm',
           promptTitle: selectedPrompt.title,
           category: selectedPrompt.category,
           durationSeconds: recordingSeconds || 30,
@@ -258,30 +365,35 @@ export default function SpeakingCoachTab() {
 
   return (
     <div className="space-y-6 animate-fade-in pb-16">
-      {/* 1. Hero Gradient Banner */}
-      <div className="rounded-3xl gradient-speaking text-white p-6 sm:p-8 shadow-xl">
+      {/* 1. Hero Banner */}
+      <div className="rounded-3xl fy-hero-accent p-6 sm:p-8 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="space-y-2 max-w-2xl">
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/20 backdrop-blur-md text-[11px] font-black uppercase tracking-wider text-white">
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 backdrop-blur-md text-[11px] font-bold uppercase tracking-wider text-white/90">
               <GraduationCap className="w-3.5 h-3.5" />
               <span>Certified IELTS &amp; Spoken English AI Examiner</span>
             </div>
             <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
               Fuzion Academy Speaking Lab
             </h1>
-            <p className="text-xs sm:text-sm text-indigo-100 leading-relaxed">
+            <p className="text-xs sm:text-sm text-white/85 leading-relaxed">
               Real, unvarnished IELTS examiner assessment. Detects actual grammatical slips, mother tongue influence (MTI), filler density, vocabulary upgrades, and gives honest feedback from Praveen Sir.
             </p>
           </div>
 
           {/* Sub Tab Switcher */}
-          <div className="flex items-center bg-black/20 backdrop-blur-md p-1 rounded-2xl border border-white/20 text-xs font-bold">
+          <div className="flex items-center bg-black/25 backdrop-blur-md p-1 rounded-2xl border border-white/15 text-xs font-bold">
             <button
               onClick={() => setActiveSubTab('coach')}
+              style={
+                activeSubTab === 'coach'
+                  ? { backgroundColor: '#FFFFFF', color: 'var(--accent, #0F5132)' }
+                  : undefined
+              }
               className={`px-4 py-2 rounded-xl transition-all flex items-center gap-1.5 ${
                 activeSubTab === 'coach'
-                  ? 'bg-white text-indigo-900 shadow-md'
-                  : 'text-indigo-100 hover:text-white'
+                  ? 'shadow-md'
+                  : 'text-white/80 hover:text-white'
               }`}
             >
               <Mic className="w-3.5 h-3.5" />
@@ -289,10 +401,15 @@ export default function SpeakingCoachTab() {
             </button>
             <button
               onClick={() => setActiveSubTab('history')}
+              style={
+                activeSubTab === 'history'
+                  ? { backgroundColor: '#FFFFFF', color: 'var(--accent, #0F5132)' }
+                  : undefined
+              }
               className={`px-4 py-2 rounded-xl transition-all flex items-center gap-1.5 ${
                 activeSubTab === 'history'
-                  ? 'bg-white text-indigo-900 shadow-md'
-                  : 'text-indigo-100 hover:text-white'
+                  ? 'shadow-md'
+                  : 'text-white/80 hover:text-white'
               }`}
             >
               <History className="w-3.5 h-3.5" />
@@ -304,23 +421,23 @@ export default function SpeakingCoachTab() {
 
       {activeSubTab === 'history' ? (
         /* History View */
-        <div className="bg-white rounded-3xl p-6 sm:p-8 border border-indigo-100 shadow-sm space-y-4">
+        <div className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-200/80 shadow-xs space-y-4">
           <div className="flex items-center justify-between">
             <div>
-              <h2 className="font-extrabold text-lg text-gray-900">Your Speaking Performance History</h2>
-              <p className="text-xs text-gray-500">Track your honest IELTS Band score progression over time.</p>
+              <h2 className="font-extrabold text-lg text-slate-900">Your Speaking Performance History</h2>
+              <p className="text-xs text-slate-500">Track your honest IELTS Band score progression over time.</p>
             </div>
             <button
               onClick={() => setActiveSubTab('coach')}
-              className="px-4 py-2 bg-indigo-600 text-white rounded-xl text-xs font-bold hover:bg-indigo-700"
+              className="px-4 py-2 bg-[#059669] text-white rounded-xl text-xs font-bold hover:bg-[#064E3B] transition-colors"
             >
               Start New Speaking Test &rarr;
             </button>
           </div>
 
           {speakingHistory.length === 0 ? (
-            <div className="text-center py-12 text-gray-400 text-xs space-y-2">
-              <Mic className="w-10 h-10 mx-auto text-gray-300" />
+            <div className="text-center py-12 text-slate-400 text-xs space-y-2">
+              <Mic className="w-10 h-10 mx-auto text-slate-300" />
               <p className="font-bold">No speaking tests recorded yet.</p>
               <p>Complete your first speaking practice above to generate an examiner report.</p>
             </div>
@@ -329,25 +446,25 @@ export default function SpeakingCoachTab() {
               {speakingHistory.map((rec) => (
                 <div
                   key={rec.id}
-                  className="p-5 rounded-2xl border border-indigo-100 hover:border-indigo-300 bg-gradient-to-r from-gray-50 to-indigo-50/30 transition-all space-y-3"
+                  className="p-5 rounded-2xl border border-slate-200/80 hover:border-emerald-300 bg-[#F8FAFC] transition-all space-y-3"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <span className="text-[10px] font-black uppercase px-2.5 py-0.5 rounded-full bg-indigo-100 text-indigo-700">
+                      <span className="text-[10px] font-bold uppercase px-2.5 py-0.5 rounded-full bg-[#ECFDF5] text-[#059669]">
                         {rec.category}
                       </span>
-                      <h4 className="font-extrabold text-sm text-gray-900 mt-1">{rec.promptTitle}</h4>
-                      <p className="text-[11px] text-gray-400">{rec.date}</p>
+                      <h4 className="font-extrabold text-sm text-slate-900 mt-1">{rec.promptTitle}</h4>
+                      <p className="text-[11px] text-slate-400">{rec.date}</p>
                     </div>
 
                     <div className="flex items-center gap-3">
                       {rec.ieltsBand && (
-                        <div className="px-3 py-1.5 rounded-xl bg-purple-600 text-white text-center">
+                        <div className="px-3 py-1.5 rounded-xl bg-[#059669] text-white text-center">
                           <span className="text-[10px] block font-semibold uppercase">IELTS</span>
                           <span className="text-sm font-black">Band {rec.ieltsBand}</span>
                         </div>
                       )}
-                      <div className="px-3 py-1.5 rounded-xl bg-indigo-900 text-white text-center">
+                      <div className="px-3 py-1.5 rounded-xl bg-[#064E3B] text-white text-center">
                         <span className="text-[10px] block font-semibold uppercase">Score</span>
                         <span className="text-sm font-black">{rec.overallScore}/100</span>
                       </div>
@@ -401,25 +518,25 @@ export default function SpeakingCoachTab() {
                     }}
                     className={`p-3.5 rounded-2xl border-2 cursor-pointer transition-all ${
                       isSelected
-                        ? 'bg-indigo-50/90 border-indigo-600 shadow-sm ring-1 ring-indigo-400'
-                        : 'bg-white border-gray-100 hover:border-indigo-200'
+                        ? 'fy-selected-card shadow-sm'
+                        : 'bg-white dark:bg-[#141A18] border-slate-200/80 dark:border-white/10 hover:border-[var(--fernly-accent)]'
                     }`}
                   >
                     <div className="flex items-center justify-between mb-1">
                       <span
                         className={`text-[9px] font-black uppercase px-2 py-0.5 rounded-full ${
                           p.category === 'INTERVIEW'
-                            ? 'bg-blue-100 text-blue-700'
+                            ? 'bg-sky-100 text-sky-700 dark:bg-sky-950/70 dark:text-sky-300'
                             : p.category === 'ROLEPLAY'
-                            ? 'bg-pink-100 text-pink-700'
-                            : 'bg-purple-100 text-purple-700'
+                            ? 'bg-amber-100 text-amber-700 dark:bg-amber-950/70 dark:text-amber-300'
+                            : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300'
                         }`}
                       >
                         {p.category}
                       </span>
-                      <span className="text-[10px] text-gray-400 font-semibold">{p.estimatedTime}</span>
+                      <span className="text-[10px] text-slate-500 dark:text-slate-400 font-semibold">{p.estimatedTime}</span>
                     </div>
-                    <h4 className="font-bold text-xs text-gray-900 leading-snug">
+                    <h4 className="font-bold text-xs text-slate-900 dark:text-slate-100 leading-snug">
                       {p.title}
                     </h4>
                   </div>
@@ -430,22 +547,22 @@ export default function SpeakingCoachTab() {
 
           {/* Right Column: Prompt Detail, Recording Studio & AI Analysis (8 Cols) */}
           <div className="lg:col-span-8 space-y-6">
-            <div className="bg-white rounded-3xl p-6 sm:p-8 border border-indigo-100 shadow-sm space-y-6">
+            <div className="bg-white dark:bg-[#141A18] rounded-3xl p-6 sm:p-8 border border-slate-200/80 dark:border-white/10 shadow-sm space-y-6">
               {/* Prompt Header */}
               <div>
                 <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-                  <span className="text-[10px] font-black tracking-wider uppercase px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700">
+                  <span className="text-[10px] font-black tracking-wider uppercase px-2.5 py-1 rounded-full fy-badge-accent">
                     {selectedPrompt.category}
                   </span>
 
                   {/* Accent / Speech Engine Selector */}
-                  <div className="flex items-center gap-1.5 bg-gray-50 border border-gray-200 px-2.5 py-1 rounded-full text-xs font-semibold text-gray-700">
-                    <Languages className="w-3.5 h-3.5 text-indigo-600" />
+                  <div className="flex items-center gap-1.5 bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/15 px-2.5 py-1 rounded-full text-xs font-semibold text-slate-700 dark:text-slate-200">
+                    <Languages className="w-3.5 h-3.5 fy-text-accent" />
                     <span>Accent:</span>
                     <select
                       value={accent}
                       onChange={(e) => setAccent(e.target.value as any)}
-                      className="bg-transparent font-bold text-indigo-700 focus:outline-none cursor-pointer"
+                      className="bg-transparent font-bold fy-text-accent focus:outline-none cursor-pointer"
                     >
                       <option value="en-IN">Indian English (en-IN)</option>
                       <option value="en-US">US English (en-US)</option>
@@ -516,6 +633,14 @@ export default function SpeakingCoachTab() {
                   <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold rounded-2xl flex items-center gap-2 text-left">
                     <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
                     <span>{errorMessage}</span>
+                  </div>
+                )}
+
+                {/* Non-fatal Info Notice */}
+                {!errorMessage && infoNotice && (
+                  <div className="p-3 bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 text-xs font-medium rounded-2xl flex items-center gap-2 text-left">
+                    <Mic className="w-4 h-4 shrink-0 text-slate-500" />
+                    <span>{infoNotice}</span>
                   </div>
                 )}
 

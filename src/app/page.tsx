@@ -1,67 +1,96 @@
 'use client';
 
-import React from 'react';
-import Header from '@/components/Header';
+import React, { useEffect, useState } from 'react';
+import dynamic from 'next/dynamic';
+import { useRouter } from 'next/navigation';
+import FernlyShell from '@/components/FernlyShell';
 import DashboardTab from '@/components/DashboardTab';
-import GamesHubTab from '@/components/GamesHubTab';
-import SpeakingCoachTab from '@/components/SpeakingCoachTab';
-import MaterialsTab from '@/components/MaterialsTab';
-import LeaderboardTab from '@/components/LeaderboardTab';
-import ProfileCertificatesTab from '@/components/ProfileCertificatesTab';
-import FacultyPortalTab from '@/components/FacultyPortalTab';
-import GameModal from '@/components/GameModal';
-import CertificateModal from '@/components/CertificateModal';
 import { useAppStore } from '@/lib/store';
-import { Phone, MapPin, Heart } from 'lucide-react';
+import { useAuthStore } from '@/lib/authStore';
+import { FEATURE_FLAGS } from '@/lib/featureFlags';
+
+function TabLoadingSkeleton() {
+  return (
+    <div className="w-full space-y-5 animate-pulse py-2">
+      <div className="h-24 rounded-3xl bg-slate-200/70 dark:bg-white/10" />
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="h-44 rounded-3xl bg-slate-200/60 dark:bg-white/5" />
+        <div className="h-44 rounded-3xl bg-slate-200/60 dark:bg-white/5" />
+      </div>
+    </div>
+  );
+}
+
+const GamesHubTab = dynamic(() => import('@/components/GamesHubTab'), {
+  ssr: false,
+  loading: () => <TabLoadingSkeleton />,
+});
+const SpeakingCoachTab = dynamic(() => import('@/components/SpeakingCoachTab'), {
+  ssr: false,
+  loading: () => <TabLoadingSkeleton />,
+});
+const MaterialsTab = dynamic(() => import('@/components/MaterialsTab'), {
+  ssr: false,
+  loading: () => <TabLoadingSkeleton />,
+});
+const LeaderboardTab = dynamic(() => import('@/components/LeaderboardTab'), {
+  ssr: false,
+  loading: () => <TabLoadingSkeleton />,
+});
+const ProfileCertificatesTab = dynamic(() => import('@/components/ProfileCertificatesTab'), {
+  ssr: false,
+  loading: () => <TabLoadingSkeleton />,
+});
+const GameModal = dynamic(() => import('@/components/GameModal'), { ssr: false });
+const CertificateModal = dynamic(() => import('@/components/CertificateModal'), { ssr: false });
+const PublicEnquiryWidget = dynamic(() => import('@/components/PublicEnquiryWidget'), { ssr: false });
 
 export default function Home() {
-  const { activeTab, currentRole } = useAppStore();
+  const router = useRouter();
+  const { activeTab } = useAppStore();
+  const { currentUser } = useAuthStore();
+  const [enquiryOpen, setEnquiryOpen] = useState(false);
+
+  // Redirect signed-in Admin, Teacher, or Parent to their own portal instead of showing Student Dashboard
+  useEffect(() => {
+    if (!currentUser) return;
+    if (typeof window !== 'undefined' && window.location.search.includes('preview=1')) return;
+    if (currentUser.role === 'admin') {
+      router.replace('/admin/dashboard');
+    } else if (currentUser.role === 'teacher') {
+      router.replace('/teacher/dashboard');
+    } else if (currentUser.role === 'parent') {
+      router.replace('/parent/dashboard');
+    }
+  }, [currentUser, router]);
 
   return (
-    <div className="min-h-screen bg-[#f4f5fd] flex flex-col font-sans text-gray-900 selection:bg-pink-500 selection:text-white">
-      {/* Global Header */}
-      <Header />
-
-      {/* Main App Container */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
-        {activeTab === 'dashboard' && <DashboardTab />}
+    <>
+      <FernlyShell
+        promoCard={{
+          badge: 'Live Hybrid Batches',
+          description: 'Pratap Vihar, Ghaziabad & Interactive Online Classes.',
+          ctaLabel: 'Book Free Demo',
+          onCtaClick: () => setEnquiryOpen(true),
+        }}
+      >
+        {(activeTab === 'dashboard' ||
+          (!FEATURE_FLAGS.SPEAKING_LAB_ENABLED && activeTab === 'speaking')) && (
+          <DashboardTab />
+        )}
         {activeTab === 'games' && <GamesHubTab />}
-        {activeTab === 'speaking' && <SpeakingCoachTab />}
+        {FEATURE_FLAGS.SPEAKING_LAB_ENABLED && activeTab === 'speaking' && (
+          <SpeakingCoachTab />
+        )}
         {activeTab === 'materials' && <MaterialsTab />}
         {activeTab === 'leaderboard' && <LeaderboardTab />}
         {activeTab === 'profile' && <ProfileCertificatesTab />}
-        {activeTab === 'faculty' && <FacultyPortalTab />}
-      </main>
+      </FernlyShell>
 
-      {/* Global Modals */}
+      {/* Global Modals & Public Admissions Enquiry Widget */}
       <GameModal />
       <CertificateModal />
-
-      {/* Footer matching exact layout from Screenshot 2026-11-04 004842.png */}
-      <footer className="w-full bg-white border-t border-indigo-100 py-6 text-xs text-gray-500 no-print mt-auto">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-center sm:text-left">
-          <div>
-            <p className="font-extrabold text-[#1a2b6b] text-sm">
-              Fuzion Academy English Hub (Sector-11, Pratap Vihar, Ghaziabad)
-            </p>
-            <p className="text-gray-500 text-[11px] mt-0.5">
-              Founder: Praveen Singh Rawat &bull; Spoken English, IELTS &amp; Confidence Building.
-            </p>
-          </div>
-
-          <div className="flex flex-col sm:items-end gap-1">
-            <div className="flex items-center justify-center sm:justify-end gap-1.5 font-bold text-indigo-700">
-              <Phone className="w-3.5 h-3.5 text-pink-500" />
-              <a href="tel:9582774387" className="hover:underline">
-                Helpline: 9582774387
-              </a>
-            </div>
-            <p className="text-[11px] text-gray-400">
-              &copy; 2026 Fuzion Academy. All rights reserved.
-            </p>
-          </div>
-        </div>
-      </footer>
-    </div>
+      <PublicEnquiryWidget open={enquiryOpen} onOpenChange={setEnquiryOpen} />
+    </>
   );
 }

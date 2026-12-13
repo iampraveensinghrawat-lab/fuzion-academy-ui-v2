@@ -464,17 +464,36 @@
             loadUserData();
         });
 
+        let memorySqApiKey = "";
+        function getSqApiKey() {
+            try { return sessionStorage.getItem('sq_api_key') || memorySqApiKey; } catch (e) { return memorySqApiKey; }
+        }
+        function setSqApiKey(val) {
+            memorySqApiKey = val;
+            try { sessionStorage.setItem('sq_api_key', val); } catch (e) {}
+            try { localStorage.removeItem('sq_api_key'); } catch (e) {}
+        }
+        function clearSqApiKey() {
+            memorySqApiKey = "";
+            try { sessionStorage.removeItem('sq_api_key'); } catch (e) {}
+            try { localStorage.removeItem('sq_api_key'); } catch (e) {}
+        }
+
         function loadUserData() {
-            const savedXp = localStorage.getItem('sq_xp');
-            const savedBadges = localStorage.getItem('sq_badges');
-            if (savedXp) gameState.xp = parseInt(savedXp);
-            if (savedBadges) gameState.badges = parseInt(savedBadges);
+            try {
+                const savedXp = localStorage.getItem('sq_xp');
+                const savedBadges = localStorage.getItem('sq_badges');
+                if (savedXp) gameState.xp = parseInt(savedXp);
+                if (savedBadges) gameState.badges = parseInt(savedBadges);
+            } catch (e) {}
             updateStatsUI();
         }
 
         function saveUserData() {
-            localStorage.setItem('sq_xp', gameState.xp);
-            localStorage.setItem('sq_badges', gameState.badges);
+            try {
+                localStorage.setItem('sq_xp', gameState.xp);
+                localStorage.setItem('sq_badges', gameState.badges);
+            } catch (e) {}
             updateStatsUI();
         }
 
@@ -715,7 +734,7 @@ Respond naturally in character, suitable for level ${gameState.globalLevel}, kee
         }
 
         async function fetchRealtimeFeedback(userText) {
-            const apiKey = localStorage.getItem('sq_api_key') || "";
+            const apiKey = getSqApiKey();
             const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`;
             const payload = {
                 contents: [{ parts: [{ text: `Provide one short, concise grammar or vocabulary tip for this English learner's sentence: "${userText}". Keep it under 15 words.` }] }]
@@ -746,7 +765,7 @@ Respond naturally in character, suitable for level ${gameState.globalLevel}, kee
         }
 
         async function callGemini(prompt) {
-            const apiKey = localStorage.getItem('sq_api_key') || "";
+            const apiKey = getSqApiKey();
             const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`;
             const payload = {
                 contents: [{ parts: [{ text: prompt }] }],
@@ -816,7 +835,7 @@ Respond naturally in character, suitable for level ${gameState.globalLevel}, kee
 
         // API Key Modal Controls
         function openApiKeyModal() {
-            document.getElementById('input-api-key').value = localStorage.getItem('sq_api_key') || '';
+            document.getElementById('input-api-key').value = getSqApiKey();
             document.getElementById('modal-apikey').classList.remove('hidden');
         }
         function closeApiKeyModal() {
@@ -825,13 +844,13 @@ Respond naturally in character, suitable for level ${gameState.globalLevel}, kee
         function saveApiKey() {
             const val = document.getElementById('input-api-key').value.trim();
             if (val) {
-                localStorage.setItem('sq_api_key', val);
-                alert("API Key saved successfully!");
+                setSqApiKey(val);
+                alert("API Key saved for this session!");
                 closeApiKeyModal();
             }
         }
         function clearApiKey() {
-            localStorage.removeItem('sq_api_key');
+            clearSqApiKey();
             document.getElementById('input-api-key').value = '';
             alert("API Key cleared. Using built-in sandbox.");
             closeApiKeyModal();

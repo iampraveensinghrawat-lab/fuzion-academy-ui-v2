@@ -1,13 +1,64 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseServer } from '@/lib/supabaseServer';
-import { validateMaterialInput } from '@/lib/security/validator';
+import {
+  VALID_MATERIAL_CATEGORIES,
+  VALID_MATERIAL_LEVELS,
+  validateMaterialInput,
+} from '@/lib/security/validator';
 import { safeErrorResponse } from '@/lib/security/errorHandler';
-import { validatePdfContent, sanitizeUploadFilename } from '@/lib/security/fileUploadSecurity';
+import { getSessionFromRequest } from '@/lib/security/session';
+import {
+  FILE_UPLOAD_LIMITS,
+  validatePdfContent,
+  sanitizeUploadFilename,
+} from '@/lib/security/fileUploadSecurity';
 
 export const dynamic = 'force-dynamic';
 
-export async function GET() {
+function isAllowedMaterialUrl(rawUrl: string): boolean {
+  const trimmed = rawUrl.trim();
+  if (!trimmed || trimmed.includes('\\') || trimmed.includes('..')) {
+    return false;
+  }
+  if (trimmed.startsWith('/api/pdf?file=') && trimmed.toLowerCase().endsWith('.pdf')) {
+    return true;
+  }
   try {
+    const u = new URL(trimmed);
+    if (u.protocol !== 'https:') return false;
+    if (!u.pathname.toLowerCase().endsWith('.pdf')) return false;
+    const allowedHosts = new Set<string>(['fuzion-academy.vercel.app']);
+    for (const envVal of [
+      process.env.NEXT_PUBLIC_SUPABASE_URL,
+      process.env.NEXT_PUBLIC_SITE_URL,
+    ]) {
+      if (envVal) {
+        try {
+          allowedHosts.add(new URL(envVal).hostname.toLowerCase());
+        } catch {
+          // ignore malformed env URL
+        }
+      }
+    }
+    if (process.env.VERCEL_URL) {
+      allowedHosts.add(process.env.VERCEL_URL.trim().toLowerCase());
+    }
+    if (process.env.NODE_ENV !== 'production') {
+      allowedHosts.add('localhost');
+    }
+    return allowedHosts.has(u.hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+}
+
+export async function GET(req: NextRequest) {
+  try {
+    const session = getSessionFromRequest(req);
+    if (!session) {
+      return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
+    }
+
     const { data, error } = await supabaseServer
       .from('study_materials')
       .select('*')
@@ -37,6 +88,17 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
+    const session = getSessionFromRequest(req);
+    if (!session) {
+      return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
+    }
+    if (session.role !== 'teacher' && session.role !== 'admin') {
+      return NextResponse.json(
+        { error: 'Forbidden: teacher or admin access required' },
+        { status: 403 }
+      );
+    }
+
     const contentType = req.headers.get('content-type') || '';
 
     // A. Direct JSON Metadata Registration
@@ -51,6 +113,12 @@ export async function POST(req: NextRequest) {
       }
 
       const { title, fileName, fileUrl, level, category, description } = validation.data;
+      if (!isAllowedMaterialUrl(fileUrl)) {
+        return NextResponse.json(
+          { error: 'fileUrl origin is not an authorized storage or app domain' },
+          { status: 400 }
+        );
+      }
       const timestamp = Date.now();
       const materialId = `mat-upload-${timestamp}`;
 
@@ -89,15 +157,38 @@ export async function POST(req: NextRequest) {
     }
 
     // B. Fallback: FormData Upload via Server
+    const contentLengthHeader = req.headers.get('content-length');
+    if (contentLengthHeader) {
+      const declaredBytes = Number(contentLengthHeader);
+      if (Number.isFinite(declaredBytes) && declaredBytes > FILE_UPLOAD_LIMITS.pdfMaxBytes + 64 * 1024) {
+        return NextResponse.json(
+          { error: 'Payload too large: exceeds maximum allowed PDF upload size' },
+          { status: 413 }
+        );
+      }
+    }
+
     const formData = await req.formData();
     const file = formData.get('file') as File | null;
-    const title = (formData.get('title') as string) || '';
-    const level = (formData.get('level') as string) || 'A1-A2';
-    const category = (formData.get('category') as string) || 'Speaking & Discussion';
-    const description = (formData.get('description') as string) || '';
+    const title = typeof formData.get('title') === 'string' ? (formData.get('title') as string).trim().slice(0, 140) : '';
+    const rawLevel = typeof formData.get('level') === 'string' ? (formData.get('level') as string).trim() : '';
+    const level = (VALID_MATERIAL_LEVELS as readonly string[]).includes(rawLevel) ? rawLevel : 'A1-A2';
+    const rawCategory =
+      typeof formData.get('category') === 'string' ? (formData.get('category') as string).trim() : '';
+    const category = (VALID_MATERIAL_CATEGORIES as readonly string[]).includes(rawCategory)
+      ? rawCategory
+      : 'Speaking & Discussion';
+    const description = typeof formData.get('description') === 'string' ? (formData.get('description') as string).trim().slice(0, 600) : '';
 
     if (!file) {
       return NextResponse.json({ error: 'No PDF file provided' }, { status: 400 });
+    }
+
+    if (file.size > FILE_UPLOAD_LIMITS.pdfMaxBytes) {
+      return NextResponse.json(
+        { error: 'Payload too large: exceeds maximum allowed PDF upload size' },
+        { status: 413 }
+      );
     }
 
     const bytes = await file.arrayBuffer();
@@ -175,6 +266,17 @@ export async function POST(req: NextRequest) {
 
 export async function PUT(req: NextRequest) {
   try {
+    const session = getSessionFromRequest(req);
+    if (!session) {
+      return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
+    }
+    if (session.role !== 'teacher' && session.role !== 'admin') {
+      return NextResponse.json(
+        { error: 'Forbidden: teacher or admin access required' },
+        { status: 403 }
+      );
+    }
+
     const body = await req.json();
     const validation = validateMaterialInput(body, true);
     if (!validation.success || !validation.data) {
@@ -185,6 +287,12 @@ export async function PUT(req: NextRequest) {
     }
 
     const { id, title, fileName, fileUrl, level, category, description } = validation.data;
+    if (!isAllowedMaterialUrl(fileUrl)) {
+      return NextResponse.json(
+        { error: 'fileUrl origin is not an authorized storage or app domain' },
+        { status: 400 }
+      );
+    }
 
     const updates: any = {
       title,
@@ -229,6 +337,17 @@ export async function PUT(req: NextRequest) {
 
 export async function DELETE(req: NextRequest) {
   try {
+    const session = getSessionFromRequest(req);
+    if (!session) {
+      return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
+    }
+    if (session.role !== 'teacher' && session.role !== 'admin') {
+      return NextResponse.json(
+        { error: 'Forbidden: teacher or admin access required' },
+        { status: 403 }
+      );
+    }
+
     const { searchParams } = new URL(req.url);
     const id = searchParams.get('id');
 
