@@ -68,7 +68,35 @@ export default function TeacherSignUpPage() {
     setIsLoading(true);
 
     try {
-      const res = registerTeacher({
+      const apiRes = await fetch('/api/users', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mode: 'signup',
+          name: fullName.trim(),
+          email: email.trim().toLowerCase(),
+          mobile: mobile.trim(),
+          password,
+          role: 'teacher',
+          status: 'pending_approval',
+          qualification,
+          experienceYears,
+          specialisation,
+          invitationCodeUsed: invitationCode.trim().toUpperCase(),
+        }),
+      });
+
+      const apiData = await apiRes.json().catch(() => ({}));
+      if (!apiRes.ok) {
+        setIsLoading(false);
+        setErrorMessage(
+          apiData.error ||
+            'Invalid or expired Teacher Invitation Code. Please contact administration.'
+        );
+        return;
+      }
+
+      registerTeacher({
         name: fullName,
         email,
         mobile,
@@ -79,31 +107,8 @@ export default function TeacherSignUpPage() {
         invitationCode,
       });
 
-      if (res.success) {
-        await fetch('/api/users', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            mode: 'signup',
-            name: fullName.trim(),
-            email: email.trim().toLowerCase(),
-            mobile: mobile.trim(),
-            password,
-            role: 'teacher',
-            status: res.status || 'pending_approval',
-            qualification,
-            experienceYears,
-            specialisation,
-            invitationCodeUsed: invitationCode.trim().toUpperCase(),
-          }),
-        }).catch(() => {});
-
-        setIsLoading(false);
-        setIsPendingSuccess(true);
-      } else {
-        setIsLoading(false);
-        setErrorMessage(res.message);
-      }
+      setIsLoading(false);
+      setIsPendingSuccess(true);
     } catch {
       setIsLoading(false);
       setErrorMessage('Registration failed. Please try again.');

@@ -37,6 +37,9 @@ import {
   CalendarCheck,
   Layers,
   Briefcase,
+  KeyRound,
+  Copy,
+  Check,
 } from 'lucide-react';
 
 type AdminSection = 'overview' | 'teachers' | 'users' | 'lms' | 'notifications' | 'audit';
@@ -57,6 +60,15 @@ interface CloudBatchItem {
   timing?: string;
   level?: string;
   createdAt?: string;
+}
+
+interface TeacherInviteItem {
+  id: string;
+  code: string;
+  isUsed: boolean;
+  expiresAt: string | null;
+  createdAt: string | null;
+  status: 'active' | 'used' | 'expired';
 }
 
 export default function AdminDashboardPage() {
@@ -121,6 +133,14 @@ export default function AdminDashboardPage() {
       requestedAt: string;
     }>
   >([]);
+  const [teacherInvites, setTeacherInvites] = useState<TeacherInviteItem[]>([]);
+  const [envInviteCodes, setEnvInviteCodes] = useState<string[]>([]);
+  const [customInviteCode, setCustomInviteCode] = useState('');
+  const [inviteExpiryDays, setInviteExpiryDays] = useState(30);
+  const [creatingInvite, setCreatingInvite] = useState(false);
+  const [deletingInviteId, setDeletingInviteId] = useState<string | null>(null);
+  const [copiedInviteCode, setCopiedInviteCode] = useState<string | null>(null);
+  const [inviteError, setInviteError] = useState('');
   const [notifLoading, setNotifLoading] = useState(false);
   const [newNotif, setNewNotif] = useState({
     title: '',
@@ -201,24 +221,29 @@ export default function AdminDashboardPage() {
     setIsSyncing(true);
     try {
       const ts = Date.now();
-      const [usersResult, studentsResult, batchesResult, parentLinksResult] = await Promise.allSettled([
-        fetch(`/api/users?t=${ts}`, {
-          cache: 'no-store',
-          credentials: 'include',
-        }),
-        fetch(`/api/students?t=${ts}`, {
-          cache: 'no-store',
-          credentials: 'include',
-        }),
-        fetch(`/api/batches?t=${ts}`, {
-          cache: 'no-store',
-          credentials: 'include',
-        }),
-        fetch(`/api/parent/children?pending=1&t=${ts}`, {
-          cache: 'no-store',
-          credentials: 'include',
-        }),
-      ]);
+      const [usersResult, studentsResult, batchesResult, parentLinksResult, invitesResult] =
+        await Promise.allSettled([
+          fetch(`/api/users?t=${ts}`, {
+            cache: 'no-store',
+            credentials: 'include',
+          }),
+          fetch(`/api/students?t=${ts}`, {
+            cache: 'no-store',
+            credentials: 'include',
+          }),
+          fetch(`/api/batches?t=${ts}`, {
+            cache: 'no-store',
+            credentials: 'include',
+          }),
+          fetch(`/api/parent/children?pending=1&t=${ts}`, {
+            cache: 'no-store',
+            credentials: 'include',
+          }),
+          fetch(`/api/admin/teacher-invites?t=${ts}`, {
+            cache: 'no-store',
+            credentials: 'include',
+          }),
+        ]);
 
       let syncedSomething = false;
 
@@ -259,6 +284,16 @@ export default function AdminDashboardPage() {
         const linksData = await parentLinksResult.value.json();
         if (Array.isArray(linksData.pendingRequests)) {
           setPendingParentLinks(linksData.pendingRequests);
+        }
+      }
+
+      if (invitesResult.status === 'fulfilled' && invitesResult.value.ok) {
+        const invData = await invitesResult.value.json();
+        if (Array.isArray(invData.invites)) {
+          setTeacherInvites(invData.invites);
+        }
+        if (Array.isArray(invData.envCodes)) {
+          setEnvInviteCodes(invData.envCodes);
         }
       }
 
@@ -321,6 +356,66 @@ export default function AdminDashboardPage() {
       body: JSON.stringify({ id: teacher.id, email: teacher.email, status: 'disabled' }),
     }).catch(() => {});
     syncAllUsers();
+  };
+
+  const handleCopyInviteCode = (code: string) => {
+    if (typeof navigator !== 'undefined' && navigator.clipboard) {
+      navigator.clipboard.writeText(code).catch(() => {});
+    }
+    setCopiedInviteCode(code);
+    setTimeout(() => {
+      setCopiedInviteCode((curr) => (curr === code ? null : curr));
+    }, 2000);
+  };
+
+  const handleCreateTeacherInvite = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setInviteError('');
+    setCreatingInvite(true);
+    try {
+      const res = await fetch('/api/admin/teacher-invites', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          customCode: customInviteCode.trim() || undefined,
+          expiresInDays: inviteExpiryDays,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.invite) {
+        setInviteError(data.error || 'Failed to generate invitation code.');
+        return;
+      }
+      setTeacherInvites((prev) => [data.invite, ...prev]);
+      setCustomInviteCode('');
+      handleCopyInviteCode(data.invite.code);
+    } catch {
+      setInviteError('Network error while creating invitation code.');
+    } finally {
+      setCreatingInvite(false);
+    }
+  };
+
+  const handleDeleteTeacherInvite = async (id: string) => {
+    setDeletingInviteId(id);
+    setInviteError('');
+    try {
+      const res = await fetch(`/api/admin/teacher-invites?id=${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+        credentials: 'include',
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setInviteError(data.error || 'Failed to revoke invitation code.');
+        return;
+      }
+      setTeacherInvites((prev) => prev.filter((item) => item.id !== id));
+    } catch {
+      setInviteError('Network error while revoking invitation code.');
+    } finally {
+      setDeletingInviteId(null);
+    }
   };
 
   const handleToggleUserStatus = async (user: UserAccount) => {
@@ -1233,7 +1328,7 @@ export default function AdminDashboardPage() {
                         <div className="flex items-center gap-2">
                           <h3 className="font-bold text-sm">{teacher.name}</h3>
                           <span className="px-2 py-0.5 bg-amber-500/15 text-amber-500 text-[10px] font-bold rounded-full">
-                            Code: {teacher.invitationCodeUsed || 'FA-TEACH-2026'}
+                            Code: {teacher.invitationCodeUsed || 'Verified'}
                           </span>
                         </div>
                         <p className="text-xs mt-1" style={{ color: 'var(--fernly-text-muted)' }}>
@@ -1337,6 +1432,229 @@ export default function AdminDashboardPage() {
         {/* SECTION 2: FACULTY & APPROVALS */}
         {activeTab === 'teachers' && (
           <div className="space-y-6">
+            {/* Teacher Invitation Code Manager */}
+            <div
+              className="rounded-3xl border overflow-hidden shadow-2xs"
+              style={{
+                backgroundColor: 'var(--fernly-surface)',
+                borderColor: 'var(--fernly-border)',
+              }}
+            >
+              <div
+                className="p-5 border-b flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                style={{ borderColor: 'var(--fernly-border)' }}
+              >
+                <div className="flex items-start gap-3">
+                  <div
+                    className="w-10 h-10 rounded-2xl flex items-center justify-center shrink-0"
+                    style={{
+                      backgroundColor: 'var(--fernly-accent-soft)',
+                      color: 'var(--fernly-accent-text)',
+                    }}
+                  >
+                    <KeyRound className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h2 className="font-bold text-base">Teacher Invitation Codes</h2>
+                    <p className="text-xs" style={{ color: 'var(--fernly-text-muted)' }}>
+                      Generate single-use expiring codes or copy your master academy code to share with new teachers.
+                    </p>
+                  </div>
+                </div>
+                <span className="px-3 py-1 rounded-full text-xs font-bold self-start sm:self-auto" style={{ backgroundColor: 'var(--fernly-accent-soft)', color: 'var(--fernly-accent-text)' }}>
+                  {teacherInvites.filter((i) => i.status === 'active').length} Single-Use Active
+                </span>
+              </div>
+
+              <div className="p-5 space-y-5">
+                {envInviteCodes.length > 0 && (
+                  <div
+                    className="rounded-2xl border p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                    style={{
+                      backgroundColor: 'var(--fernly-canvas)',
+                      borderColor: 'var(--fernly-border)',
+                    }}
+                  >
+                    <div>
+                      <p className="text-[11px] font-bold uppercase tracking-wider" style={{ color: 'var(--fernly-text-muted)' }}>
+                        Master Reusable Code (from Server Environment)
+                      </p>
+                      <p className="text-[11px] mt-0.5" style={{ color: 'var(--fernly-text-muted)' }}>
+                        Reusable across multiple faculty signups; rotated via Vercel / .env.local.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {envInviteCodes.map((code) => (
+                        <div
+                          key={code}
+                          className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-mono font-bold"
+                          style={{
+                            backgroundColor: 'var(--fernly-surface)',
+                            borderColor: 'var(--fernly-border)',
+                          }}
+                        >
+                          <span>{code}</span>
+                          <button
+                            type="button"
+                            onClick={() => handleCopyInviteCode(code)}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-sans font-bold cursor-pointer transition-opacity hover:opacity-85"
+                            style={{
+                              backgroundColor: 'var(--fernly-accent-soft)',
+                              color: 'var(--fernly-accent-text)',
+                            }}
+                          >
+                            {copiedInviteCode === code ? (
+                              <>
+                                <Check className="w-3 h-3" />
+                                <span>Copied</span>
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="w-3 h-3" />
+                                <span>Copy</span>
+                              </>
+                            )}
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <form onSubmit={handleCreateTeacherInvite} className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+                  <div className="sm:col-span-5">
+                    <label className="block text-[11px] font-bold mb-1" style={{ color: 'var(--fernly-text-muted)' }}>
+                      Custom Single-Use Code (Optional)
+                    </label>
+                    <input
+                      type="text"
+                      value={customInviteCode}
+                      onChange={(e) => setCustomInviteCode(e.target.value.toUpperCase())}
+                      placeholder="Leave blank to auto-generate (e.g. FA-TCH-XXXX)"
+                      maxLength={40}
+                      className="w-full px-3.5 py-2.5 rounded-xl border text-xs font-mono font-bold uppercase focus:outline-none focus:ring-2 focus:ring-[var(--fernly-accent)]"
+                      style={{
+                        backgroundColor: 'var(--fernly-canvas)',
+                        borderColor: 'var(--fernly-border)',
+                      }}
+                    />
+                  </div>
+                  <div className="sm:col-span-3">
+                    <label className="block text-[11px] font-bold mb-1" style={{ color: 'var(--fernly-text-muted)' }}>
+                      Expires In
+                    </label>
+                    <select
+                      value={inviteExpiryDays}
+                      onChange={(e) => setInviteExpiryDays(Number(e.target.value))}
+                      className="w-full px-3 py-2.5 rounded-xl border text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-[var(--fernly-accent)]"
+                      style={{
+                        backgroundColor: 'var(--fernly-canvas)',
+                        borderColor: 'var(--fernly-border)',
+                      }}
+                    >
+                      <option value={7}>7 Days</option>
+                      <option value={14}>14 Days</option>
+                      <option value={30}>30 Days</option>
+                      <option value={90}>90 Days</option>
+                    </select>
+                  </div>
+                  <div className="sm:col-span-4">
+                    <button
+                      type="submit"
+                      disabled={creatingInvite}
+                      className="w-full px-4 py-2.5 rounded-xl text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 transition-opacity hover:opacity-95"
+                      style={{ backgroundColor: 'var(--fernly-accent)' }}
+                    >
+                      <Plus className="w-4 h-4" />
+                      <span>{creatingInvite ? 'Generating...' : 'Generate Single-Use Code'}</span>
+                    </button>
+                  </div>
+                </form>
+
+                {inviteError && (
+                  <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-500 text-xs font-bold flex items-center gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0" />
+                    <span>{inviteError}</span>
+                  </div>
+                )}
+
+                {teacherInvites.length === 0 ? (
+                  <p className="text-xs py-2" style={{ color: 'var(--fernly-text-muted)' }}>
+                    No single-use invitation codes generated yet. Click &ldquo;Generate Single-Use Code&rdquo; to create one for a new teacher.
+                  </p>
+                ) : (
+                  <div
+                    className="rounded-2xl border divide-y overflow-hidden"
+                    style={{ borderColor: 'var(--fernly-border)' }}
+                  >
+                    {teacherInvites.map((inv) => (
+                      <div
+                        key={inv.id}
+                        className="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                        style={{ borderColor: 'var(--fernly-border)' }}
+                      >
+                        <div className="flex flex-wrap items-center gap-2.5">
+                          <span className="font-mono text-xs font-bold">{inv.code}</span>
+                          <span
+                            className={`px-2 py-0.5 text-[10px] font-bold rounded-full ${
+                              inv.status === 'active'
+                                ? 'bg-emerald-500/15 text-emerald-500'
+                                : inv.status === 'used'
+                                  ? 'bg-slate-500/15 text-slate-400'
+                                  : 'bg-rose-500/15 text-rose-500'
+                            }`}
+                          >
+                            {inv.status.toUpperCase()}
+                          </span>
+                          {inv.expiresAt && (
+                            <span className="text-[11px]" style={{ color: 'var(--fernly-text-muted)' }}>
+                              Expires {new Date(inv.expiresAt).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          {inv.status === 'active' && (
+                            <button
+                              type="button"
+                              onClick={() => handleCopyInviteCode(inv.code)}
+                              className="px-3 py-1.5 rounded-xl text-xs font-bold inline-flex items-center gap-1 cursor-pointer transition-opacity hover:opacity-85"
+                              style={{
+                                backgroundColor: 'var(--fernly-accent-soft)',
+                                color: 'var(--fernly-accent-text)',
+                              }}
+                            >
+                              {copiedInviteCode === inv.code ? (
+                                <>
+                                  <Check className="w-3.5 h-3.5" />
+                                  <span>Copied!</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Copy className="w-3.5 h-3.5" />
+                                  <span>Copy Code</span>
+                                </>
+                              )}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteTeacherInvite(inv.id)}
+                            disabled={deletingInviteId === inv.id}
+                            className="px-2.5 py-1.5 bg-rose-500/10 hover:bg-rose-500/20 text-rose-500 text-xs font-bold rounded-xl inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                            title="Revoke / Delete Code"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>Revoke</span>
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+
             <div
               className="rounded-3xl border overflow-hidden shadow-2xs"
               style={{
