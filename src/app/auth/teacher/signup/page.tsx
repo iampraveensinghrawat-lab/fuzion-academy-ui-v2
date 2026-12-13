@@ -84,6 +84,7 @@ export default function TeacherSignUpPage() {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
+            mode: 'signup',
             name: fullName.trim(),
             email: email.trim().toLowerCase(),
             mobile: mobile.trim(),
@@ -140,7 +141,7 @@ export default function TeacherSignUpPage() {
 
           <Link
             href="/auth/teacher/login"
-            className="inline-block px-6 py-2.5 bg-purple-700 hover:bg-purple-800 text-white font-bold text-xs rounded-xl shadow-md transition-colors"
+            className="inline-block px-6 py-2.5 bg-[var(--accent)] hover:bg-[var(--accent-dark)] text-white font-bold text-xs rounded-xl shadow-md transition-colors"
           >
             Go to Teacher Login Screen &rarr;
           </Link>
@@ -165,7 +166,7 @@ export default function TeacherSignUpPage() {
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
                 placeholder="e.g. Vikram Malhotra"
-                className="w-full pl-10 pr-4 py-2 rounded-xl border border-gray-200 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-purple-500 bg-white"
+                className="w-full pl-10 pr-4 py-2 rounded-xl border border-gray-200 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-[var(--accent)] focus:border-[var(--accent)] bg-white"
               />
             </div>
           </div>
@@ -182,7 +183,7 @@ export default function TeacherSignUpPage() {
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="vikram@fuzion.com"
-                  className="w-full pl-10 pr-3 py-2 rounded-xl border border-gray-200 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-purple-500 bg-white"
+                  className="w-full pl-10 pr-3 py-2 rounded-xl border border-gray-200 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-[var(--accent)] focus:border-[var(--accent)] bg-white"
                 />
               </div>
             </div>
@@ -197,7 +198,7 @@ export default function TeacherSignUpPage() {
                   value={mobile}
                   onChange={(e) => setMobile(e.target.value)}
                   placeholder="9812345678"
-                  className="w-full pl-10 pr-3 py-2 rounded-xl border border-gray-200 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-purple-500 bg-white"
+                  className="w-full pl-10 pr-3 py-2 rounded-xl border border-gray-200 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-[var(--accent)] focus:border-[var(--accent)] bg-white"
                 />
               </div>
             </div>
@@ -215,7 +216,7 @@ export default function TeacherSignUpPage() {
                   value={qualification}
                   onChange={(e) => setQualification(e.target.value)}
                   placeholder="e.g. M.A. English / CELTA"
-                  className="w-full pl-10 pr-3 py-2 rounded-xl border border-gray-200 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-purple-500 bg-white"
+                  className="w-full pl-10 pr-3 py-2 rounded-xl border border-gray-200 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-[var(--accent)] focus:border-[var(--accent)] bg-white"
                 />
               </div>
             </div>
@@ -230,7 +231,7 @@ export default function TeacherSignUpPage() {
                   value={experienceYears}
                   onChange={(e) => setExperienceYears(e.target.value)}
                   placeholder="e.g. 4+ Years"
-                  className="w-full pl-10 pr-3 py-2 rounded-xl border border-gray-200 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-purple-500 bg-white"
+                  className="w-full pl-10 pr-3 py-2 rounded-xl border border-gray-200 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-[var(--accent)] focus:border-[var(--accent)] bg-white"
                 />
               </div>
             </div>
@@ -243,7 +244,7 @@ export default function TeacherSignUpPage() {
               <select
                 value={specialisation}
                 onChange={(e) => setSpecialisation(e.target.value)}
-                className="w-full p-2 rounded-xl border border-gray-200 text-xs font-medium bg-white focus:outline-none focus:ring-2 focus:ring-purple-500"
+                className="w-full p-2 rounded-xl border border-gray-200 text-xs font-medium bg-white focus:outline-none focus:ring-2 focus:ring-[var(--accent)] focus:border-[var(--accent)]"
               >
                 {specialisations.map((s) => (
                   <option key={s} value={s}>
@@ -263,7 +264,7 @@ export default function TeacherSignUpPage() {
                   value={invitationCode}
                   onChange={(e) => setInvitationCode(e.target.value)}
                   placeholder="Enter academy invitation code"
-                  className="w-full pl-10 pr-3 py-2 rounded-xl border border-purple-300 text-xs font-mono font-bold text-purple-900 bg-purple-50/60 uppercase"
+                  className="w-full pl-10 pr-3 py-2 rounded-xl border border-[var(--fernly-accent-border)] text-xs font-mono font-bold text-[var(--fernly-accent-text)] bg-[var(--fernly-accent-soft)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)] focus:border-[var(--accent)] uppercase"
                 />
               </div>
             </div>
@@ -281,7 +282,7 @@ export default function TeacherSignUpPage() {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Min. 6 characters"
-                  className="w-full pl-10 pr-9 py-2 rounded-xl border border-gray-200 text-xs font-medium bg-white"
+                  className="w-full pl-10 pr-9 py-2 rounded-xl border border-gray-200 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-[var(--accent)] focus:border-[var(--accent)] bg-white"
                 />
                 <button
                   type="button"
@@ -303,7 +304,7 @@ export default function TeacherSignUpPage() {
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
                   placeholder="Repeat password"
-                  className="w-full pl-10 pr-3 py-2 rounded-xl border border-gray-200 text-xs font-medium bg-white"
+                  className="w-full pl-10 pr-3 py-2 rounded-xl border border-gray-200 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-[var(--accent)] focus:border-[var(--accent)] bg-white"
                 />
               </div>
             </div>
@@ -313,7 +314,7 @@ export default function TeacherSignUpPage() {
           <button
             type="submit"
             disabled={isLoading}
-            className="w-full py-3 bg-purple-700 hover:bg-purple-800 text-white font-extrabold text-xs rounded-2xl shadow-lg transition-all flex items-center justify-center gap-2 disabled:bg-gray-400 mt-2"
+            className="w-full py-3 bg-[var(--accent)] hover:bg-[var(--accent-dark)] text-white font-extrabold text-xs rounded-2xl shadow-lg transition-all flex items-center justify-center gap-2 disabled:bg-gray-400 mt-2 cursor-pointer"
           >
             {isLoading ? (
               <>
@@ -333,7 +334,7 @@ export default function TeacherSignUpPage() {
               Already approved?{' '}
               <Link
                 href="/auth/teacher/login"
-                className="font-extrabold text-purple-700 hover:text-purple-900"
+                className="font-extrabold text-[var(--fernly-accent-text)] hover:underline"
               >
                 Sign in to Teacher Dashboard
               </Link>

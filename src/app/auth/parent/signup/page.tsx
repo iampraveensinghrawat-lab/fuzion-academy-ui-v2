@@ -169,7 +169,7 @@ export default function ParentSignUpPage() {
               value={fullName}
               onChange={(e) => setFullName(e.target.value)}
               placeholder="e.g. Sunita Sharma"
-              className="w-full pl-10 pr-4 py-2 rounded-xl border border-gray-200 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white"
+              className="w-full pl-10 pr-4 py-2 rounded-xl border border-gray-200 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-[var(--accent)] focus:border-[var(--accent)] bg-white"
             />
           </div>
         </div>
@@ -186,7 +186,7 @@ export default function ParentSignUpPage() {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="parent@example.com"
-                className="w-full pl-10 pr-3 py-2 rounded-xl border border-gray-200 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white"
+                className="w-full pl-10 pr-3 py-2 rounded-xl border border-gray-200 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-[var(--accent)] focus:border-[var(--accent)] bg-white"
               />
             </div>
           </div>
@@ -201,7 +201,7 @@ export default function ParentSignUpPage() {
                 value={mobile}
                 onChange={(e) => setMobile(e.target.value)}
                 placeholder="9876500001"
-                className="w-full pl-10 pr-3 py-2 rounded-xl border border-gray-200 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white"
+                className="w-full pl-10 pr-3 py-2 rounded-xl border border-gray-200 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-[var(--accent)] focus:border-[var(--accent)] bg-white"
               />
             </div>
           </div>
@@ -218,7 +218,7 @@ export default function ParentSignUpPage() {
               <select
                 value={relationship}
                 onChange={(e) => setRelationship(e.target.value as any)}
-                className="w-full pl-10 pr-3 py-2 rounded-xl border border-gray-200 text-xs font-medium bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                className="w-full pl-10 pr-3 py-2 rounded-xl border border-gray-200 text-xs font-medium bg-white focus:outline-none focus:ring-2 focus:ring-[var(--accent)] focus:border-[var(--accent)]"
               >
                 {relationships.map((rel) => (
                   <option key={rel} value={rel}>
@@ -241,7 +241,7 @@ export default function ParentSignUpPage() {
                 value={studentCode}
                 onChange={(e) => setStudentCode(e.target.value)}
                 placeholder="e.g. FA-STU-101"
-                className="w-full pl-10 pr-3 py-2 rounded-xl border border-emerald-300 text-xs font-mono font-bold text-emerald-900 bg-emerald-50/50 uppercase"
+                className="w-full pl-10 pr-3 py-2 rounded-xl border border-[var(--fernly-accent-border)] text-xs font-mono font-bold text-[var(--fernly-accent-text)] bg-[var(--fernly-accent-soft)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)] focus:border-[var(--accent)] uppercase"
               />
             </div>
           </div>
@@ -259,7 +259,7 @@ export default function ParentSignUpPage() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Min. 6 characters"
-                className="w-full pl-10 pr-9 py-2 rounded-xl border border-gray-200 text-xs font-medium bg-white"
+                className="w-full pl-10 pr-9 py-2 rounded-xl border border-gray-200 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-[var(--accent)] focus:border-[var(--accent)] bg-white"
               />
               <button
                 type="button"
@@ -281,7 +281,7 @@ export default function ParentSignUpPage() {
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 placeholder="Repeat password"
-                className="w-full pl-10 pr-3 py-2 rounded-xl border border-gray-200 text-xs font-medium bg-white"
+                className="w-full pl-10 pr-3 py-2 rounded-xl border border-gray-200 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-[var(--accent)] focus:border-[var(--accent)] bg-white"
               />
             </div>
           </div>
@@ -291,7 +291,7 @@ export default function ParentSignUpPage() {
         <button
           type="submit"
           disabled={isLoading}
-          className="w-full py-3 bg-emerald-700 hover:bg-emerald-800 text-white font-extrabold text-xs rounded-2xl shadow-lg transition-all flex items-center justify-center gap-2 disabled:bg-gray-400 mt-2"
+          className="w-full py-3 bg-[var(--accent)] hover:bg-[var(--accent-dark)] text-white font-extrabold text-xs rounded-2xl shadow-lg transition-all flex items-center justify-center gap-2 disabled:bg-gray-400 mt-2 cursor-pointer"
         >
           {isLoading ? (
             <>
@@ -311,7 +311,7 @@ export default function ParentSignUpPage() {
             Already have an account?{' '}
             <Link
               href="/auth/parent/login"
-              className="font-extrabold text-emerald-700 hover:text-emerald-900"
+              className="font-extrabold text-[var(--fernly-accent-text)] hover:underline"
             >
               Sign in to Parent Portal
             </Link>

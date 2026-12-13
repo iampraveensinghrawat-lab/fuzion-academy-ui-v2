@@ -81,7 +81,7 @@ export default function TeacherLoginPage() {
               value={emailOrMobile}
               onChange={(e) => setEmailOrMobile(e.target.value)}
               placeholder="e.g. praveen@fuzion.com"
-              className="w-full pl-10 pr-4 py-2.5 rounded-2xl border border-gray-200 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-emerald-600 bg-white"
+              className="w-full pl-10 pr-4 py-2.5 rounded-2xl border border-gray-200 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-[var(--accent)] focus:border-[var(--accent)] bg-white"
             />
           </div>
         </div>
@@ -106,7 +106,7 @@ export default function TeacherLoginPage() {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="Enter your faculty password"
-              className="w-full pl-10 pr-10 py-2.5 rounded-2xl border border-gray-200 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-emerald-600 bg-white"
+              className="w-full pl-10 pr-10 py-2.5 rounded-2xl border border-gray-200 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-[var(--accent)] focus:border-[var(--accent)] bg-white"
             />
             <button
               type="button"
@@ -125,7 +125,7 @@ export default function TeacherLoginPage() {
               type="checkbox"
               checked={rememberMe}
               onChange={(e) => setRememberMe(e.target.checked)}
-              className="w-4 h-4 rounded text-purple-600 focus:ring-purple-500 border-gray-300"
+              className="w-4 h-4 rounded accent-[var(--accent)] focus:ring-[var(--accent)] border-gray-300"
             />
             <span>Remember Me</span>
           </label>

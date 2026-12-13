@@ -203,7 +203,7 @@ export default function StudentSignUpPage() {
               value={fullName}
               onChange={(e) => setFullName(e.target.value)}
               placeholder="e.g. Aman Verma"
-              className="w-full pl-10 pr-4 py-2 rounded-xl border border-gray-200 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-white"
+              className="w-full pl-10 pr-4 py-2 rounded-xl border border-gray-200 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-[var(--accent)] focus:border-[var(--accent)] bg-white"
             />
           </div>
         </div>
@@ -220,7 +220,7 @@ export default function StudentSignUpPage() {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="aman@example.com"
-                className="w-full pl-10 pr-3 py-2 rounded-xl border border-gray-200 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-white"
+                className="w-full pl-10 pr-3 py-2 rounded-xl border border-gray-200 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-[var(--accent)] focus:border-[var(--accent)] bg-white"
               />
             </div>
           </div>
@@ -235,7 +235,7 @@ export default function StudentSignUpPage() {
                 value={mobile}
                 onChange={(e) => setMobile(e.target.value)}
                 placeholder="9876543210"
-                className="w-full pl-10 pr-3 py-2 rounded-xl border border-gray-200 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-white"
+                className="w-full pl-10 pr-3 py-2 rounded-xl border border-gray-200 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-[var(--accent)] focus:border-[var(--accent)] bg-white"
               />
             </div>
           </div>
@@ -253,7 +253,7 @@ export default function StudentSignUpPage() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Min. 6 characters"
-                className="w-full pl-10 pr-9 py-2 rounded-xl border border-gray-200 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-white"
+                className="w-full pl-10 pr-9 py-2 rounded-xl border border-gray-200 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-[var(--accent)] focus:border-[var(--accent)] bg-white"
               />
               <button
                 type="button"
@@ -275,7 +275,7 @@ export default function StudentSignUpPage() {
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 placeholder="Repeat password"
-                className="w-full pl-10 pr-3 py-2 rounded-xl border border-gray-200 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-white"
+                className="w-full pl-10 pr-3 py-2 rounded-xl border border-gray-200 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-[var(--accent)] focus:border-[var(--accent)] bg-white"
               />
             </div>
           </div>
@@ -290,7 +290,7 @@ export default function StudentSignUpPage() {
             <select
               value={cefrLevel}
               onChange={(e) => setCefrLevel(e.target.value)}
-              className="w-full p-2 rounded-xl border border-gray-200 text-xs font-medium bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              className="w-full p-2 rounded-xl border border-gray-200 text-xs font-medium bg-white focus:outline-none focus:ring-2 focus:ring-[var(--accent)] focus:border-[var(--accent)]"
             >
               {proficiencyLevels.map((lvl) => (
                 <option key={lvl} value={lvl}>
@@ -305,7 +305,7 @@ export default function StudentSignUpPage() {
             <select
               value={course}
               onChange={(e) => setCourse(e.target.value)}
-              className="w-full p-2 rounded-xl border border-gray-200 text-xs font-medium bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              className="w-full p-2 rounded-xl border border-gray-200 text-xs font-medium bg-white focus:outline-none focus:ring-2 focus:ring-[var(--accent)] focus:border-[var(--accent)]"
             >
               {courses.map((c) => (
                 <option key={c} value={c}>
@@ -326,7 +326,7 @@ export default function StudentSignUpPage() {
               value={ageOrDob}
               onChange={(e) => setAgeOrDob(e.target.value)}
               placeholder="e.g. 21 or 15/06/2004"
-              className="w-full px-3 py-2 rounded-xl border border-gray-200 text-xs font-medium bg-white"
+              className="w-full px-3 py-2 rounded-xl border border-gray-200 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-[var(--accent)] focus:border-[var(--accent)] bg-white"
             />
           </div>
 
@@ -337,7 +337,7 @@ export default function StudentSignUpPage() {
               value={batchCode}
               onChange={(e) => setBatchCode(e.target.value)}
               placeholder="e.g. B1-Evening"
-              className="w-full px-3 py-2 rounded-xl border border-gray-200 text-xs font-medium bg-white"
+              className="w-full px-3 py-2 rounded-xl border border-gray-200 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-[var(--accent)] focus:border-[var(--accent)] bg-white"
             />
           </div>
         </div>
@@ -349,7 +349,7 @@ export default function StudentSignUpPage() {
             id="terms"
             checked={acceptTerms}
             onChange={(e) => setAcceptTerms(e.target.checked)}
-            className="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500 border-gray-300"
+            className="w-4 h-4 rounded accent-[var(--accent)] focus:ring-[var(--accent)] border-gray-300"
           />
           <label htmlFor="terms" className="text-[11px] text-gray-600 cursor-pointer">
             I agree to the Fuzion Academy Terms of Service and Privacy Policy.
@@ -360,7 +360,7 @@ export default function StudentSignUpPage() {
         <button
           type="submit"
           disabled={isLoading}
-          className="w-full py-3 bg-[#1a2b6b] hover:bg-indigo-700 text-white font-extrabold text-xs rounded-2xl shadow-lg transition-all flex items-center justify-center gap-2 disabled:bg-gray-400 mt-2"
+          className="w-full py-3 bg-[var(--accent)] hover:bg-[var(--accent-dark)] text-white font-extrabold text-xs rounded-2xl shadow-lg transition-all flex items-center justify-center gap-2 disabled:bg-gray-400 mt-2 cursor-pointer"
         >
           {isLoading ? (
             <>
@@ -381,7 +381,7 @@ export default function StudentSignUpPage() {
             Already registered?{' '}
             <Link
               href="/auth/student/login"
-              className="font-extrabold text-indigo-600 hover:text-indigo-800"
+              className="font-extrabold text-[var(--fernly-accent-text)] hover:underline"
             >
               Sign in to Student Portal
             </Link>
