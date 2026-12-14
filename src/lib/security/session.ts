@@ -190,10 +190,11 @@ export function signSessionToken(
   }
 
   const minVersion = getMinSessionVersion(payload.userId, payload.email);
-  const sv =
-    typeof payload.sv === 'number' && Number.isFinite(payload.sv)
-      ? Math.max(payload.sv, minVersion)
-      : minVersion;
+  const baseSv =
+    typeof payload.sv === 'number' && Number.isFinite(payload.sv) && payload.sv > 0
+      ? payload.sv
+      : 1;
+  const sv = Math.max(baseSv, minVersion, 1);
 
   const fullPayload: SessionPayload = {
     userId: payload.userId,

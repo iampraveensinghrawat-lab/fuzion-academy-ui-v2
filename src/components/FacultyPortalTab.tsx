@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { useRouter } from 'next/navigation';
 import { useAppStore, StudentRecord, FeePaymentRecord } from '@/lib/store';
 import { useAuthStore } from '@/lib/authStore';
 import { useStudentRealtimeSync } from '@/lib/useStudentRealtimeSync';
@@ -67,7 +68,19 @@ export default function FacultyPortalTab() {
     openGame,
     setActiveTab,
   } = useAppStore();
-  const { removeStudentAccount } = useAuthStore();
+  const router = useRouter();
+  const { currentUser, logout, removeStudentAccount } = useAuthStore();
+  const [sessionExpiredError, setSessionExpiredError] = useState(false);
+
+  const redirectToPortalLogin = () => {
+    const targetLogin =
+      currentUser?.role === 'admin' ? '/auth/admin/login' : '/auth/teacher/login';
+    logout();
+    router.push(targetLogin);
+  };
+
+  const sessionExpiredMessage =
+    'Your login session expired. Click "Sign In Again" below, sign in once, and re-upload your file.';
 
   useStudentRealtimeSync();
 
@@ -278,6 +291,7 @@ export default function FacultyPortalTab() {
       const res = await fetch('/api/quizzes', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
         body: JSON.stringify({
           title: quizTitle.trim(),
           url: quizUrl.trim() || 'https://gemini.google.com',
@@ -285,6 +299,11 @@ export default function FacultyPortalTab() {
           questions: quizQuestions,
         }),
       });
+      if (res.status === 401) {
+        setSessionExpiredError(true);
+        alert(sessionExpiredMessage);
+        return;
+      }
       const data = await res.json();
       if (res.ok && data.quiz) {
         setQuizList((prev) => [data.quiz, ...prev]);
@@ -347,6 +366,11 @@ export default function FacultyPortalTab() {
         }),
       });
 
+      if (res.status === 401) {
+        setSessionExpiredError(true);
+        setHwFeedback({ text: sessionExpiredMessage, ok: false });
+        return;
+      }
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.homework) {
         setCloudHomeworks(Array.isArray(data.homeworks) ? data.homeworks : [data.homework, ...cloudHomeworks]);
@@ -490,6 +514,11 @@ export default function FacultyPortalTab() {
         body: formData,
       });
 
+      if (res.status === 401) {
+        setSessionExpiredError(true);
+        throw new Error(sessionExpiredMessage);
+      }
+
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.game) {
         throw new Error(data.error || 'Failed to update / replace game');
@@ -571,6 +600,11 @@ export default function FacultyPortalTab() {
           credentials: 'include',
           body: formData,
         });
+
+        if (uploadRes.status === 401) {
+          setSessionExpiredError(true);
+          throw new Error(sessionExpiredMessage);
+        }
 
         const uploadData = await uploadRes.json().catch(() => ({}));
         if (!uploadRes.ok || !uploadData.material) {
@@ -658,6 +692,10 @@ export default function FacultyPortalTab() {
         credentials: 'include',
         body: formData,
       });
+      if (res.status === 401) {
+        setSessionExpiredError(true);
+        throw new Error(sessionExpiredMessage);
+      }
       const resText = await res.text();
       let data: any = {};
       try {
@@ -723,6 +761,11 @@ export default function FacultyPortalTab() {
         credentials: 'include',
         body: formData,
       });
+
+      if (res.status === 401) {
+        setSessionExpiredError(true);
+        throw new Error(sessionExpiredMessage);
+      }
 
       const resText = await res.text();
       let data: any = {};
@@ -2956,9 +2999,23 @@ export default function FacultyPortalTab() {
 
             {/* Error Message */}
             {gameErrorMessage && (
-              <div className="p-4 bg-rose-500/12 border border-rose-500/25 rounded-2xl flex items-center gap-3 text-rose-600 dark:text-rose-400 text-xs font-bold">
-                <XCircle className="w-5 h-5 flex-shrink-0" />
-                <span>{gameErrorMessage}</span>
+              <div className="p-4 bg-rose-500/12 border border-rose-500/25 rounded-2xl flex flex-wrap items-center justify-between gap-3 text-rose-600 dark:text-rose-400 text-xs font-bold">
+                <div className="flex items-center gap-3">
+                  <XCircle className="w-5 h-5 flex-shrink-0" />
+                  <span>{gameErrorMessage}</span>
+                </div>
+                {(sessionExpiredError ||
+                  gameErrorMessage.toLowerCase().includes('session expired') ||
+                  gameErrorMessage.toLowerCase().includes('authentication required')) && (
+                  <button
+                    type="button"
+                    onClick={redirectToPortalLogin}
+                    className="px-4 py-2 rounded-xl text-white text-xs font-bold hover:opacity-95 transition-opacity cursor-pointer"
+                    style={{ backgroundColor: 'var(--accent, #0F5132)' }}
+                  >
+                    Sign In Again
+                  </button>
+                )}
               </div>
             )}
 
@@ -3394,8 +3451,20 @@ export default function FacultyPortalTab() {
 
             {/* Error & Success Messages */}
             {pdfErrorMessage && (
-              <div className="p-3 bg-rose-500/12 border border-rose-500/25 text-rose-600 dark:text-rose-400 text-xs font-bold rounded-xl">
-                {pdfErrorMessage}
+              <div className="p-3 bg-rose-500/12 border border-rose-500/25 text-rose-600 dark:text-rose-400 text-xs font-bold rounded-xl flex flex-wrap items-center justify-between gap-3">
+                <span>{pdfErrorMessage}</span>
+                {(sessionExpiredError ||
+                  pdfErrorMessage.toLowerCase().includes('session expired') ||
+                  pdfErrorMessage.toLowerCase().includes('authentication required')) && (
+                  <button
+                    type="button"
+                    onClick={redirectToPortalLogin}
+                    className="px-3.5 py-1.5 rounded-xl text-white text-xs font-bold hover:opacity-95 transition-opacity cursor-pointer"
+                    style={{ backgroundColor: 'var(--accent, #0F5132)' }}
+                  >
+                    Sign In Again
+                  </button>
+                )}
               </div>
             )}
 

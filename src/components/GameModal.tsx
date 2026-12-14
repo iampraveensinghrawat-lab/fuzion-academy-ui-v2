@@ -75,38 +75,9 @@ export default function GameModal() {
       }
     }
 
-    // 2. If it's a Supabase Cloud Storage or Remote URL, fetch HTML to guarantee execution via srcDoc
-    if (path.startsWith('http')) {
-      setLoadingGame(true);
-      fetch(path)
-        .then((res) => {
-          if (!res.ok) throw new Error(`HTTP ${res.status}`);
-          return res.text();
-        })
-        .then((text) => {
-          if (
-            text.includes('<html') ||
-            text.includes('<!DOCTYPE') ||
-            text.includes('<body') ||
-            text.includes('<script') ||
-            text.includes('<div') ||
-            text.includes('<canvas')
-          ) {
-            setHtmlDoc(text);
-          } else {
-            // Fallback: proxy via game-runner API
-            setHtmlDoc(null);
-          }
-        })
-        .catch((err) => {
-          console.warn('Failed to load raw HTML, falling back to game-runner API:', err);
-          setHtmlDoc(null);
-        })
-        .finally(() => setLoadingGame(false));
-    } else {
-      // Local bundled game in /games/*.html
-      setHtmlDoc(null);
-    }
+    // 2. Load remote http(s) and local /games/*.html games via dedicated CSP-sandboxed iframe src
+    setHtmlDoc(null);
+    setLoadingGame(false);
 
     return () => clearTimeout(gameTimer);
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -67,7 +67,48 @@ function base64UrlToUint8Array(base64Url: string): Uint8Array | null {
 
 const globalForEdgeSession = globalThis as unknown as {
   __fuzionEdgeEphemeralSecret?: string;
+  __fuzionEdgeSessionCache?: Map<string, { valid: boolean; expiresAt: number }>;
 };
+
+const EDGE_VERIFY_CACHE_TTL_MS = 10_000;
+const EDGE_VERIFY_CACHE_MAX = 1000;
+
+function getEdgeSessionCache(): Map<string, { valid: boolean; expiresAt: number }> {
+  if (!globalForEdgeSession.__fuzionEdgeSessionCache) {
+    globalForEdgeSession.__fuzionEdgeSessionCache = new Map();
+  }
+  return globalForEdgeSession.__fuzionEdgeSessionCache;
+}
+
+function setEdgeCacheEntry(key: string, valid: boolean): void {
+  const cache = getEdgeSessionCache();
+  if (cache.has(key)) {
+    cache.delete(key);
+  } else if (cache.size >= EDGE_VERIFY_CACHE_MAX) {
+    const oldestKey = cache.keys().next().value;
+    if (oldestKey !== undefined) {
+      cache.delete(oldestKey);
+    }
+  }
+  cache.set(key, { valid, expiresAt: Date.now() + EDGE_VERIFY_CACHE_TTL_MS });
+}
+
+function getEdgeCacheEntry(key: string): boolean | null {
+  const cache = getEdgeSessionCache();
+  const entry = cache.get(key);
+  if (!entry) return null;
+  if (entry.expiresAt <= Date.now()) {
+    cache.delete(key);
+    return null;
+  }
+  return entry.valid;
+}
+
+function clearEdgeSessionCache(): void {
+  if (globalForEdgeSession.__fuzionEdgeSessionCache) {
+    globalForEdgeSession.__fuzionEdgeSessionCache.clear();
+  }
+}
 
 function getEdgeSessionSecret(): string | null {
   const configured = process.env.SESSION_SECRET?.trim();
@@ -138,81 +179,104 @@ async function verifyHmacJsonTokenEdge<T extends Record<string, unknown>>(
   }
 }
 
-async function isTokenRevokedEdge(jti?: string): Promise<boolean> {
-  if (!jti) return true;
+async function fetchSupabaseEdgeJson<T>(url: string, serviceRoleKey: string): Promise<{ ok: true; data: T } | { ok: false }> {
+  const headers = {
+    apikey: serviceRoleKey,
+    Authorization: `Bearer ${serviceRoleKey}`,
+  };
+
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const res = await fetch(url, {
+        headers,
+        signal: AbortSignal.timeout(4000),
+        cache: 'no-store',
+      });
+      if (!res.ok) {
+        if (res.status >= 500 && attempt === 0) continue;
+        return { ok: false };
+      }
+      const data = (await res.json()) as T;
+      return { ok: true, data };
+    } catch {
+      if (attempt === 0) continue;
+      return { ok: false };
+    }
+  }
+  return { ok: false };
+}
+
+async function checkTokenRevokedEdge(jti?: string): Promise<'active' | 'revoked' | 'error'> {
+  if (!jti) return 'revoked';
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim().replace(/\/+$/, '');
   const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
   if (!supabaseUrl || !serviceRoleKey) {
-    return process.env.NODE_ENV === 'production';
+    return process.env.NODE_ENV === 'production' ? 'error' : 'active';
   }
 
-  try {
-    const nowIso = encodeURIComponent(new Date().toISOString());
-    const res = await fetch(
-      `${supabaseUrl}/rest/v1/revoked_sessions?jti=eq.${encodeURIComponent(jti)}&expires_at=gt.${nowIso}&select=jti&limit=1`,
-      {
-        headers: {
-          apikey: serviceRoleKey,
-          Authorization: `Bearer ${serviceRoleKey}`,
-        },
-        signal: AbortSignal.timeout(1200),
-        cache: 'no-store',
-      }
-    );
-    if (!res.ok) {
-      return process.env.NODE_ENV === 'production';
-    }
-    const rows = (await res.json()) as unknown[];
-    return Array.isArray(rows) && rows.length > 0;
-  } catch {
-    return process.env.NODE_ENV === 'production';
+  const nowIso = encodeURIComponent(new Date().toISOString());
+  const res = await fetchSupabaseEdgeJson<unknown[]>(
+    `${supabaseUrl}/rest/v1/revoked_sessions?jti=eq.${encodeURIComponent(jti)}&expires_at=gt.${nowIso}&select=jti&limit=1`,
+    serviceRoleKey
+  );
+  if (!res.ok) {
+    return 'error';
   }
+  return Array.isArray(res.data) && res.data.length > 0 ? 'revoked' : 'active';
 }
 
-async function isUserSessionActiveEdge(
+async function checkUserSessionActiveEdge(
   userId: string,
   email: string,
   tokenSv: number
-): Promise<boolean> {
+): Promise<'active' | 'inactive' | 'error'> {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim().replace(/\/+$/, '');
   const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
   if (!supabaseUrl || !serviceRoleKey) {
-    return process.env.NODE_ENV !== 'production';
+    return process.env.NODE_ENV !== 'production' ? 'active' : 'error';
   }
 
-  try {
-    const filterParam = UUID_RE.test(userId.trim())
-      ? `id=eq.${encodeURIComponent(userId.trim())}`
-      : `email=eq.${encodeURIComponent(email.trim().toLowerCase())}`;
-    const res = await fetch(
-      `${supabaseUrl}/rest/v1/user_accounts?${filterParam}&select=status,session_version&limit=1`,
-      {
-        headers: {
-          apikey: serviceRoleKey,
-          Authorization: `Bearer ${serviceRoleKey}`,
-        },
-        signal: AbortSignal.timeout(1200),
-        cache: 'no-store',
-      }
+  const cleanUserId = userId.trim();
+  const cleanEmail = email.trim().toLowerCase();
+  const primaryFilter = UUID_RE.test(cleanUserId)
+    ? `id=eq.${encodeURIComponent(cleanUserId)}`
+    : `email=eq.${encodeURIComponent(cleanEmail)}`;
+
+  let res = await fetchSupabaseEdgeJson<Array<{ status?: string; session_version?: number }>>(
+    `${supabaseUrl}/rest/v1/user_accounts?${primaryFilter}&select=status,session_version&limit=1`,
+    serviceRoleKey
+  );
+  if (!res.ok) {
+    return 'error';
+  }
+
+  let rows = Array.isArray(res.data) ? res.data : [];
+  if (rows.length === 0 && UUID_RE.test(cleanUserId) && cleanEmail) {
+    const fallbackRes = await fetchSupabaseEdgeJson<Array<{ status?: string; session_version?: number }>>(
+      `${supabaseUrl}/rest/v1/user_accounts?email=eq.${encodeURIComponent(cleanEmail)}&select=status,session_version&limit=1`,
+      serviceRoleKey
     );
-    if (!res.ok) {
-      return process.env.NODE_ENV !== 'production';
+    if (!fallbackRes.ok) {
+      return 'error';
     }
-    const rows = (await res.json()) as Array<{ status?: string; session_version?: number }>;
-    if (!Array.isArray(rows) || rows.length === 0) {
-      return false;
-    }
-    const row = rows[0];
-    if ((row.status || '').trim().toLowerCase() !== 'active') {
-      return false;
-    }
-    const currentSv = typeof row.session_version === 'number' && Number.isFinite(row.session_version)
+    rows = Array.isArray(fallbackRes.data) ? fallbackRes.data : [];
+  }
+
+  if (rows.length === 0) {
+    return 'inactive';
+  }
+
+  const row = rows[0];
+  if ((row.status || '').trim().toLowerCase() !== 'active') {
+    return 'inactive';
+  }
+
+  const currentSv =
+    typeof row.session_version === 'number' && Number.isFinite(row.session_version)
       ? row.session_version
       : 1;
-    return tokenSv >= currentSv;
-  } catch {
-    return process.env.NODE_ENV !== 'production';
-  }
+  const effectiveTokenSv = tokenSv <= 0 ? 1 : tokenSv;
+  return effectiveTokenSv >= currentSv ? 'active' : 'inactive';
 }
 
 function isAllowedMutationOrigin(req: NextRequest): boolean {
@@ -225,6 +289,8 @@ function isAllowedMutationOrigin(req: NextRequest): boolean {
   if (req.nextUrl.host) allowedHosts.add(req.nextUrl.host.toLowerCase());
   const reqHostHeader = req.headers.get('host')?.trim();
   if (reqHostHeader) allowedHosts.add(reqHostHeader.toLowerCase());
+  const forwardedHost = req.headers.get('x-forwarded-host')?.split(',')[0]?.trim().toLowerCase();
+  if (forwardedHost) allowedHosts.add(forwardedHost);
 
   if (process.env.NEXT_PUBLIC_SITE_URL) {
     try {
@@ -283,7 +349,14 @@ function isAllowedMutationOrigin(req: NextRequest): boolean {
   return true;
 }
 
-async function verifySessionTokenEdge(token?: string): Promise<EdgeSessionPayload | null> {
+type EdgeVerifyResult<T> =
+  | { status: 'valid'; payload: T }
+  | { status: 'invalid' }
+  | { status: 'error'; payload: T };
+
+async function verifySessionTokenEdge(
+  token?: string
+): Promise<EdgeVerifyResult<EdgeSessionPayload>> {
   const parsed = await verifyHmacJsonTokenEdge<Partial<EdgeSessionPayload>>(token);
   if (
     !parsed ||
@@ -299,22 +372,36 @@ async function verifySessionTokenEdge(token?: string): Promise<EdgeSessionPayloa
     !Number.isFinite(parsed.exp) ||
     parsed.exp <= Date.now()
   ) {
-    return null;
+    return { status: 'invalid' };
   }
 
+  const payload = parsed as EdgeSessionPayload;
   const tokenSv = typeof parsed.sv === 'number' && Number.isFinite(parsed.sv) ? parsed.sv : 0;
-  const [revoked, userActive] = await Promise.all([
-    isTokenRevokedEdge(parsed.jti),
-    isUserSessionActiveEdge(parsed.userId, parsed.email, tokenSv),
+  const cacheKey = `app:${parsed.jti}:${parsed.userId}:${tokenSv}`;
+  const cached = getEdgeCacheEntry(cacheKey);
+  if (cached === true) {
+    return { status: 'valid', payload };
+  }
+
+  const [revokedCheck, activeCheck] = await Promise.all([
+    checkTokenRevokedEdge(parsed.jti),
+    checkUserSessionActiveEdge(parsed.userId, parsed.email, tokenSv),
   ]);
 
-  if (revoked || !userActive) {
-    return null;
+  if (revokedCheck === 'revoked' || activeCheck === 'inactive') {
+    return { status: 'invalid' };
   }
-  return parsed as EdgeSessionPayload;
+  if (revokedCheck === 'error' || activeCheck === 'error') {
+    return { status: 'error', payload };
+  }
+
+  setEdgeCacheEntry(cacheKey, true);
+  return { status: 'valid', payload };
 }
 
-async function verifyCrmSessionTokenEdge(token?: string): Promise<EdgeCrmSessionPayload | null> {
+async function verifyCrmSessionTokenEdge(
+  token?: string
+): Promise<EdgeVerifyResult<EdgeCrmSessionPayload>> {
   const parsed = await verifyHmacJsonTokenEdge<Partial<EdgeCrmSessionPayload>>(token);
   if (
     !parsed ||
@@ -330,18 +417,42 @@ async function verifyCrmSessionTokenEdge(token?: string): Promise<EdgeCrmSession
     !Number.isFinite(parsed.exp) ||
     parsed.exp <= Date.now()
   ) {
-    return null;
+    return { status: 'invalid' };
   }
 
-  const revoked = await isTokenRevokedEdge(parsed.jti);
-  if (revoked) {
-    return null;
+  const payload = parsed as EdgeCrmSessionPayload;
+  const cacheKey = `crm:${parsed.jti}:${parsed.id}`;
+  const cached = getEdgeCacheEntry(cacheKey);
+  if (cached === true) {
+    return { status: 'valid', payload };
   }
-  return parsed as EdgeCrmSessionPayload;
+
+  const revokedCheck = await checkTokenRevokedEdge(parsed.jti);
+  if (revokedCheck === 'revoked') {
+    return { status: 'invalid' };
+  }
+  if (revokedCheck === 'error') {
+    return { status: 'error', payload };
+  }
+
+  setEdgeCacheEntry(cacheKey, true);
+  return { status: 'valid', payload };
 }
 
 export async function middleware(req: NextRequest) {
   const pathname = req.nextUrl.pathname;
+  const methodUpper = req.method.toUpperCase();
+
+  if (
+    pathname.startsWith('/api/auth/logout') ||
+    pathname.startsWith('/api/auth/reset-password') ||
+    (MUTATING_METHODS.has(methodUpper) &&
+      (pathname.startsWith('/api/users') ||
+        pathname.startsWith('/api/crm/auth') ||
+        pathname.startsWith('/api/crm/counselors')))
+  ) {
+    clearEdgeSessionCache();
+  }
 
   if (
     pathname.startsWith('/admin') ||
@@ -351,7 +462,8 @@ export async function middleware(req: NextRequest) {
     pathname.startsWith('/crm')
   ) {
     const token = req.cookies.get(SESSION_COOKIE_NAME)?.value;
-    const session = await verifySessionTokenEdge(token);
+    const sessionCheck = await verifySessionTokenEdge(token);
+    const session = sessionCheck.status === 'invalid' ? null : sessionCheck.payload;
 
     if (pathname.startsWith('/admin')) {
       if (!session || session.role !== 'admin') {
@@ -371,7 +483,8 @@ export async function middleware(req: NextRequest) {
       }
     } else if (pathname.startsWith('/crm')) {
       const crmToken = req.cookies.get(CRM_SESSION_COOKIE_NAME)?.value;
-      const crmSession = await verifyCrmSessionTokenEdge(crmToken);
+      const crmCheck = await verifyCrmSessionTokenEdge(crmToken);
+      const crmSession = crmCheck.status === 'invalid' ? null : crmCheck.payload;
       const hasAdminAccess = session?.role === 'admin';
       if (!crmSession && !hasAdminAccess) {
         return NextResponse.redirect(new URL('/auth/crm/login', req.url));
@@ -382,7 +495,7 @@ export async function middleware(req: NextRequest) {
   }
 
   if (pathname.startsWith('/api/')) {
-    if (MUTATING_METHODS.has(req.method.toUpperCase()) && !isAllowedMutationOrigin(req)) {
+    if (MUTATING_METHODS.has(methodUpper) && !isAllowedMutationOrigin(req)) {
       return NextResponse.json(
         { error: 'Forbidden: cross-site request origin blocked' },
         { status: 403 }
@@ -394,8 +507,8 @@ export async function middleware(req: NextRequest) {
       rawSessionToken &&
       !AUTH_EXEMPT_SESSION_CHECK.some((exemptPath) => pathname.startsWith(exemptPath))
     ) {
-      const validSession = await verifySessionTokenEdge(rawSessionToken);
-      if (!validSession) {
+      const sessionCheck = await verifySessionTokenEdge(rawSessionToken);
+      if (sessionCheck.status === 'invalid') {
         const res = NextResponse.json(
           { error: 'Session expired or revoked. Please sign in again.' },
           { status: 401 }
@@ -409,20 +522,26 @@ export async function middleware(req: NextRequest) {
         });
         return res;
       }
+      if (sessionCheck.status === 'error') {
+        return NextResponse.json(
+          { error: 'Temporary session verification timeout. Please retry.' },
+          { status: 503 }
+        );
+      }
     }
 
     const rawCrmToken = req.cookies.get(CRM_SESSION_COOKIE_NAME)?.value;
     const isCrmLoginOrLogout =
       pathname === '/api/crm/auth' &&
-      (req.method.toUpperCase() === 'POST' || req.method.toUpperCase() === 'DELETE');
+      (methodUpper === 'POST' || methodUpper === 'DELETE');
 
     if (
       rawCrmToken &&
       !isCrmLoginOrLogout &&
       (pathname.startsWith('/api/crm/') || pathname.startsWith('/api/enquiries'))
     ) {
-      const validCrmSession = await verifyCrmSessionTokenEdge(rawCrmToken);
-      if (!validCrmSession) {
+      const crmCheck = await verifyCrmSessionTokenEdge(rawCrmToken);
+      if (crmCheck.status === 'invalid') {
         const res = NextResponse.json(
           { error: 'CRM session expired or revoked. Please sign in again.' },
           { status: 401 }
@@ -436,12 +555,17 @@ export async function middleware(req: NextRequest) {
         });
         return res;
       }
+      if (crmCheck.status === 'error') {
+        return NextResponse.json(
+          { error: 'Temporary CRM session verification timeout. Please retry.' },
+          { status: 503 }
+        );
+      }
     }
   }
 
   // Determine endpoint tier
   let tier: EndpointTier = 'public';
-  const methodUpper = req.method.toUpperCase();
   const hasAppSessionCookie = Boolean(req.cookies.get(SESSION_COOKIE_NAME)?.value);
 
   if (

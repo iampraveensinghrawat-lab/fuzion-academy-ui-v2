@@ -28,12 +28,22 @@ async function uploadGameHtmlToStorage(
   const safeBase = sanitizeUploadFilename(fileName, 'html');
   const storagePath = `${timestamp}_${safeBase}`;
 
-  // Try 'games' bucket first, fallback cleanly to 'study-materials/games/...'
+  // Try 'games' bucket first (auto-creating if missing), fallback cleanly to 'study-materials/games/...'
   const primary = await supabaseServer.storage
     .from('games')
     .upload(storagePath, buffer, { contentType: 'text/html', upsert: true });
 
   if (!primary.error) {
+    const { data } = supabaseServer.storage.from('games').getPublicUrl(storagePath);
+    return data.publicUrl;
+  }
+
+  await supabaseServer.storage.createBucket('games', { public: true }).catch(() => {});
+  const retryPrimary = await supabaseServer.storage
+    .from('games')
+    .upload(storagePath, buffer, { contentType: 'text/html', upsert: true });
+
+  if (!retryPrimary.error) {
     const { data } = supabaseServer.storage.from('games').getPublicUrl(storagePath);
     return data.publicUrl;
   }
@@ -50,7 +60,9 @@ async function uploadGameHtmlToStorage(
     return data.publicUrl;
   }
 
-  throw new Error(primary.error?.message || fallback.error?.message || 'Cloud storage upload failed');
+  throw new Error(
+    retryPrimary.error?.message || primary.error?.message || fallback.error?.message || 'Cloud storage upload failed'
+  );
 }
 
 export async function GET(req: NextRequest) {

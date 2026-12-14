@@ -70,6 +70,29 @@ export const VALID_GAME_CATEGORIES = [
   'Fluency',
 ] as const;
 
+const GAME_CATEGORY_ALIASES: Record<string, (typeof VALID_GAME_CATEGORIES)[number]> = {
+  grammar: 'Grammar',
+  'grammar & structure': 'Grammar',
+  'grammar & tenses': 'Grammar',
+  vocab: 'Vocab',
+  vocabulary: 'Vocab',
+  'vocabulary & words': 'Vocab',
+  idioms: 'Idioms',
+  'idioms & phrases': 'Idioms',
+  'idioms & phrasal verbs': 'Idioms',
+  business: 'Business',
+  'business english': 'Business',
+  speaking: 'Speaking',
+  'speaking & roleplay': 'Speaking',
+  translation: 'Translation',
+  'hindi-to-english translation': 'Translation',
+  ielts: 'IELTS',
+  'ielts & exams': 'IELTS',
+  'ielts speaking': 'IELTS',
+  fluency: 'Fluency',
+  'fluency sprint': 'Fluency',
+};
+
 export const VALID_CEFR_LEVELS = [
   'A1 Beginner',
   'A2 Elementary',
@@ -368,8 +391,8 @@ export function validateGameInput(
     errors.push('id is required for updating games');
   }
 
-  if (typeof body.title !== 'string' || body.title.trim().length < 2 || body.title.trim().length > 100) {
-    errors.push('title must be between 2 and 100 characters');
+  if (typeof body.title !== 'string' || body.title.trim().length < 2 || body.title.trim().length > 150) {
+    errors.push('title must be between 2 and 150 characters');
   }
 
   if (typeof body.fileUrl !== 'string' || !body.fileUrl.trim()) {
@@ -392,7 +415,9 @@ export function validateGameInput(
     }
   }
 
-  const category = body.category || 'Speaking';
+  const rawCategory = typeof body.category === 'string' ? body.category.trim() : '';
+  const category =
+    GAME_CATEGORY_ALIASES[rawCategory.toLowerCase()] || rawCategory || 'Speaking';
   if (!VALID_GAME_CATEGORIES.includes(category as any)) {
     errors.push(`category must be one of: ${VALID_GAME_CATEGORIES.join(', ')}`);
   }

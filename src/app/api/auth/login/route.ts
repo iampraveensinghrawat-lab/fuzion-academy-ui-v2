@@ -47,6 +47,101 @@ function timingSafePasswordEqual(a: string, b: string): boolean {
   return crypto.timingSafeEqual(hashA, hashB);
 }
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function resolveAccountUuid(id: string | undefined, email: string): string {
+  const trimmed = id?.trim() || '';
+  if (UUID_RE.test(trimmed)) return trimmed.toLowerCase();
+  const hex = crypto
+    .createHash('sha256')
+    .update(`fuzion-user:${email.trim().toLowerCase()}`)
+    .digest('hex')
+    .slice(0, 32);
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
+
+async function ensureActiveSqlAccountForLogin(user: SyncedUserRecord): Promise<{
+  userId: string;
+  sessionVersion: number;
+}> {
+  const fallbackSv =
+    typeof user.sessionVersion === 'number' &&
+    Number.isFinite(user.sessionVersion) &&
+    user.sessionVersion > 0
+      ? user.sessionVersion
+      : 1;
+  const normalizedEmail = user.email.trim().toLowerCase();
+  const candidateId = resolveAccountUuid(user.id, normalizedEmail);
+
+  if (!isSupabaseServerConfigured) {
+    return { userId: user.id || candidateId, sessionVersion: fallbackSv };
+  }
+
+  try {
+    const { data: existingRows, error: lookupErr } = await supabaseServer
+      .from('user_accounts')
+      .select('id, status, session_version')
+      .ilike('email', normalizedEmail)
+      .limit(1);
+
+    if (!lookupErr && Array.isArray(existingRows) && existingRows.length > 0) {
+      const existing = existingRows[0];
+      const existingId = String(existing.id || candidateId);
+      const existingSv =
+        typeof existing.session_version === 'number' &&
+        Number.isFinite(existing.session_version) &&
+        existing.session_version > 0
+          ? existing.session_version
+          : fallbackSv;
+
+      if ((existing.status || '').trim().toLowerCase() !== 'active') {
+        await supabaseServer
+          .from('user_accounts')
+          .update({ status: 'active' })
+          .eq('id', existingId);
+      }
+
+      return { userId: existingId, sessionVersion: existingSv };
+    }
+
+    const { data: upsertedRows, error: upsertErr } = await supabaseServer
+      .from('user_accounts')
+      .upsert(
+        [
+          {
+            id: candidateId,
+            full_name: user.name || normalizedEmail.split('@')[0],
+            email: normalizedEmail,
+            mobile: user.mobile || user.phone || null,
+            password_hash: user.passwordHash || '',
+            role: user.role,
+            status: 'active',
+            avatar_url: user.avatar || null,
+            session_version: fallbackSv,
+          },
+        ],
+        { onConflict: 'email' }
+      )
+      .select('id, session_version')
+      .limit(1);
+
+    if (!upsertErr && Array.isArray(upsertedRows) && upsertedRows.length > 0) {
+      const row = upsertedRows[0];
+      const sv =
+        typeof row.session_version === 'number' &&
+        Number.isFinite(row.session_version) &&
+        row.session_version > 0
+          ? row.session_version
+          : fallbackSv;
+      return { userId: String(row.id || candidateId), sessionVersion: sv };
+    }
+  } catch (err: any) {
+    console.warn('[auth/login] SQL account sync notice:', err?.message || err);
+  }
+
+  return { userId: user.id || candidateId, sessionVersion: fallbackSv };
+}
+
 async function findUserAccount(
   emailOrMobile: string,
   role: SyncedUserRecord['role']
@@ -251,18 +346,26 @@ export async function POST(req: Request) {
     // Auth Success: Reset consecutive failure records
     recordAuthAttempt(backoffKey, true);
 
+    const { userId: authoritativeId, sessionVersion: authoritativeSv } =
+      await ensureActiveSqlAccountForLogin(matchedUser);
+    const syncedUser: SyncedUserRecord = {
+      ...matchedUser,
+      id: authoritativeId,
+      sessionVersion: authoritativeSv,
+    };
+
     const token = signSessionToken({
-      userId: matchedUser.id,
-      email: matchedUser.email,
-      role: matchedUser.role,
-      sv: matchedUser.sessionVersion ?? 0,
+      userId: authoritativeId,
+      email: syncedUser.email,
+      role: syncedUser.role,
+      sv: authoritativeSv,
     });
 
     const res = NextResponse.json({
       success: true,
-      message: `Successfully authenticated for ${matchedUser.role} portal.`,
-      role: matchedUser.role,
-      user: sanitizeUserRecord(matchedUser),
+      message: `Successfully authenticated for ${syncedUser.role} portal.`,
+      role: syncedUser.role,
+      user: sanitizeUserRecord(syncedUser),
     });
 
     res.cookies.set(SESSION_COOKIE_NAME, token, {

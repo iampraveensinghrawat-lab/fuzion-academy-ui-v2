@@ -94,7 +94,7 @@ export default function TeacherDashboardPage() {
     deletedMaterialIds,
     openGame,
   } = useAppStore();
-  const { currentUser } = useAuthStore();
+  const { currentUser, logout } = useAuthStore();
 
   useStudentRealtimeSync();
 
@@ -132,31 +132,49 @@ export default function TeacherDashboardPage() {
     let active = true;
     const ts = Date.now();
 
+    const fetchJsonWithStatus = async (url: string) => {
+      const r = await fetch(url, { cache: 'no-store', credentials: 'include' });
+      const data = await r.json().catch(() => null);
+      return { status: r.status, ok: r.ok, data };
+    };
+
     Promise.allSettled([
-      fetch(`/api/batches?t=${ts}`, { cache: 'no-store', credentials: 'include' }).then((r) => r.json()),
-      fetch(`/api/games?t=${ts}`, { cache: 'no-store', credentials: 'include' }).then((r) => r.json()),
-      fetch(`/api/materials?t=${ts}`, { cache: 'no-store', credentials: 'include' }).then((r) => r.json()),
-      fetch(`/api/homework?mode=faculty&t=${ts}`, { cache: 'no-store', credentials: 'include' }).then((r) => r.json()),
-      fetch(`/api/student-activity?t=${ts}`, { cache: 'no-store', credentials: 'include' }).then((r) => r.json()),
+      fetchJsonWithStatus(`/api/batches?t=${ts}`),
+      fetchJsonWithStatus(`/api/games?t=${ts}`),
+      fetchJsonWithStatus(`/api/materials?t=${ts}`),
+      fetchJsonWithStatus(`/api/homework?mode=faculty&t=${ts}`),
+      fetchJsonWithStatus(`/api/student-activity?t=${ts}`),
     ]).then(([batchesRes, gamesRes, materialsRes, hwRes, activityRes]) => {
       if (!active) return;
 
-      if (batchesRes.status === 'fulfilled' && Array.isArray(batchesRes.value?.batches)) {
-        setBatches(batchesRes.value.batches);
+      const hasSessionExpired =
+        (batchesRes.status === 'fulfilled' && batchesRes.value.status === 401) ||
+        (gamesRes.status === 'fulfilled' && gamesRes.value.status === 401);
+
+      if (hasSessionExpired) {
+        logout();
+        router.replace('/auth/teacher/login');
+        return;
       }
-      if (gamesRes.status === 'fulfilled') {
-        if (Array.isArray(gamesRes.value?.games)) setCloudGames(gamesRes.value.games);
-        if (Array.isArray(gamesRes.value?.deletedIds)) setCloudDeletedGameIds(gamesRes.value.deletedIds);
+
+      if (batchesRes.status === 'fulfilled' && batchesRes.value.ok && Array.isArray(batchesRes.value.data?.batches)) {
+        setBatches(batchesRes.value.data.batches);
       }
-      if (materialsRes.status === 'fulfilled' && Array.isArray(materialsRes.value?.materials)) {
-        setCloudMaterials(materialsRes.value.materials);
+      if (gamesRes.status === 'fulfilled' && gamesRes.value.ok) {
+        if (Array.isArray(gamesRes.value.data?.games)) setCloudGames(gamesRes.value.data.games);
+        if (Array.isArray(gamesRes.value.data?.deletedIds)) {
+          setCloudDeletedGameIds(gamesRes.value.data.deletedIds);
+        }
       }
-      if (hwRes.status === 'fulfilled' && Array.isArray(hwRes.value?.homeworks)) {
-        setHomeworkCount(hwRes.value.homeworks.length);
+      if (materialsRes.status === 'fulfilled' && materialsRes.value.ok && Array.isArray(materialsRes.value.data?.materials)) {
+        setCloudMaterials(materialsRes.value.data.materials);
       }
-      if (activityRes.status === 'fulfilled' && Array.isArray(activityRes.value?.list)) {
+      if (hwRes.status === 'fulfilled' && hwRes.value.ok && Array.isArray(hwRes.value.data?.homeworks)) {
+        setHomeworkCount(hwRes.value.data.homeworks.length);
+      }
+      if (activityRes.status === 'fulfilled' && activityRes.value.ok && Array.isArray(activityRes.value.data?.list)) {
         const map: Record<string, StudentActivitySummary> = {};
-        for (const item of activityRes.value.list as StudentActivitySummary[]) {
+        for (const item of activityRes.value.data.list as StudentActivitySummary[]) {
           if (item.studentCode) map[item.studentCode.toLowerCase()] = item;
           if (item.studentEmail) map[item.studentEmail.toLowerCase()] = item;
         }
@@ -167,7 +185,7 @@ export default function TeacherDashboardPage() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [logout, router]);
 
   const allGames = useMemo(() => {
     const blocked = new Set([...(deletedGameIds || []), ...cloudDeletedGameIds]);

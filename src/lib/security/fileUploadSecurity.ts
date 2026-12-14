@@ -122,14 +122,18 @@ export function validateHtmlGameContent(
   const content = buffer.toString('utf-8');
 
   // 1. Block Server-Side Scripting Injection payloads
+  if (content.trimStart().startsWith('#!')) {
+    return {
+      valid: false,
+      error: 'Security violation: Disallowed server-side scripting syntax detected in file.',
+    };
+  }
+
   const forbiddenPatterns = [
     /<\?php/i,
     /<\?=/i,
     /<%@/i,
     /<jsp:/i,
-    /#!/i, // Shebang scripts
-    /system\s*\(/i,
-    /exec\s*\(/i,
     /passthru\s*\(/i,
     /shell_exec\s*\(/i,
   ];
