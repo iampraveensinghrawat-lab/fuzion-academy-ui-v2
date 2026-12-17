@@ -10,6 +10,93 @@ const ALLOWED_GAME_PATH_PREFIXES = [
   '/storage/v1/object/public/study-materials/games/',
 ];
 
+const SANDBOX_COMPAT_SHIM = `<script data-fuzion-sandbox-shim="1">(function(){
+function createMemStorage(){
+  var data = Object.create(null);
+  var api = {
+    getItem: function(k){ var key = String(k); return Object.prototype.hasOwnProperty.call(data, key) ? data[key] : null; },
+    setItem: function(k, v){ data[String(k)] = String(v); },
+    removeItem: function(k){ delete data[String(k)]; },
+    clear: function(){ data = Object.create(null); },
+    key: function(i){ var keys = Object.keys(data); return keys[i] !== undefined ? keys[i] : null; }
+  };
+  return new Proxy(api, {
+    get: function(target, prop){
+      if (prop === 'length') return Object.keys(data).length;
+      if (Object.prototype.hasOwnProperty.call(target, prop)) return target[prop];
+      return Object.prototype.hasOwnProperty.call(data, prop) ? data[prop] : undefined;
+    },
+    set: function(target, prop, value){
+      if (typeof prop === 'string' && !Object.prototype.hasOwnProperty.call(target, prop) && prop !== 'length') {
+        data[prop] = String(value);
+      }
+      return true;
+    },
+    deleteProperty: function(target, prop){
+      if (typeof prop === 'string') delete data[prop];
+      return true;
+    },
+    has: function(target, prop){
+      return prop === 'length' || Object.prototype.hasOwnProperty.call(target, prop) || Object.prototype.hasOwnProperty.call(data, prop);
+    },
+    ownKeys: function(){
+      return Object.keys(data);
+    },
+    getOwnPropertyDescriptor: function(target, prop){
+      if (Object.prototype.hasOwnProperty.call(data, prop)) {
+        return { enumerable: true, configurable: true, writable: true, value: data[prop] };
+      }
+      return undefined;
+    }
+  });
+}
+function ensureStorage(name){
+  try {
+    var s = window[name];
+    var probe = '__fuzion_probe__';
+    s.setItem(probe, '1');
+    s.removeItem(probe);
+  } catch (e) {
+    try {
+      var mem = createMemStorage();
+      Object.defineProperty(window, name, { configurable: true, get: function(){ return mem; } });
+    } catch (_) {}
+  }
+}
+ensureStorage('localStorage');
+ensureStorage('sessionStorage');
+try { void document.cookie; } catch (e) {
+  try {
+    var cookieJar = Object.create(null);
+    Object.defineProperty(document, 'cookie', {
+      configurable: true,
+      get: function(){
+        return Object.keys(cookieJar).map(function(k){ return k + '=' + cookieJar[k]; }).join('; ');
+      },
+      set: function(val){
+        var part = String(val || '').split(';')[0] || '';
+        var idx = part.indexOf('=');
+        if (idx > 0) cookieJar[part.slice(0, idx).trim()] = part.slice(idx + 1).trim();
+      }
+    });
+  } catch (_) {}
+}
+})();</script>`;
+
+function injectSandboxCompatShim(html: string): string {
+  if (html.includes('data-fuzion-sandbox-shim="1"')) return html;
+  if (/<head(?:\s[^>]*)?>/i.test(html)) {
+    return html.replace(/<head(?:\s[^>]*)?>/i, (m) => `${m}\n${SANDBOX_COMPAT_SHIM}`);
+  }
+  if (/<html(?:\s[^>]*)?>/i.test(html)) {
+    return html.replace(/<html(?:\s[^>]*)?>/i, (m) => `${m}\n${SANDBOX_COMPAT_SHIM}`);
+  }
+  if (/<!doctype[^>]*>/i.test(html)) {
+    return html.replace(/<!doctype[^>]*>/i, (m) => `${m}\n${SANDBOX_COMPAT_SHIM}`);
+  }
+  return `${SANDBOX_COMPAT_SHIM}\n${html}`;
+}
+
 function getAllowedGameHosts(): Set<string> {
   const hosts = new Set<string>();
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
@@ -152,11 +239,13 @@ export async function GET(req: NextRequest) {
       return new NextResponse('Game file exceeds maximum allowed size', { status: 413 });
     }
 
-    return new NextResponse(bodyRead.text, {
+    const patchedHtml = injectSandboxCompatShim(bodyRead.text);
+
+    return new NextResponse(patchedHtml, {
       headers: {
         'Content-Type': 'text/html; charset=utf-8',
         'Content-Security-Policy':
-          "default-src 'none'; script-src 'unsafe-inline' https://cdn.tailwindcss.com https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://unpkg.com; style-src 'unsafe-inline' https://cdn.tailwindcss.com https://fonts.googleapis.com https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://unpkg.com; font-src https://fonts.gstatic.com https://cdnjs.cloudflare.com data:; img-src data: blob: https:; media-src data: blob:; connect-src 'none'; form-action 'none'; frame-ancestors 'self'; object-src 'none'; base-uri 'none'; sandbox allow-scripts allow-forms;",
+          "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' https://cdn.tailwindcss.com https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://unpkg.com https://esm.sh; style-src 'unsafe-inline' https://cdn.tailwindcss.com https://fonts.googleapis.com https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://unpkg.com; font-src https://fonts.gstatic.com https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://unpkg.com data:; img-src data: blob: https:; media-src data: blob: https:; worker-src blob:; connect-src 'none'; form-action 'none'; frame-ancestors 'self'; object-src 'none'; base-uri 'none'; sandbox allow-scripts allow-forms allow-modals;",
         'X-Content-Type-Options': 'nosniff',
         'X-Frame-Options': 'SAMEORIGIN',
         'Referrer-Policy': 'no-referrer',

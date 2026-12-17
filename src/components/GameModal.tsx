@@ -188,7 +188,7 @@ export default function GameModal() {
             src={getEffectiveSrc()}
             title={activePlayingGame.title}
             className="w-full h-full border-0"
-            sandbox="allow-scripts allow-forms"
+            sandbox="allow-scripts allow-forms allow-modals"
             loading="lazy"
           />
         </div>

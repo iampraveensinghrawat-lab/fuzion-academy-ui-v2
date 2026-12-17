@@ -673,7 +673,12 @@
         };
 
         function loadUserData() {
-            const saved = localStorage.getItem('ascent_user_state');
+            let saved = null;
+            try {
+                saved = localStorage.getItem('ascent_user_state');
+            } catch (e) {
+                saved = null;
+            }
             if (saved) {
                 try {
                     const parsed = JSON.parse(saved);
@@ -688,14 +693,18 @@
         }
 
         function saveUserData() {
-            localStorage.setItem('ascent_user_state', JSON.stringify({
-                xp: gameState.xp,
-                streak: gameState.streak,
-                maxStreak: gameState.maxStreak,
-                blitzHighScore: gameState.blitzHighScore,
-                unlockedBadges: gameState.unlockedBadges,
-                missedQuestions: gameState.missedQuestions
-            }));
+            try {
+                localStorage.setItem('ascent_user_state', JSON.stringify({
+                    xp: gameState.xp,
+                    streak: gameState.streak,
+                    maxStreak: gameState.maxStreak,
+                    blitzHighScore: gameState.blitzHighScore,
+                    unlockedBadges: gameState.unlockedBadges,
+                    missedQuestions: gameState.missedQuestions
+                }));
+            } catch (e) {
+                // Storage is unavailable in opaque sandboxed iframes
+            }
         }
 
         function updateHeaderStats() {
