@@ -110,12 +110,13 @@ export default function ParentDashboardPage() {
   const [newStudentMobileInput, setNewStudentMobileInput] = useState('');
   const [linkMessage, setLinkMessage] = useState<{ text: string; success: boolean } | null>(null);
   const [isLinking, setIsLinking] = useState(false);
+  const linkedCodesKey = linkedCodes.join(',');
 
   const loadChildren = useCallback(
     async (codesOverride?: string[]) => {
       setIsLoadingChildren(true);
       try {
-        const codesToQuery = (codesOverride || linkedCodes).join(',');
+        const codesToQuery = codesOverride ? codesOverride.join(',') : linkedCodesKey;
         const url = codesToQuery
           ? `/api/parent/children?codes=${encodeURIComponent(codesToQuery)}&t=${Date.now()}`
           : `/api/parent/children?t=${Date.now()}`;
@@ -151,8 +152,7 @@ export default function ParentDashboardPage() {
         setIsLoadingChildren(false);
       }
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [linkedCodes.join(',')]
+    [linkedCodesKey]
   );
 
   useEffect(() => {

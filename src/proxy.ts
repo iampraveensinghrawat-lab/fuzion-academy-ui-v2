@@ -242,7 +242,7 @@ async function checkUserSessionActiveEdge(
     ? `id=eq.${encodeURIComponent(cleanUserId)}`
     : `email=eq.${encodeURIComponent(cleanEmail)}`;
 
-  let res = await fetchSupabaseEdgeJson<Array<{ status?: string; session_version?: number }>>(
+  const res = await fetchSupabaseEdgeJson<Array<{ status?: string; session_version?: number }>>(
     `${supabaseUrl}/rest/v1/user_accounts?${primaryFilter}&select=status,session_version&limit=1`,
     serviceRoleKey
   );
@@ -439,7 +439,7 @@ async function verifyCrmSessionTokenEdge(
   return { status: 'valid', payload };
 }
 
-export async function middleware(req: NextRequest) {
+export async function proxy(req: NextRequest) {
   const pathname = req.nextUrl.pathname;
   const methodUpper = req.method.toUpperCase();
 

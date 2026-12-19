@@ -1,18 +1,21 @@
-'use client';
-
 import { useEffect, useRef } from 'react';
 
 /**
- * Closes an active modal when the user presses Escape without re-binding on each render.
+ * Closes an open modal when the user presses Escape.
+ * Uses a ref for `onClose` so callers don't need to memoize inline handlers.
  */
 export function useModalEscape(isOpen: boolean, onClose: () => void) {
   const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
 
   useEffect(() => {
     if (!isOpen || typeof window === 'undefined') return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
         onCloseRef.current();
       }
     };

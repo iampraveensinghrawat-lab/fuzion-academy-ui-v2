@@ -112,7 +112,7 @@ if (typeof setInterval !== 'undefined') {
  * Extracts and validates client IP safely from standard proxy headers
  */
 export function getClientIp(req: NextRequest | Request): string {
-  const maybeNextReq = req as NextRequest;
+  const maybeNextReq = req as NextRequest & { ip?: string };
   if (typeof maybeNextReq.ip === 'string' && isValidIpAddress(maybeNextReq.ip.trim())) {
     return maybeNextReq.ip.trim();
   }
