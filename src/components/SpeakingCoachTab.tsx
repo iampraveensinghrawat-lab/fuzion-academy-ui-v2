@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useAppStore } from '@/lib/store';
 import { SPEAKING_PROMPTS, SpeakingPrompt } from '@/lib/speakingPrompts';
+import { devWarn } from '@/lib/devLog';
 import {
   Mic,
   MicOff,
@@ -80,7 +81,7 @@ export default function SpeakingCoachTab() {
         };
 
         recognition.onerror = (event: any) => {
-          console.warn('Speech recognition warning:', event.error);
+          devWarn('Speech recognition warning:', event.error);
           if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
             speechBlockedRef.current = true;
             setErrorMessage(
@@ -199,7 +200,7 @@ export default function SpeakingCoachTab() {
         mediaRecorder.start(250);
       }
     } catch (micErr: any) {
-      console.warn('MediaRecorder microphone capture:', micErr?.message || micErr);
+      devWarn('MediaRecorder microphone capture:', micErr?.message || micErr);
       if (!recognitionRef.current) {
         setErrorMessage(
           'Could not access your microphone. Please allow microphone permission in your browser (or use HTTPS/localhost) or click "Edit / Type Text" below.'

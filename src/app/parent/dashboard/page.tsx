@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useAuthStore } from '@/lib/authStore';
 import { useAppStore, FeePaymentRecord } from '@/lib/store';
 import { FEATURE_FLAGS } from '@/lib/featureFlags';
+import { ACADEMY_CONFIG } from '@/lib/academyConfig';
 import FernlyShell, { FernlyCustomNavItem } from '@/components/FernlyShell';
 import ProfilePhotoPicker from '@/components/ProfilePhotoPicker';
 import CertificateModal from '@/components/CertificateModal';
@@ -77,18 +78,17 @@ export default function ParentDashboardPage() {
   const { currentUser, accounts } = useAuthStore();
   const { speakingHistory, setCertificateModalOpen } = useAppStore();
 
-  const hadUserRef = useRef(false);
+  const [authChecked, setAuthChecked] = useState(false);
   useEffect(() => {
-    if (currentUser) {
-      if (currentUser.role !== 'parent') {
-        router.replace('/auth/parent/login');
-        return;
-      }
-      hadUserRef.current = true;
-    } else if (hadUserRef.current) {
-      router.push('/auth/parent/login');
+    setAuthChecked(true);
+  }, []);
+
+  useEffect(() => {
+    if (!authChecked) return;
+    if (!currentUser || currentUser.role !== 'parent') {
+      router.replace('/auth/parent/login');
     }
-  }, [currentUser, router]);
+  }, [authChecked, currentUser, router]);
 
   const [activeSection, setActiveSection] = useState<ParentSection>('overview');
   const [searchQuery, setSearchQuery] = useState('');
@@ -458,6 +458,19 @@ export default function ParentDashboardPage() {
 
   const clampedAttendance = Math.min(100, Math.max(0, Number(activeChild?.attendanceRate ?? 100)));
 
+  if (!authChecked || currentUser?.role !== 'parent') {
+    return (
+      <main className="min-h-screen w-full flex items-center justify-center bg-[#F7F6F3] dark:bg-[#0A0E0B] text-[#131A15] dark:text-[#E7EEE9] p-6">
+        <div className="rounded-3xl border border-[#E3E7E4] dark:border-[#243029] bg-white dark:bg-[#172019] px-7 py-6 text-center shadow-sm space-y-2">
+          <p className="text-sm font-bold">Verifying Parent Session...</p>
+          <p className="text-xs text-[#646D67] dark:text-[#9BA69F]">
+            Redirecting to Parent Login if not signed in.
+          </p>
+        </div>
+      </main>
+    );
+  }
+
   return (
     <>
       <FernlyShell
@@ -472,10 +485,10 @@ export default function ParentDashboardPage() {
         promoCard={{
           badge: 'Parent Support Desk',
           description:
-            'Questions about attendance, fees, or progress? Call Fuzion Academy Help Desk.',
-          ctaLabel: 'Call 9582774387',
+            `Questions about attendance, fees, or progress? Call ${ACADEMY_CONFIG.name} Help Desk.`,
+          ctaLabel: `Call ${ACADEMY_CONFIG.helpline}`,
           onCtaClick: () => {
-            if (typeof window !== 'undefined') window.location.href = 'tel:9582774387';
+            if (typeof window !== 'undefined') window.location.href = ACADEMY_CONFIG.helplineTel;
           },
         }}
       >
@@ -710,7 +723,7 @@ export default function ParentDashboardPage() {
                             <span>View Fees &amp; Receipts</span>
                           </button>
                           <a
-                            href="tel:9582774387"
+                            href={ACADEMY_CONFIG.helplineTel}
                             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border text-xs font-semibold hover:opacity-85"
                             style={{
                               backgroundColor: 'var(--fernly-surface)',
@@ -718,7 +731,7 @@ export default function ParentDashboardPage() {
                             }}
                           >
                             <Phone className="w-3.5 h-3.5" />
-                            <span>9582774387</span>
+                            <span>{ACADEMY_CONFIG.helpline}</span>
                           </a>
                         </div>
                       </div>

@@ -5,6 +5,8 @@ import { useRouter } from 'next/navigation';
 import { useAppStore, StudentRecord, FeePaymentRecord } from '@/lib/store';
 import { useAuthStore } from '@/lib/authStore';
 import { useStudentRealtimeSync } from '@/lib/useStudentRealtimeSync';
+import { useModalEscape } from '@/lib/useModalEscape';
+import { devWarn } from '@/lib/devLog';
 import { GAMES_CATALOG, GAME_CATEGORIES } from '@/lib/gamesData';
 import {
   Users,
@@ -174,7 +176,7 @@ export default function FacultyPortalTab() {
         credentials: 'include',
       });
     } catch (err) {
-      console.warn('Remote student delete notice:', err);
+      devWarn('Remote student delete notice:', err);
     }
   };
 
@@ -211,7 +213,7 @@ export default function FacultyPortalTab() {
           setQuizList(data.quizzes);
         }
       })
-      .catch((err) => console.warn('Cloud quizzes fetch notice:', err));
+      .catch((err) => devWarn('Cloud quizzes fetch notice:', err));
 
     fetch(`/api/homework?mode=faculty&t=${Date.now()}`, {
       cache: 'no-store',
@@ -223,7 +225,7 @@ export default function FacultyPortalTab() {
           setCloudHomeworks(data.homeworks);
         }
       })
-      .catch((err) => console.warn('Cloud homework fetch notice:', err));
+      .catch((err) => devWarn('Cloud homework fetch notice:', err));
 
     fetch(`/api/games?t=${Date.now()}`, { cache: 'no-store', credentials: 'include' })
       .then((res) => (res.ok ? res.json() : null))
@@ -236,7 +238,7 @@ export default function FacultyPortalTab() {
           setCloudGamesList(data.games);
         }
       })
-      .catch((err) => console.warn('Cloud games fetch notice:', err));
+      .catch((err) => devWarn('Cloud games fetch notice:', err));
 
     fetch('/api/materials', { cache: 'no-store', credentials: 'include' })
       .then((res) => (res.ok ? res.json() : null))
@@ -245,7 +247,7 @@ export default function FacultyPortalTab() {
           data.materials.forEach((m: any) => addMaterial(m));
         }
       })
-      .catch((err) => console.warn('Cloud materials fetch notice:', err));
+      .catch((err) => devWarn('Cloud materials fetch notice:', err));
 
     fetch(`/api/fee-reminders?t=${Date.now()}`, {
       cache: 'no-store',
@@ -324,7 +326,7 @@ export default function FacultyPortalTab() {
       await fetch(`/api/quizzes?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
       setQuizList((prev) => prev.filter((q) => q.id !== id));
     } catch (err) {
-      console.warn('Delete quiz notice:', err);
+      devWarn('Delete quiz notice:', err);
     }
   };
 
@@ -411,7 +413,7 @@ export default function FacultyPortalTab() {
         setCloudHomeworks((prev) => prev.filter((h) => h.id !== id));
       }
     } catch (err) {
-      console.warn('Delete homework notice:', err);
+      devWarn('Delete homework notice:', err);
     }
   };
 
@@ -483,7 +485,7 @@ export default function FacultyPortalTab() {
       deleteGame(id);
       setCloudGamesList((prev) => prev.filter((g) => g.id !== id));
     } catch (e) {
-      console.warn('Delete game notice:', e);
+      devWarn('Delete game notice:', e);
     }
   };
 
@@ -551,6 +553,15 @@ export default function FacultyPortalTab() {
   const [replaceMaterialUploading, setReplaceMaterialUploading] = useState(false);
   const [replaceMaterialError, setReplaceMaterialError] = useState('');
 
+  useModalEscape(
+    Boolean(replacingGame || replacingMaterial || feeModalStudent),
+    () => {
+      if (replacingGame) setReplacingGame(null);
+      else if (replacingMaterial) setReplacingMaterial(null);
+      else if (feeModalStudent) setFeeModalStudent(null);
+    }
+  );
+
   const openReplaceMaterialModal = (mat: any) => {
     setReplacingMaterial(mat);
     setReplaceMaterialTitle(mat.title);
@@ -571,7 +582,7 @@ export default function FacultyPortalTab() {
         credentials: 'include',
       });
     } catch (e) {
-      console.warn('Delete material notice:', e);
+      devWarn('Delete material notice:', e);
     }
     deleteMaterial(id);
   };
@@ -938,7 +949,7 @@ export default function FacultyPortalTab() {
         }),
       });
     } catch (err) {
-      console.warn('Remote student sync notice:', err);
+      devWarn('Remote student sync notice:', err);
     }
   };
 
@@ -1150,7 +1161,7 @@ export default function FacultyPortalTab() {
         );
       }
     } catch (err) {
-      console.warn('Fee update notice:', err);
+      devWarn('Fee update notice:', err);
     } finally {
       setSavingFeeModal(false);
       setFeeModalStudent(null);
@@ -2449,7 +2460,7 @@ export default function FacultyPortalTab() {
                       typeof q.url === 'string' && q.url.startsWith('https://') ? q.url : '#'
                     }
                     target="_blank"
-                    rel="noreferrer"
+                    rel="noopener noreferrer"
                     className="text-[11px] hover:underline inline-flex items-center gap-1 mt-0.5 font-semibold"
                     style={{ color: 'var(--fernly-accent-text, #0F5132)' }}
                   >
@@ -3549,7 +3560,7 @@ export default function FacultyPortalTab() {
                       <a
                         href={mat.filePath && (mat.filePath.startsWith('http') || mat.filePath.startsWith('/api/pdf')) ? mat.filePath : `/api/pdf?file=${encodeURIComponent(mat.fileName)}`}
                         target="_blank"
-                        rel="noreferrer"
+                        rel="noopener noreferrer"
                         className="px-3 py-1.5 rounded-xl font-bold text-[11px] hover:opacity-85 transition-opacity"
                         style={{
                           backgroundColor: 'var(--fernly-accent-soft, #ECFDF5)',
@@ -3657,7 +3668,12 @@ export default function FacultyPortalTab() {
       )}
       {/* Replace Activity / Game Modal */}
       {replacingGame && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4 animate-fade-in">
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setReplacingGame(null);
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4 animate-fade-in"
+        >
           <div className="bg-white rounded-3xl shadow-2xl w-full max-w-lg p-6 sm:p-8 space-y-6 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2.5">
@@ -3827,7 +3843,12 @@ export default function FacultyPortalTab() {
 
       {/* Replace PDF Material Modal */}
       {replacingMaterial && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4 animate-fade-in">
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setReplacingMaterial(null);
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4 animate-fade-in"
+        >
           <div className="bg-white rounded-3xl shadow-2xl w-full max-w-lg p-6 sm:p-8 space-y-6">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2.5">
@@ -3971,7 +3992,12 @@ export default function FacultyPortalTab() {
 
       {/* Manage Student Fee Status & Payment History Modal */}
       {feeModalStudent && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4 animate-fade-in">
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setFeeModalStudent(null);
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4 animate-fade-in"
+        >
           <div className="bg-white rounded-3xl shadow-2xl w-full max-w-xl p-6 sm:p-8 space-y-5 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-gray-100 pb-3">
               <div className="flex items-center gap-2.5">

@@ -36,6 +36,10 @@ export default function LeaderboardTab() {
   useStudentRealtimeSync();
 
   useEffect(() => {
+    if (!currentUser) {
+      setLeaderboardStudents([]);
+      return;
+    }
     let active = true;
     const loadLeaderboard = async () => {
       try {
@@ -61,7 +65,7 @@ export default function LeaderboardTab() {
       active = false;
       clearInterval(timer);
     };
-  }, []);
+  }, [currentUser]);
 
   const baseStudents: LeaderboardRow[] =
     leaderboardStudents.length > 0

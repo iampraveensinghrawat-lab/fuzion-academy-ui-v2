@@ -41,6 +41,7 @@ export default function ParentSignUpPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isLoading) return;
     setErrorMessage('');
     setSuccessMessage('');
 
@@ -117,7 +118,6 @@ export default function ParentSignUpPage() {
           }),
         }).catch(() => {});
 
-        setIsLoading(false);
         setSuccessMessage(res.message);
         setTimeout(() => {
           router.push('/parent/dashboard');
@@ -264,6 +264,7 @@ export default function ParentSignUpPage() {
               <button
                 type="button"
                 onClick={() => setShowPassword(!showPassword)}
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
                 className="p-1 text-gray-400 absolute right-2.5 top-1/2 -translate-y-1/2"
               >
                 {showPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}

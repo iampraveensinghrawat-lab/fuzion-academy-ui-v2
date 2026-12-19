@@ -1,6 +1,8 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { ACADEMY_CONFIG } from '@/lib/academyConfig';
+import { useModalEscape } from '@/lib/useModalEscape';
 import {
   MessageSquare,
   X,
@@ -75,6 +77,19 @@ function extractName(text: string): string {
 
 export default function PublicEnquiryWidget({ open, onOpenChange }: PublicEnquiryWidgetProps) {
   const [tab, setTab] = useState<WidgetTab>('form');
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+
+  useModalEscape(open, () => onOpenChange(false));
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onDrawerChange = (e: Event) => {
+      const detail = (e as CustomEvent<{ open?: boolean }>).detail;
+      setMobileDrawerOpen(Boolean(detail?.open));
+    };
+    window.addEventListener('fuzion-mobile-drawer', onDrawerChange);
+    return () => window.removeEventListener('fuzion-mobile-drawer', onDrawerChange);
+  }, []);
 
   // Form state
   const [name, setName] = useState('');
@@ -103,6 +118,7 @@ export default function PublicEnquiryWidget({ open, onOpenChange }: PublicEnquir
 
   const handleFormSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     setFormError('');
     const digits = phone.replace(/\D/g, '');
     if (digits.length < 10) {
@@ -139,7 +155,7 @@ export default function PublicEnquiryWidget({ open, onOpenChange }: PublicEnquir
       setPhone('');
       setNotes('');
     } catch {
-      setFormError('Network error. Please try again or call 9582774387.');
+      setFormError(`Network error. Please try again or call ${ACADEMY_CONFIG.helpline}.`);
     } finally {
       setSubmitting(false);
     }
@@ -207,12 +223,12 @@ export default function PublicEnquiryWidget({ open, onOpenChange }: PublicEnquir
 
   return (
     <>
-      {/* Floating Trigger Button (bottom-right, above mobile nav) */}
-      {!open && (
+      {/* Floating Trigger Button (bottom-right, hidden while mobile drawer or modal is open) */}
+      {!open && !mobileDrawerOpen && (
         <button
           type="button"
           onClick={() => onOpenChange(true)}
-          className="fixed bottom-20 md:bottom-6 right-4 md:right-6 z-40 inline-flex items-center gap-2 px-4 py-3 rounded-full text-white text-xs sm:text-sm font-bold shadow-lg hover:scale-[1.03] active:scale-[0.98] transition-transform cursor-pointer no-print"
+          className="fixed bottom-20 lg:bottom-6 right-4 lg:right-6 z-40 inline-flex items-center gap-2 px-4 py-3 rounded-full text-white text-xs sm:text-sm font-bold shadow-lg hover:scale-[1.03] active:scale-[0.98] transition-transform cursor-pointer no-print"
           style={{ backgroundColor: 'var(--accent, #0F5132)' }}
           aria-label="Open Free Demo & Admissions Enquiry"
         >
@@ -223,7 +239,12 @@ export default function PublicEnquiryWidget({ open, onOpenChange }: PublicEnquir
 
       {/* Popover / Modal Widget */}
       {open && (
-        <div className="fixed inset-0 z-50 bg-black/45 backdrop-blur-xs flex items-end sm:items-center justify-center sm:justify-end p-0 sm:p-6 no-print">
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) onOpenChange(false);
+          }}
+          className="fixed inset-0 z-50 bg-black/45 backdrop-blur-xs flex items-end sm:items-center justify-center sm:justify-end p-0 sm:p-6 no-print"
+        >
           <div
             className="w-full sm:w-[410px] max-h-[88vh] rounded-t-3xl sm:rounded-3xl border shadow-2xl overflow-hidden flex flex-col animate-scale-in"
             style={{
@@ -320,12 +341,12 @@ export default function PublicEnquiryWidget({ open, onOpenChange }: PublicEnquir
                     </p>
                     <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
                       <a
-                        href="tel:9582774387"
+                        href={ACADEMY_CONFIG.helplineTel}
                         className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-bold text-white"
                         style={{ backgroundColor: 'var(--accent, #0F5132)' }}
                       >
                         <Phone className="w-3.5 h-3.5" />
-                        <span>Call 9582774387</span>
+                        <span>Call {ACADEMY_CONFIG.helpline}</span>
                       </a>
                       <button
                         type="button"
@@ -461,8 +482,8 @@ export default function PublicEnquiryWidget({ open, onOpenChange }: PublicEnquir
 
                     <p className="text-[11px] text-center pt-1" style={{ color: 'var(--fernly-text-muted)' }}>
                       Or call directly:{' '}
-                      <a href="tel:9582774387" className="font-bold underline">
-                        9582774387
+                      <a href={ACADEMY_CONFIG.helplineTel} className="font-bold underline">
+                        {ACADEMY_CONFIG.helpline}
                       </a>
                     </p>
                   </form>

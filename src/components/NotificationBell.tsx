@@ -3,6 +3,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useAppStore, NotificationItem } from '@/lib/store';
 import { useAuthStore } from '@/lib/authStore';
+import { ACADEMY_CONFIG } from '@/lib/academyConfig';
 import {
   Bell,
   Check,
@@ -525,12 +526,12 @@ export default function NotificationBell() {
               Need batch admission details?
             </span>
             <a
-              href="tel:9582774387"
+              href={ACADEMY_CONFIG.helplineTel}
               className="inline-flex items-center gap-1.5 font-bold hover:opacity-80 transition-opacity"
               style={{ color: 'var(--accent, #0F5132)' }}
             >
               <Phone className="w-3.5 h-3.5" />
-              <span>9582774387</span>
+              <span>{ACADEMY_CONFIG.helpline}</span>
             </a>
           </div>
         </div>

@@ -107,18 +107,17 @@ export default function TeacherDashboardPage() {
   const [homeworkCount, setHomeworkCount] = useState<number>(0);
   const [activityByKey, setActivityByKey] = useState<Record<string, StudentActivitySummary>>({});
 
-  const hadUserRef = useRef(false);
+  const [authChecked, setAuthChecked] = useState(false);
   useEffect(() => {
-    if (currentUser) {
-      if (currentUser.role !== 'teacher') {
-        router.replace('/auth/teacher/login');
-        return;
-      }
-      hadUserRef.current = true;
-    } else if (hadUserRef.current) {
-      router.push('/auth/teacher/login');
+    setAuthChecked(true);
+  }, []);
+
+  useEffect(() => {
+    if (!authChecked) return;
+    if (!currentUser || currentUser.role !== 'teacher') {
+      router.replace('/auth/teacher/login');
     }
-  }, [currentUser, router]);
+  }, [authChecked, currentUser, router]);
 
   // Keep deep-links from FacultyPortalTab ("View in Library", "View in 100+ Games Hub") working
   useEffect(() => {
@@ -302,6 +301,19 @@ export default function TeacherDashboardPage() {
   const firstName = currentUser?.name?.split(' ')[0] || 'Trainer';
   const totalBatchesCount = Math.max(batches.length, batchMetrics.length);
   const customGamesCount = cloudGames.length + (customGames?.length || 0);
+
+  if (!authChecked || currentUser?.role !== 'teacher') {
+    return (
+      <main className="min-h-screen w-full flex items-center justify-center bg-[#F7F6F3] dark:bg-[#0A0E0B] text-[#131A15] dark:text-[#E7EEE9] p-6">
+        <div className="rounded-3xl border border-[#E3E7E4] dark:border-[#243029] bg-white dark:bg-[#172019] px-7 py-6 text-center shadow-sm space-y-2">
+          <p className="text-sm font-bold">Verifying Faculty Session...</p>
+          <p className="text-xs text-[#646D67] dark:text-[#9BA69F]">
+            Redirecting to Teacher Login if not signed in.
+          </p>
+        </div>
+      </main>
+    );
+  }
 
   return (
     <>

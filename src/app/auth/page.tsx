@@ -3,6 +3,7 @@
 import React from 'react';
 import Link from 'next/link';
 import { motion } from 'framer-motion';
+import { ACADEMY_CONFIG } from '@/lib/academyConfig';
 import {
   GraduationCap,
   BookOpen,
@@ -113,15 +114,15 @@ export default function AuthPortalsPage() {
         <div className="relative z-10 pt-4 border-t border-white/15 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-white/75">
           <span className="inline-flex items-center gap-1.5">
             <MapPin className="w-3.5 h-3.5 shrink-0" />
-            Sector-11, Pratap Vihar, Ghaziabad
+            {ACADEMY_CONFIG.location}
           </span>
           <span className="opacity-40">&bull;</span>
           <a
-            href="tel:9582774387"
+            href={ACADEMY_CONFIG.helplineTel}
             className="inline-flex items-center gap-1.5 hover:text-white transition-colors font-medium"
           >
             <Phone className="w-3.5 h-3.5 shrink-0" />
-            Helpline: 9582774387
+            Helpline: {ACADEMY_CONFIG.helpline}
           </a>
         </div>
       </aside>

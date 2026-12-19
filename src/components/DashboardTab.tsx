@@ -7,6 +7,8 @@ import { useAppStore } from '@/lib/store';
 import { useAuthStore } from '@/lib/authStore';
 import { STUDY_MATERIALS } from '@/lib/materialsData';
 import { FEATURE_FLAGS } from '@/lib/featureFlags';
+import { ACADEMY_CONFIG } from '@/lib/academyConfig';
+import { devWarn } from '@/lib/devLog';
 import {
   ArrowUpRight,
   Play,
@@ -237,6 +239,10 @@ export default function DashboardTab() {
   }, [timerRunning]);
 
   useEffect(() => {
+    if (!currentUser) {
+      setLiveQuizzes([]);
+      return;
+    }
     fetch('/api/quizzes', { cache: 'no-store', credentials: 'include' })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
@@ -247,10 +253,15 @@ export default function DashboardTab() {
           setLiveQuizzes(relevant);
         }
       })
-      .catch((err) => console.warn('Quizzes fetch notice:', err));
-  }, [displayBatch]);
+      .catch((err) => devWarn('Quizzes fetch notice:', err));
+  }, [currentUser, displayBatch]);
 
   useEffect(() => {
+    if (!currentUser) {
+      setLiveHomeworks([]);
+      setHwLoaded(true);
+      return;
+    }
     let active = true;
     const fetchHomework = () => {
       const params = new URLSearchParams();
@@ -282,10 +293,10 @@ export default function DashboardTab() {
       window.removeEventListener('focus', onFocus);
       clearInterval(interval);
     };
-  }, [displayBatch, studentIdentityKey]);
+  }, [currentUser, displayBatch, studentIdentityKey]);
 
   useEffect(() => {
-    if (currentUser && currentUser.role !== 'student') {
+    if (!currentUser || currentUser.role !== 'student') {
       setFeeReminder(null);
       return;
     }
@@ -322,7 +333,7 @@ export default function DashboardTab() {
   }, [currentUser, displayName, dismissedReminderIds]);
 
   useEffect(() => {
-    if (currentUser && currentUser.role !== 'student') return;
+    if (!currentUser || currentUser.role !== 'student') return;
     let active = true;
 
     const loadActivity = () => {
@@ -588,11 +599,11 @@ export default function DashboardTab() {
                 <span>View Fee History</span>
               </button>
               <a
-                href="tel:9582774387"
+                href={ACADEMY_CONFIG.helplineTel}
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border border-slate-200 dark:border-white/15 bg-white dark:bg-[#141A18] text-xs font-semibold text-slate-700 dark:text-slate-200 hover:opacity-85 transition-opacity"
               >
                 <Phone className="w-3.5 h-3.5" />
-                <span>9582774387</span>
+                <span>{ACADEMY_CONFIG.helpline}</span>
               </a>
               <button
                 type="button"

@@ -3,6 +3,7 @@
 import React from 'react';
 import { useAppStore } from '@/lib/store';
 import { useAuthStore } from '@/lib/authStore';
+import { useModalEscape } from '@/lib/useModalEscape';
 import { X, Printer, Award, CheckCircle } from 'lucide-react';
 
 interface CertificateModalProps {
@@ -19,10 +20,17 @@ export default function CertificateModal({ recipientName, recipientCefr }: Certi
     (currentUser?.role === 'parent' ? studentName : currentUser?.name || studentName);
   const displayCefr = recipientCefr || currentUser?.cefrLevel || studentCefr;
 
+  useModalEscape(certificateModalOpen, () => setCertificateModalOpen(false));
+
   if (!certificateModalOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 animate-fade-in">
+    <div
+      onClick={(e) => {
+        if (e.target === e.currentTarget) setCertificateModalOpen(false);
+      }}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 animate-fade-in"
+    >
       <div className="bg-white rounded-2xl shadow-2xl max-w-4xl w-full max-h-[95vh] overflow-y-auto flex flex-col">
         {/* Controls Bar */}
         <div className="p-4 bg-gray-100 border-b flex items-center justify-between no-print">
@@ -43,6 +51,7 @@ export default function CertificateModal({ recipientName, recipientCefr }: Certi
             <button
               onClick={() => setCertificateModalOpen(false)}
               className="p-1.5 hover:bg-gray-200 rounded-lg text-gray-500"
+              aria-label="Close Certificate"
             >
               <X className="w-5 h-5" />
             </button>

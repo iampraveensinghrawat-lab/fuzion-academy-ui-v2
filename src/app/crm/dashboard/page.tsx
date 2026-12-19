@@ -4,6 +4,8 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import FernlyShell, { FernlyCustomNavItem } from '@/components/FernlyShell';
+import { ACADEMY_CONFIG } from '@/lib/academyConfig';
+import { useModalEscape } from '@/lib/useModalEscape';
 import {
   LayoutDashboard,
   Kanban,
@@ -171,19 +173,19 @@ const INITIAL_TEMPLATES: WhatsAppTemplate[] = [
     id: 'welcome',
     title: 'Welcome & Brochure',
     tag: 'First Touch',
-    body: 'Hello {name}! Greetings from Fuzion Academy, Pratap Vihar, Ghaziabad. Thank you for your enquiry about our {course} program. Our hybrid & offline batches feature small groups, daily speaking labs, and personal mentoring by {counselor}. Would you like our latest batch schedule & fee brochure? Call 9582774387 anytime.',
+    body: `Hello {name}! Greetings from ${ACADEMY_CONFIG.name}, ${ACADEMY_CONFIG.location}. Thank you for your enquiry about our {course} program. Our hybrid & offline batches feature small groups, daily speaking labs, and personal mentoring by {counselor}. Would you like our latest batch schedule & fee brochure? Call ${ACADEMY_CONFIG.helpline} anytime.`,
   },
   {
     id: 'demo',
     title: 'Free Demo Session',
     tag: 'Booking',
-    body: 'Hi {name}, this is {counselor} from Fuzion Academy! We are hosting a complimentary CEFR level assessment & live {course} demo session this week (Online or at Sector-11, Pratap Vihar). Can I reserve a 30-minute slot for you tomorrow at 5:00 PM or 6:30 PM?',
+    body: `Hi {name}, this is {counselor} from ${ACADEMY_CONFIG.name}! We are hosting a complimentary CEFR level assessment & live {course} demo session this week (Online or at ${ACADEMY_CONFIG.location}). Can I reserve a 30-minute slot for you tomorrow at 5:00 PM or 6:30 PM?`,
   },
   {
     id: 'scholarship',
     title: 'Early-Bird Scholarship',
     tag: 'Closing',
-    body: 'Hello {name}! Quick update from Fuzion Academy: admissions for our upcoming {course} batch are closing soon. Enroll this week to unlock our Early-Bird Scholarship & complimentary AI Speaking Lab access. Reply YES or call 9582774387 to lock your seat with {counselor}.',
+    body: `Hello {name}! Quick update from ${ACADEMY_CONFIG.name}: admissions for our upcoming {course} batch are closing soon. Enroll this week to unlock our Early-Bird Scholarship & complimentary AI Speaking Lab access. Reply YES or call ${ACADEMY_CONFIG.helpline} to lock your seat with {counselor}.`,
   },
 ];
 
@@ -197,7 +199,7 @@ function normalizePhoneDigits(rawPhone: string): string {
 
 function buildWhatsAppUrl(rawPhone: string, message?: string): string {
   const waDigits = normalizePhoneDigits(rawPhone);
-  const base = waDigits ? `https://wa.me/${waDigits}` : 'https://wa.me/919582774387';
+  const base = waDigits ? `https://wa.me/${waDigits}` : ACADEMY_CONFIG.helplineWhatsappUrl;
   if (!message) return base;
   return `${base}?text=${encodeURIComponent(message)}`;
 }
@@ -471,6 +473,16 @@ export default function CrmDashboardPage() {
       timestamp: 'Ready',
     },
   ]);
+
+  useModalEscape(
+    Boolean(enquiryModalOpen || dispatchModalOpen || botModalOpen || enrollLead),
+    () => {
+      if (enrollLead) setEnrollLead(null);
+      else if (botModalOpen) setBotModalOpen(false);
+      else if (dispatchModalOpen) setDispatchModalOpen(false);
+      else if (enquiryModalOpen) setEnquiryModalOpen(false);
+    }
+  );
 
   // Counselor Team Management State (Admin)
   const [newCounselorForm, setNewCounselorForm] = useState({
@@ -918,7 +930,7 @@ export default function CrmDashboardPage() {
         // Fallback bot response even if network call fails
       }
 
-      replyText = `Thank you, ${detectedName}! I have noted your interest in ${detectedCourse} and logged your contact (${mobile10}) with our admissions desk at Sector-11, Pratap Vihar, Ghaziabad. ${counselor?.name || 'Our counselor'} will reach out shortly with batch timings & a free demo invite. Helpline: 9582774387.`;
+      replyText = `Thank you, ${detectedName}! I have noted your interest in ${detectedCourse} and logged your contact (${mobile10}) with our admissions desk at ${ACADEMY_CONFIG.location}. ${counselor?.name || 'Our counselor'} will reach out shortly with batch timings & a free demo invite. Helpline: ${ACADEMY_CONFIG.helpline}.`;
     } else {
       replyText = `Thanks for reaching out about ${detectedCourse} at Fuzion Academy! We run small-group Online & Pratap Vihar (Ghaziabad) hybrid batches with AI Speaking Lab access. Please share your 10-digit WhatsApp number so our counselor can send the fee structure and book your free demo class.`;
     }
@@ -1055,7 +1067,7 @@ export default function CrmDashboardPage() {
       }
       promoCard={{
         badge: counselor?.name || 'CRM Counselor',
-        description: `${isAdmin ? 'Administrator' : 'Counselor'} • Helpline 9582774387`,
+        description: `${isAdmin ? 'Administrator' : 'Counselor'} • Helpline ${ACADEMY_CONFIG.helpline}`,
         ctaLabel: 'New Enquiry',
         onCtaClick: openCreateEnquiryModal,
       }}
@@ -2726,7 +2738,12 @@ export default function CrmDashboardPage() {
       {/* MODAL 1: ADD / EDIT ENQUIRY                                        */}
       {/* ================================================================== */}
       {enquiryModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-center justify-center p-4">
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setEnquiryModalOpen(false);
+          }}
+          className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-center justify-center p-4"
+        >
           <div
             className="w-full max-w-lg rounded-3xl border shadow-xl overflow-hidden"
             style={{
@@ -3023,7 +3040,12 @@ export default function CrmDashboardPage() {
       {/* MODAL 2: STAGE WHATSAPP DISPATCH QUEUE                             */}
       {/* ================================================================== */}
       {dispatchModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-center justify-center p-4">
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setDispatchModalOpen(false);
+          }}
+          className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-center justify-center p-4"
+        >
           <div
             className="w-full max-w-2xl rounded-3xl border shadow-xl overflow-hidden flex flex-col max-h-[88vh]"
             style={{
@@ -3212,7 +3234,12 @@ export default function CrmDashboardPage() {
       {/* MODAL 3: AI ADMISSION BOT SIMULATOR (Fernly Emerald/Accent)        */}
       {/* ================================================================== */}
       {botModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-center justify-center p-4">
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setBotModalOpen(false);
+          }}
+          className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-center justify-center p-4"
+        >
           <div
             className="w-full max-w-xl rounded-3xl border shadow-xl overflow-hidden flex flex-col max-h-[86vh]"
             style={{
@@ -3390,7 +3417,12 @@ export default function CrmDashboardPage() {
       {/* MODAL 4: ADMIN ENROLL LEAD AS STUDENT (-> POST /api/students)      */}
       {/* ================================================================== */}
       {enrollLead && (
-        <div className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-center justify-center p-4">
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setEnrollLead(null);
+          }}
+          className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-center justify-center p-4"
+        >
           <div
             className="w-full max-w-md rounded-3xl border shadow-xl overflow-hidden"
             style={{

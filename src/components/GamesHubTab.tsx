@@ -2,6 +2,8 @@
 
 import React, { useState, useEffect } from 'react';
 import { useAppStore } from '@/lib/store';
+import { useAuthStore } from '@/lib/authStore';
+import { devWarn } from '@/lib/devLog';
 import {
   GAMES_CATALOG,
   GAME_CATEGORIES,
@@ -11,11 +13,16 @@ import { Search, ListChecks, Play } from 'lucide-react';
 
 export default function GamesHubTab() {
   const { openGame, customGames, applyRemoteGameDeletions, deletedGameIds } = useAppStore();
+  const { currentUser } = useAuthStore();
   const [cloudGames, setCloudGames] = useState<GameItem[]>([]);
   const [selectedCategory, setSelectedCategory] = useState<string>('All Categories (100+)');
   const [searchQuery, setSearchQuery] = useState<string>('');
 
   useEffect(() => {
+    if (!currentUser) {
+      setCloudGames([]);
+      return;
+    }
     // Fetch live games + cloud deletions across all devices
     fetch(`/api/games?t=${Date.now()}`, { cache: 'no-store', credentials: 'include' })
       .then((res) => (res.ok ? res.json() : null))
@@ -28,8 +35,8 @@ export default function GamesHubTab() {
           setCloudGames(data.games);
         }
       })
-      .catch((err) => console.warn('Cloud games fetch notice:', err));
-  }, [applyRemoteGameDeletions]);
+      .catch((err) => devWarn('Cloud games fetch notice:', err));
+  }, [currentUser, applyRemoteGameDeletions]);
 
   // Merge: Cloud games take precedence, then local custom games, then pre-bundled catalog
   const mergedCustom = [...cloudGames, ...(customGames || [])];

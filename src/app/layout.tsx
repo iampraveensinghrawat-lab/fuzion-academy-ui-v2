@@ -1,19 +1,52 @@
 import type { Metadata } from 'next';
 import './globals.css';
+import { ACADEMY_CONFIG } from '@/lib/academyConfig';
+
+const SITE_TITLE = `${ACADEMY_CONFIG.name} — Spoken English, Soft Skills & AI Learning Hub`;
+const SITE_DESCRIPTION = `Premier English Learning Management System featuring 100+ Games Hub, Study Materials, and Faculty Portal in ${ACADEMY_CONFIG.location}.`;
 
 export const metadata: Metadata = {
-  title: 'Fuzion Academy — Spoken English, Soft Skills & AI Learning Hub',
-  description:
-    'Premier English Learning Management System featuring AI Speaking Coach, 100+ Games Hub, Study Materials, and Faculty Portal in Sector-11, Pratap Vihar, Ghaziabad.',
+  metadataBase: new URL(ACADEMY_CONFIG.siteUrl),
+  title: {
+    default: SITE_TITLE,
+    template: `%s | ${ACADEMY_CONFIG.name}`,
+  },
+  description: SITE_DESCRIPTION,
   keywords: [
     'Spoken English',
-    'Fuzion Academy',
+    ACADEMY_CONFIG.name,
     'IELTS Preparation',
     'Soft Skills',
     'AI Speaking Coach',
     'Ghaziabad English Institute',
   ],
-  authors: [{ name: 'Praveen Singh Rawat' }],
+  authors: [{ name: ACADEMY_CONFIG.founder }],
+  icons: {
+    icon: [
+      { url: '/logo/Icon.svg', type: 'image/svg+xml' },
+      { url: '/logo/Icon.png', type: 'image/png' },
+    ],
+    apple: '/logo/Icon.png',
+  },
+  openGraph: {
+    title: SITE_TITLE,
+    description: SITE_DESCRIPTION,
+    url: ACADEMY_CONFIG.siteUrl,
+    siteName: ACADEMY_CONFIG.name,
+    type: 'website',
+    images: [
+      {
+        url: '/logo/Colorful logo.png',
+        alt: `${ACADEMY_CONFIG.name} Logo`,
+      },
+    ],
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: SITE_TITLE,
+    description: SITE_DESCRIPTION,
+    images: ['/logo/Colorful logo.png'],
+  },
 };
 
 export default function RootLayout({

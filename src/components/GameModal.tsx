@@ -3,6 +3,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useAppStore } from '@/lib/store';
 import { useAuthStore } from '@/lib/authStore';
+import { useModalEscape } from '@/lib/useModalEscape';
+import { devWarn } from '@/lib/devLog';
 import { X, Trophy, Maximize2, Minimize2, CheckCircle2, Loader2 } from 'lucide-react';
 
 export default function GameModal() {
@@ -13,6 +15,8 @@ export default function GameModal() {
   const [htmlDoc, setHtmlDoc] = useState<string | null>(null);
   const [loadingGame, setLoadingGame] = useState<boolean>(false);
   const loggedSessionRef = useRef<string | null>(null);
+
+  useModalEscape(Boolean(activePlayingGame), closeGame);
 
   const recordGamePlayed = (game: NonNullable<typeof activePlayingGame>) => {
     if (!currentUser || currentUser.role !== 'student') return;
@@ -71,7 +75,7 @@ export default function GameModal() {
           return () => clearTimeout(gameTimer);
         }
       } catch (e) {
-        console.warn('Data URL decode notice:', e);
+        devWarn('Data URL decode notice:', e);
       }
     }
 
@@ -105,7 +109,12 @@ export default function GameModal() {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-2 sm:p-4 animate-fade-in">
+    <div
+      onClick={(e) => {
+        if (e.target === e.currentTarget) closeGame();
+      }}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-2 sm:p-4 animate-fade-in"
+    >
       <div
         className={`bg-white rounded-2xl shadow-2xl flex flex-col overflow-hidden transition-all duration-300 ${
           isFullscreen ? 'w-full h-full rounded-none' : 'w-full max-w-6xl h-[90vh]'
@@ -156,6 +165,7 @@ export default function GameModal() {
               onClick={() => setIsFullscreen(!isFullscreen)}
               className="p-1.5 rounded-lg hover:bg-white/10 text-indigo-200"
               title="Toggle Fullscreen"
+              aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
             >
               {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
             </button>
@@ -165,6 +175,7 @@ export default function GameModal() {
               onClick={closeGame}
               className="p-1.5 rounded-lg hover:bg-red-500/20 text-red-300 transition-colors"
               title="Close Game"
+              aria-label="Close Game"
             >
               <X className="w-5 h-5" />
             </button>

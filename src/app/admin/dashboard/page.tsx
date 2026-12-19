@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuthStore, UserAccount } from '@/lib/authStore';
 import { useAppStore } from '@/lib/store';
+import { useModalEscape } from '@/lib/useModalEscape';
 import FernlyShell, { FernlyCustomNavItem } from '@/components/FernlyShell';
 import FacultyPortalTab from '@/components/FacultyPortalTab';
 import {
@@ -111,6 +112,14 @@ export default function AdminDashboardPage() {
     { id: 'batch-ielts', name: 'IELTS-Batch', mode: 'online', timing: 'Mon–Sat • 8:00 PM', level: 'IELTS 7.0+ Target' },
   ]);
   const [showCreateBatchModal, setShowCreateBatchModal] = useState(false);
+
+  useModalEscape(
+    Boolean(showCreateModal || showCreateBatchModal),
+    () => {
+      if (showCreateModal) setShowCreateModal(false);
+      else if (showCreateBatchModal) setShowCreateBatchModal(false);
+    }
+  );
   const [newBatchForm, setNewBatchForm] = useState({
     name: '',
     mode: 'hybrid' as 'hybrid' | 'online' | 'offline',
@@ -2449,7 +2458,12 @@ export default function AdminDashboardPage() {
 
       {/* CREATE ACCOUNT MODAL */}
       {showCreateModal && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowCreateModal(false);
+          }}
+          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4"
+        >
           <div
             className="w-full max-w-md rounded-3xl border p-6 space-y-4 shadow-2xl"
             style={{
@@ -2595,7 +2609,12 @@ export default function AdminDashboardPage() {
 
       {/* Create New Batch Modal */}
       {showCreateBatchModal && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowCreateBatchModal(false);
+          }}
+          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4"
+        >
           <div
             className="w-full max-w-md rounded-3xl border p-6 space-y-4 shadow-xl"
             style={{

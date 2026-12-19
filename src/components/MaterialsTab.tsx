@@ -5,6 +5,8 @@ import Link from 'next/link';
 import { STUDY_MATERIALS, StudyMaterial } from '@/lib/materialsData';
 import { useAppStore } from '@/lib/store';
 import { useAuthStore } from '@/lib/authStore';
+import { useModalEscape } from '@/lib/useModalEscape';
+import { devWarn } from '@/lib/devLog';
 import { FileText, Download, Eye, Search, Filter, X, Sparkles, Upload, Plus, CheckCircle, ExternalLink, Trash2, RefreshCw, Loader2, Lock, LogIn } from 'lucide-react';
 
 export default function MaterialsTab() {
@@ -31,6 +33,10 @@ export default function MaterialsTab() {
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!isSignedIn) {
+      setCloudMaterials([]);
+      return;
+    }
     // Fetch live custom study materials from Supabase cloud database
     fetch('/api/materials', { cache: 'no-store', credentials: 'include' })
       .then((res) => (res.ok ? res.json() : null))
@@ -39,11 +45,20 @@ export default function MaterialsTab() {
           setCloudMaterials(data.materials);
         }
       })
-      .catch((err) => console.warn('Cloud materials fetch notice:', err));
-  }, []);
+      .catch((err) => devWarn('Cloud materials fetch notice:', err));
+  }, [isSignedIn]);
 
   // Quick Inline Upload Modal State
   const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
+
+  useModalEscape(
+    Boolean(viewingMaterial || replacingMaterial || isUploadModalOpen),
+    () => {
+      if (viewingMaterial) setViewingMaterial(null);
+      else if (replacingMaterial) setReplacingMaterial(null);
+      else if (isUploadModalOpen) setIsUploadModalOpen(false);
+    }
+  );
   const [modalFile, setModalFile] = useState<File | null>(null);
   const [modalTitle, setModalTitle] = useState('');
   const [modalLevel, setModalLevel] = useState('A1-A2');
@@ -103,7 +118,7 @@ export default function MaterialsTab() {
         credentials: 'include',
       });
     } catch (err: any) {
-      console.warn('Delete material API notice:', err);
+      devWarn('Delete material API notice:', err);
     } finally {
       deleteMaterial(id);
       setCloudMaterials((prev) => prev.filter((m) => m.id !== id));
@@ -406,9 +421,9 @@ export default function MaterialsTab() {
                 <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0 border border-rose-100">
                   <FileText className="w-5 h-5" />
                 </div>
-                <div>
-                  <h3 className="font-bold text-sm text-slate-900 line-clamp-1">{mat.title}</h3>
-                  <p className="text-xs text-slate-500 mt-1 line-clamp-2 leading-relaxed">
+                <div className="min-w-0 flex-1">
+                  <h3 className="font-bold text-sm text-slate-900 break-words line-clamp-2">{mat.title}</h3>
+                  <p className="text-xs text-slate-500 mt-1 break-words line-clamp-2 leading-relaxed">
                     {mat.description}
                   </p>
                 </div>
@@ -477,7 +492,12 @@ export default function MaterialsTab() {
 
       {/* 3. In-Browser PDF Preview Modal */}
       {viewingMaterial && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4 animate-fade-in">
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setViewingMaterial(null);
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4 animate-fade-in"
+        >
           <div className="bg-white rounded-2xl shadow-2xl w-full max-w-5xl h-[90vh] flex flex-col overflow-hidden">
             <div className="bg-[#1a2b6b] text-white p-4 flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -490,7 +510,7 @@ export default function MaterialsTab() {
                     <a
                       href={getPdfUrl(viewingMaterial.filePath, viewingMaterial.fileName, false)}
                       target="_blank"
-                      rel="noreferrer"
+                      rel="noopener noreferrer"
                       className="px-3 py-1 bg-white/10 hover:bg-white/20 text-indigo-100 rounded-lg text-xs font-bold flex items-center gap-1 transition-colors"
                       title="Open in Full Browser Tab"
                     >
@@ -608,7 +628,12 @@ export default function MaterialsTab() {
 
       {/* 4. Upload PDF Modal (Faculty / Admin only) */}
       {isStaff && isUploadModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4 animate-fade-in">
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setIsUploadModalOpen(false);
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4 animate-fade-in"
+        >
           <div className="bg-white rounded-3xl shadow-2xl w-full max-w-lg p-6 sm:p-8 space-y-5">
             <div className="flex items-center justify-between border-b border-gray-100 pb-3">
               <div className="flex items-center gap-2">
@@ -749,7 +774,12 @@ export default function MaterialsTab() {
       )}
       {/* 5. Replace PDF Material Modal */}
       {replacingMaterial && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4 animate-fade-in">
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setReplacingMaterial(null);
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4 animate-fade-in"
+        >
           <div className="bg-white rounded-3xl shadow-2xl w-full max-w-lg p-6 sm:p-8 space-y-6">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2.5">

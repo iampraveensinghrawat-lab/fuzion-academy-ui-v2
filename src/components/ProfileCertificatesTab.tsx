@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { useAppStore, FeePaymentRecord } from '@/lib/store';
 import { useAuthStore } from '@/lib/authStore';
 import ProfilePhotoPicker from '@/components/ProfilePhotoPicker';
+import { ACADEMY_CONFIG } from '@/lib/academyConfig';
 import {
   Award,
   Download,
@@ -301,7 +302,7 @@ export default function ProfileCertificatesTab() {
             <div className="space-y-3">
               {feeHistory.length === 0 ? (
                 <div className="p-4 bg-gray-50/80 border border-dashed border-gray-200 rounded-2xl text-xs text-gray-500 text-center">
-                  No fee payment entries updated yet. Please contact Fuzion Academy faculty or helpline 9582774387 for receipts.
+                  No fee payment entries updated yet. Please contact {ACADEMY_CONFIG.name} faculty or helpline {ACADEMY_CONFIG.helpline} for receipts.
                 </div>
               ) : (
                 feeHistory.map((item) => (

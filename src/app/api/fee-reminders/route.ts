@@ -3,6 +3,7 @@ import { readPrivateJson, writePrivateJson } from '@/lib/security/privateStorage
 import { getSessionFromRequest } from '@/lib/security/session';
 import { getCloudRegistry } from '@/lib/serverSyncRegistry';
 import { safeErrorResponse } from '@/lib/security/errorHandler';
+import { ACADEMY_CONFIG } from '@/lib/academyConfig';
 
 export const dynamic = 'force-dynamic';
 
@@ -223,7 +224,7 @@ export async function POST(req: NextRequest) {
       feeStatus === 'Partial' ? 'Partial Tuition Fee Reminder' : 'Pending Tuition Fee Reminder';
     const message =
       customMessage ||
-      `Your tuition fee status is currently ${feeStatus}. Please clear your pending dues at the earliest or contact Fuzion Academy helpline (9582774387).`;
+      `Your tuition fee status is currently ${feeStatus}. Please clear your pending dues at the earliest or contact ${ACADEMY_CONFIG.name} helpline (${ACADEMY_CONFIG.helpline}).`;
 
     const created = await withLock(async () => {
       const existing = await readReminders(true, true);

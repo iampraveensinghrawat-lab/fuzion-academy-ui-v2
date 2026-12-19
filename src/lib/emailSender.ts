@@ -1,4 +1,5 @@
 import nodemailer from 'nodemailer';
+import { ACADEMY_CONFIG } from '@/lib/academyConfig';
 
 export interface EmailDeliveryResult {
   sent: boolean;
@@ -54,8 +55,8 @@ export async function sendPasswordResetEmail(params: {
     '',
     'If you did not request this, you can safely ignore this email.',
     '',
-    'Fuzion Academy • Sector-11, Pratap Vihar, Ghaziabad',
-    'Helpline: 9582774387',
+    `${ACADEMY_CONFIG.name} • ${ACADEMY_CONFIG.location}`,
+    `Helpline: ${ACADEMY_CONFIG.helpline}`,
   ].join('\n');
 
   const htmlBody = `
@@ -78,7 +79,7 @@ export async function sendPasswordResetEmail(params: {
         <p style="margin: 0 0 20px; word-break: break-all; font-size: 12px; color: #4f46e5;">${safeUrl}</p>
         <hr style="border: none; border-top: 1px solid #e2e8f0; margin: 20px 0;" />
         <p style="margin: 0; color: #64748b; font-size: 11px;">
-          If you did not request a password reset, please ignore this email. Need help? Call 9582774387.
+          If you did not request a password reset, please ignore this email. Need help? Call ${ACADEMY_CONFIG.helpline}.
         </p>
       </div>
     </div>

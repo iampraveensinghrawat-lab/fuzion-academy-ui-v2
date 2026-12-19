@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import FernlyShell from '@/components/FernlyShell';
@@ -48,19 +48,18 @@ export default function StudentDashboardPage() {
   const router = useRouter();
   const { activeTab } = useAppStore();
   const { currentUser } = useAuthStore();
-  const hadUserRef = useRef(false);
+  const [authChecked, setAuthChecked] = useState(false);
 
   useEffect(() => {
-    if (currentUser) {
-      if (currentUser.role !== 'student') {
-        router.replace('/auth/student/login');
-        return;
-      }
-      hadUserRef.current = true;
-    } else if (hadUserRef.current) {
-      router.push('/auth/student/login');
+    setAuthChecked(true);
+  }, []);
+
+  useEffect(() => {
+    if (!authChecked) return;
+    if (!currentUser || currentUser.role !== 'student') {
+      router.replace('/auth/student/login');
     }
-  }, [currentUser, router]);
+  }, [authChecked, currentUser, router]);
 
   useEffect(() => {
     if (!currentUser || currentUser.role !== 'student' || currentUser.studentCode) return;
@@ -84,10 +83,23 @@ export default function StudentDashboardPage() {
       })
       .catch(() => {});
 
-    return () => {
+  return () => {
       cancelled = true;
     };
   }, [currentUser]);
+
+  if (!authChecked || currentUser?.role !== 'student') {
+    return (
+      <main className="min-h-screen w-full flex items-center justify-center bg-[#F7F6F3] dark:bg-[#0A0E0B] text-[#131A15] dark:text-[#E7EEE9] p-6">
+        <div className="rounded-3xl border border-[#E3E7E4] dark:border-[#243029] bg-white dark:bg-[#172019] px-7 py-6 text-center shadow-sm space-y-2">
+          <p className="text-sm font-bold">Verifying Student Session...</p>
+          <p className="text-xs text-[#646D67] dark:text-[#9BA69F]">
+            Redirecting to Student Login if not signed in.
+          </p>
+        </div>
+      </main>
+    );
+  }
 
   return (
     <>

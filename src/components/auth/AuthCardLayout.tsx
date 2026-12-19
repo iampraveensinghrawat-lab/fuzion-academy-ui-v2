@@ -3,6 +3,7 @@
 import React from 'react';
 import Link from 'next/link';
 import { motion } from 'framer-motion';
+import { ACADEMY_CONFIG } from '@/lib/academyConfig';
 import {
   ArrowLeft,
   Phone,
@@ -147,14 +148,14 @@ export default function AuthCardLayout({
         <div className="relative z-10 pt-5 border-t border-white/15 flex flex-wrap items-center justify-between gap-3 text-xs text-white/80">
           <span className="inline-flex items-center gap-1.5">
             <MapPin className="w-3.5 h-3.5 shrink-0" />
-            <span>Sector-11, Pratap Vihar, Ghaziabad</span>
+            <span>{ACADEMY_CONFIG.location}</span>
           </span>
           <a
-            href="tel:9582774387"
+            href={ACADEMY_CONFIG.helplineTel}
             className="inline-flex items-center gap-1.5 font-semibold text-white hover:underline"
           >
             <Phone className="w-3.5 h-3.5 shrink-0" />
-            <span>9582774387 &bull; Praveen Sir</span>
+            <span>{ACADEMY_CONFIG.helpline} &bull; Praveen Sir</span>
           </a>
         </div>
       </aside>
@@ -190,9 +191,9 @@ export default function AuthCardLayout({
 
         {/* Subtle Footer Note */}
         <p className="text-[11px] text-[#646D67] dark:text-[#9BA69F] text-center lg:text-left">
-          Founded by Praveen Singh Rawat &bull; Need help signing in? Call{' '}
-          <a href="tel:9582774387" className="font-semibold underline">
-            9582774387
+          Founded by {ACADEMY_CONFIG.founder} &bull; Need help signing in? Call{' '}
+          <a href={ACADEMY_CONFIG.helplineTel} className="font-semibold underline">
+            {ACADEMY_CONFIG.helpline}
           </a>
         </p>
       </main>

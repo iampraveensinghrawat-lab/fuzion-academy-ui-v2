@@ -2,6 +2,7 @@
 
 import { useEffect } from 'react';
 import { useAppStore } from '@/lib/store';
+import { useAuthStore } from '@/lib/authStore';
 
 /**
  * Keeps student records synchronized across all devices and sessions
@@ -9,8 +10,10 @@ import { useAppStore } from '@/lib/store';
  */
 export function useStudentRealtimeSync() {
   const { reconcileStudentsFromServer, applyRemoteStudentDeletions } = useAppStore();
+  const currentUser = useAuthStore((s) => s.currentUser);
 
   useEffect(() => {
+    if (!currentUser) return;
     const syncAll = async () => {
       try {
         const res = await fetch(`/api/students?t=${Date.now()}`, {
@@ -50,5 +53,5 @@ export function useStudentRealtimeSync() {
       document.removeEventListener('visibilitychange', onVisibility);
       clearInterval(interval);
     };
-  }, [reconcileStudentsFromServer, applyRemoteStudentDeletions]);
+  }, [currentUser, reconcileStudentsFromServer, applyRemoteStudentDeletions]);
 }

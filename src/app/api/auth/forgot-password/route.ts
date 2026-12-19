@@ -5,6 +5,7 @@ import { getCloudRegistry } from '@/lib/serverSyncRegistry';
 import { checkAccountBackoff, recordAuthAttempt } from '@/lib/security/rateLimit';
 import { isEmailDeliveryConfigured, sendPasswordResetEmail } from '@/lib/emailSender';
 import { computePasswordTag, signPasswordResetToken } from '@/lib/security/resetToken';
+import { ACADEMY_CONFIG } from '@/lib/academyConfig';
 
 const GENERIC_RESET_RESPONSE =
   'If an active account exists for this email, a password reset link has been sent. Please check your Inbox and Spam folder.';
@@ -101,7 +102,7 @@ export async function POST(req: Request) {
       return NextResponse.json(
         {
           error:
-            'Automated password reset emails are currently unavailable while email service setup is pending. Please contact Fuzion Academy Helpline at 9582774387 for instant assistance.',
+            `Automated password reset emails are currently unavailable while email service setup is pending. Please contact ${ACADEMY_CONFIG.name} Helpline at ${ACADEMY_CONFIG.helpline} for instant assistance.`,
           needsEmailConfig: true,
         },
         { status: 503 }

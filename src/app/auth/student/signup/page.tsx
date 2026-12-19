@@ -64,6 +64,7 @@ export default function StudentSignUpPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isLoading) return;
     setErrorMessage('');
     setSuccessMessage('');
 
@@ -153,7 +154,6 @@ export default function StudentSignUpPage() {
           }),
         }).catch(() => {});
 
-        setIsLoading(false);
         setSuccessMessage(res.message);
         setTimeout(() => {
           router.push('/student/dashboard');
@@ -258,6 +258,7 @@ export default function StudentSignUpPage() {
               <button
                 type="button"
                 onClick={() => setShowPassword(!showPassword)}
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
                 className="p-1 text-gray-400 absolute right-2.5 top-1/2 -translate-y-1/2"
               >
                 {showPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}

@@ -8,6 +8,7 @@ import { useAuthStore } from '@/lib/authStore';
 import NotificationBell from '@/components/NotificationBell';
 import ProfilePhotoPicker from '@/components/ProfilePhotoPicker';
 import { FEATURE_FLAGS } from '@/lib/featureFlags';
+import { ACADEMY_CONFIG } from '@/lib/academyConfig';
 import {
   LayoutDashboard,
   Gamepad2,
@@ -72,7 +73,7 @@ const ACADEMY_FAQS = [
   },
   {
     q: 'How do I join Live Hybrid Batches in Ghaziabad or online?',
-    a: 'Call our academic helpline on 9582774387 or click Book Free Demo in the sidebar to schedule a free assessment at Sector-11, Pratap Vihar, Ghaziabad or online.',
+    a: `Call our academic helpline on ${ACADEMY_CONFIG.helpline} or click Book Free Demo in the sidebar to schedule a free assessment at ${ACADEMY_CONFIG.location} or online.`,
   },
 ];
 
@@ -291,6 +292,14 @@ export default function FernlyShell({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    window.dispatchEvent(new CustomEvent('fuzion-mobile-drawer', { detail: { open: mobileMoreOpen } }));
+    return () => {
+      window.dispatchEvent(new CustomEvent('fuzion-mobile-drawer', { detail: { open: false } }));
+    };
+  }, [mobileMoreOpen]);
+
   const handleSelectAccent = (nextAccent: AccentId) => {
     setAccent(nextAccent);
     if (typeof document !== 'undefined') {
@@ -328,6 +337,11 @@ export default function FernlyShell({
   };
 
   useEffect(() => {
+    if (!currentUser) {
+      setLiveQuizzes([]);
+      setQuizzesLoading(false);
+      return;
+    }
     let active = true;
     setQuizzesLoading(true);
     fetch('/api/quizzes', { cache: 'no-store', credentials: 'include' })
@@ -347,7 +361,7 @@ export default function FernlyShell({
     return () => {
       active = false;
     };
-  }, [currentUser?.batch, studentBatch]);
+  }, [currentUser, studentBatch]);
 
   const showFacultyPortal =
     currentUser?.role === 'teacher' || currentUser?.role === 'admin';
@@ -424,7 +438,7 @@ export default function FernlyShell({
   return (
     <MotionConfig reducedMotion="user">
     <div
-      className="min-h-screen w-full flex flex-col md:flex-row md:p-3.5 transition-colors bg-[#EAEAE6] dark:bg-[#070908]"
+      className="min-h-screen w-full flex flex-col lg:flex-row lg:p-3.5 transition-colors bg-[#EAEAE6] dark:bg-[#070908]"
       style={{ color: 'var(--fernly-text)' }}
     >
       {/* DESKTOP FIXED CURVED LEFT SIDEBAR (220px) */}
@@ -432,7 +446,7 @@ export default function FernlyShell({
         initial={{ opacity: 0, x: -24 }}
         animate={{ opacity: 1, x: 0 }}
         transition={{ duration: 0.65, ease: [0.22, 1, 0.36, 1] }}
-        className="hidden md:flex fixed top-3.5 bottom-3.5 left-3.5 z-30 w-[220px] flex-col justify-between rounded-3xl border px-3.5 py-4 shadow-xs transition-colors no-print"
+        className="hidden lg:flex fixed top-3.5 bottom-3.5 left-3.5 z-30 w-[220px] flex-col justify-between rounded-3xl border px-3.5 py-4 shadow-xs transition-colors no-print"
         style={{
           backgroundColor: 'var(--fernly-surface)',
           borderColor: 'var(--fernly-border)',
@@ -683,7 +697,7 @@ export default function FernlyShell({
                 </button>
               ) : (
                 <a
-                  href="tel:9582774387"
+                  href={ACADEMY_CONFIG.helplineTel}
                   className="w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-sm font-medium text-white transition-opacity hover:opacity-95"
                   style={{ backgroundColor: 'var(--fernly-accent)' }}
                 >
@@ -697,13 +711,13 @@ export default function FernlyShell({
       </motion.aside>
 
       {/* MAIN WORKSPACE COLUMN (offset 234px on desktop for floating 220px sidebar + gap) */}
-      <div className="flex-1 min-w-0 flex flex-col md:pl-[234px] gap-3 sm:gap-3.5 p-2 sm:p-3 md:p-0 pb-24 md:pb-0">
+      <div className="flex-1 min-w-0 flex flex-col lg:pl-[234px] gap-3 sm:gap-3.5 p-2 sm:p-3 lg:p-0 pb-24 lg:pb-0">
         {/* FLOATING CURVED TOP UTILITY BAR */}
         <motion.header
           initial={{ opacity: 0, y: -14 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1], delay: 0.06 }}
-          className="sticky top-0 sm:top-3.5 z-20 h-14 sm:h-16 rounded-2xl sm:rounded-3xl border px-2.5 sm:px-6 flex items-center justify-between gap-2 sm:gap-3 shadow-2xs transition-colors no-print"
+          className="sticky top-0 sm:top-3.5 z-20 h-14 sm:h-16 rounded-2xl sm:rounded-3xl border px-2 sm:px-6 flex items-center justify-between gap-1.5 sm:gap-3 shadow-2xs transition-colors no-print"
           style={{
             backgroundColor: 'var(--fernly-surface)',
             borderColor: 'var(--fernly-border)',
@@ -713,7 +727,7 @@ export default function FernlyShell({
           <button
             type="button"
             onClick={() => navigateToTab('dashboard')}
-            className="flex md:hidden items-center gap-2 shrink-0"
+            className="flex lg:hidden items-center gap-2 shrink-0"
             aria-label="Fuzion Academy Home"
           >
             <div
@@ -732,10 +746,10 @@ export default function FernlyShell({
           </button>
 
           {/* Search Input with Cmd+F badge */}
-          <div ref={searchBoxRef} className="relative flex-1 max-w-md">
+          <div ref={searchBoxRef} className="relative flex-1 min-w-[96px] max-w-md">
             <form onSubmit={handleSearchSubmit}>
               <Search
-                className="w-3.5 h-3.5 sm:w-4 sm:h-4 absolute left-3 sm:left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                className="w-3.5 h-3.5 sm:w-4 sm:h-4 absolute left-2.5 sm:left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
                 style={{ color: 'var(--fernly-text-muted)' }}
               />
               <input
@@ -749,7 +763,7 @@ export default function FernlyShell({
                 }}
                 onFocus={() => setSearchFocused(true)}
                 placeholder={searchPlaceholder}
-                className="w-full pl-8 sm:pl-9 pr-3 sm:pr-14 py-1.5 sm:py-2 rounded-xl border text-xs sm:text-sm font-normal focus:outline-none transition-colors"
+                className="w-full pl-7 sm:pl-9 pr-2 sm:pr-14 py-1.5 sm:py-2 rounded-xl border text-xs sm:text-sm font-normal focus:outline-none transition-colors"
                 style={{
                   backgroundColor: 'var(--fernly-canvas)',
                   borderColor: 'var(--fernly-border)',
@@ -934,11 +948,12 @@ export default function FernlyShell({
             ) : (
               <Link
                 href="/auth"
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-bold text-white shadow-sm transition-opacity hover:opacity-95"
+                className="inline-flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-full text-[11px] sm:text-xs font-bold text-white shadow-sm transition-opacity hover:opacity-95 whitespace-nowrap shrink-0"
                 style={{ backgroundColor: 'var(--fernly-accent)' }}
               >
-                <LogIn className="w-3.5 h-3.5" />
-                <span>Login / Portals</span>
+                <LogIn className="w-3.5 h-3.5 shrink-0" />
+                <span className="sm:hidden">Portals</span>
+                <span className="hidden sm:inline">Login / Portals</span>
               </Link>
             )}
           </div>
@@ -1520,17 +1535,17 @@ export default function FernlyShell({
                   <p className="text-xs text-zinc-300 flex items-center gap-1.5">
                     <MapPin className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                     <span>
-                      Sector-11, Pratap Vihar, Ghaziabad • Founder: Praveen Singh Rawat
+                      {ACADEMY_CONFIG.location} • Founder: {ACADEMY_CONFIG.founder}
                     </span>
                   </p>
                 </div>
                 <a
-                  href="tel:9582774387"
+                  href={ACADEMY_CONFIG.helplineTel}
                   className="relative z-10 inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl text-xs font-extrabold text-white shrink-0 shadow-sm hover:opacity-95"
                   style={{ backgroundColor: 'var(--fernly-accent)' }}
                 >
                   <Phone className="w-4 h-4" />
-                  <span>Call 9582774387</span>
+                  <span>Call {ACADEMY_CONFIG.helpline}</span>
                 </a>
               </div>
 
@@ -1582,8 +1597,8 @@ export default function FernlyShell({
         </main>
       </div>
 
-      {/* MOBILE COLLAPSIBLE BOTTOM NAV (<768px) */}
-      <div className="md:hidden fixed bottom-0 inset-x-0 z-40 no-print">
+      {/* MOBILE & TABLET COLLAPSIBLE BOTTOM NAV (<1024px) */}
+      <div className="lg:hidden fixed bottom-0 inset-x-0 z-40 no-print">
         {mobileMoreOpen && (
           <div
             className="mx-3 mb-2 rounded-2xl border p-3 shadow-xl space-y-2"
@@ -1670,21 +1685,43 @@ export default function FernlyShell({
                 <span>Help</span>
               </button>
             </div>
-            <a
-              href="tel:9582774387"
-              className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl bg-[#111614] text-white text-xs font-bold"
-            >
-              <span className="flex items-center gap-1.5">
-                <Sparkles className="w-3.5 h-3.5" style={{ color: 'var(--fernly-accent-text)' }} />
-                Live Hybrid Batches
-              </span>
-              <span
-                className="px-2.5 py-1 rounded-lg text-[11px]"
-                style={{ backgroundColor: 'var(--fernly-accent)' }}
+            {promoCard?.onCtaClick ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMoreOpen(false);
+                  promoCard.onCtaClick?.();
+                }}
+                className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl bg-[#111614] text-white text-xs font-bold cursor-pointer"
               >
-                Book Free Demo
-              </span>
-            </a>
+                <span className="flex items-center gap-1.5">
+                  <Sparkles className="w-3.5 h-3.5" style={{ color: 'var(--fernly-accent-text)' }} />
+                  {promoCard.badge}
+                </span>
+                <span
+                  className="px-2.5 py-1 rounded-lg text-[11px]"
+                  style={{ backgroundColor: 'var(--fernly-accent)' }}
+                >
+                  {promoCard.ctaLabel}
+                </span>
+              </button>
+            ) : (
+              <a
+                href={ACADEMY_CONFIG.helplineTel}
+                className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl bg-[#111614] text-white text-xs font-bold"
+              >
+                <span className="flex items-center gap-1.5">
+                  <Sparkles className="w-3.5 h-3.5" style={{ color: 'var(--fernly-accent-text)' }} />
+                  Live Hybrid Batches
+                </span>
+                <span
+                  className="px-2.5 py-1 rounded-lg text-[11px]"
+                  style={{ backgroundColor: 'var(--fernly-accent)' }}
+                >
+                  Book Free Demo
+                </span>
+              </a>
+            )}
           </div>
         )}
 
