@@ -284,7 +284,7 @@ export default function FacultyPortalTab() {
         }
       })
       .catch(() => {});
-  }, []);
+  }, [addMaterial, applyRemoteGameDeletions]);
 
   const handleCreateQuiz = async () => {
     if (!quizTitle.trim()) return;

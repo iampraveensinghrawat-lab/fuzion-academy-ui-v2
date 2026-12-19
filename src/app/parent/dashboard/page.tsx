@@ -161,7 +161,7 @@ export default function ParentDashboardPage() {
       return;
     }
     loadChildren();
-  }, [currentUser?.email, currentUser?.role, loadChildren]);
+  }, [currentUser, loadChildren]);
 
   const linkedStudents: LinkedChildProfile[] = useMemo(() => {
     const byCode = new Map<string, LinkedChildProfile>();

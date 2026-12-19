@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import { useAppStore } from '@/lib/store';
@@ -203,7 +203,7 @@ export default function FernlyShell({
 
     const interval = setInterval(sendHeartbeat, 30000);
     return () => clearInterval(interval);
-  }, [currentUser?.id, currentUser?.role, currentUser?.studentCode, currentUser?.email, currentUser?.name]);
+  }, [currentUser]);
 
   const handleLogQuizScore = async (quiz: any) => {
     if (!currentUser) return;
@@ -320,21 +320,22 @@ export default function FernlyShell({
     });
   };
 
-  const navigateToTab = (
-    tab: 'dashboard' | 'games' | 'speaking' | 'materials' | 'leaderboard' | 'profile' | 'faculty'
-  ) => {
-    setShellView('tab');
-    setActiveTab(tab);
-    setMobileMoreOpen(false);
-    setSearchFocused(false);
-  };
+  const navigateToTab = useCallback(
+    (tab: 'dashboard' | 'games' | 'speaking' | 'materials' | 'leaderboard' | 'profile' | 'faculty') => {
+      setShellView('tab');
+      setActiveTab(tab);
+      setMobileMoreOpen(false);
+      setSearchFocused(false);
+    },
+    [setActiveTab]
+  );
 
-  const openShellView = (view: 'quizzes' | 'settings' | 'help', subTab?: SettingsSubTab) => {
+  const openShellView = useCallback((view: 'quizzes' | 'settings' | 'help', subTab?: SettingsSubTab) => {
     if (subTab) setSettingsSubTab(subTab);
     setShellView(view);
     setMobileMoreOpen(false);
     setSearchFocused(false);
-  };
+  }, []);
 
   useEffect(() => {
     if (!currentUser) {
@@ -399,7 +400,7 @@ export default function FernlyShell({
       { id: 'settings', label: 'Settings & Theme Appearance', category: 'General', action: () => openShellView('settings', 'appearance') },
       { id: 'help', label: 'Help & Academy Helpline', category: 'General', action: () => openShellView('help') },
     ],
-    [showFacultyPortal]
+    [showFacultyPortal, navigateToTab, openShellView]
   );
 
   const filteredQuickJumps = useMemo(() => {

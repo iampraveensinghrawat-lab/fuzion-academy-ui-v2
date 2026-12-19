@@ -369,7 +369,7 @@ export default function DashboardTab() {
       window.removeEventListener('focus', loadActivity);
       window.removeEventListener('fuzion-activity-updated', onUpdated);
     };
-  }, [currentUser?.id, currentUser?.role, currentUser?.studentCode, currentUser?.email]);
+  }, [currentUser]);
 
   const handleDismissFeeReminder = () => {
     if (!feeReminder) return;
