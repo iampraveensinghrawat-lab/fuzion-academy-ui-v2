@@ -9,6 +9,7 @@ import { STUDY_MATERIALS } from '@/lib/materialsData';
 import { FEATURE_FLAGS } from '@/lib/featureFlags';
 import { ACADEMY_CONFIG } from '@/lib/academyConfig';
 import GoogleBusinessCard from '@/components/GoogleBusinessCard';
+import ShareAchievementModal from '@/components/ShareAchievementModal';
 import {
   DASHBOARD_WIDGET_META,
   DEFAULT_DASHBOARD_LAYOUT,
@@ -49,6 +50,7 @@ import {
   ChevronUp,
   ChevronDown,
   Maximize2,
+  Share2,
 } from 'lucide-react';
 
 function formatDuration(totalSeconds: number): string {
@@ -229,6 +231,7 @@ export default function DashboardTab() {
   // Interactive Time Tracker state
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [timerRunning, setTimerRunning] = useState(false);
+  const [shareCardOpen, setShareCardOpen] = useState(false);
 
   // Fee Reminder Alert state (sent by Admin / Faculty)
   const [feeReminder, setFeeReminder] = useState<{
@@ -701,13 +704,21 @@ export default function DashboardTab() {
           </MagneticButton>
           <button
             type="button"
+            onClick={() => setShareCardOpen(true)}
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-full bg-white dark:bg-[#141A18] border border-slate-200/90 dark:border-white/15 text-slate-800 dark:text-slate-100 text-xs sm:text-sm font-medium hover:border-slate-300 dark:hover:border-white/30 transition-colors cursor-pointer"
+          >
+            <Share2 className="w-4 h-4 shrink-0" style={{ color: 'var(--accent, #0F5132)' }} />
+            <span>Share Card</span>
+          </button>
+          <button
+            type="button"
             onClick={() => setIsCustomizing((prev) => !prev)}
             style={
               isCustomizing
                 ? { backgroundColor: 'var(--accent, #0F5132)', borderColor: 'var(--accent, #0F5132)' }
                 : undefined
             }
-            className={`col-span-2 sm:col-span-1 w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-full border text-xs sm:text-sm font-medium transition-colors cursor-pointer ${
+            className={`w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-full border text-xs sm:text-sm font-medium transition-colors cursor-pointer ${
               isCustomizing
                 ? 'text-white shadow-xs hover:opacity-95'
                 : 'bg-white dark:bg-[#141A18] border-slate-200/90 dark:border-white/15 text-slate-800 dark:text-slate-100 hover:border-slate-300 dark:hover:border-white/30'
@@ -1787,6 +1798,18 @@ export default function DashboardTab() {
           );
         })}
       </div>
+
+      <ShareAchievementModal
+        isOpen={shareCardOpen}
+        onClose={() => setShareCardOpen(false)}
+        variant="milestone"
+        studentName={displayName}
+        cefrLevel={displayCefr}
+        xp={displayXp}
+        level={displayLevel}
+        streak={displayStreak}
+        batch={displayBatch}
+      />
     </div>
   );
 }
