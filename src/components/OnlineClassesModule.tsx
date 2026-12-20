@@ -41,6 +41,7 @@ import {
   X,
 } from 'lucide-react';
 import { useAuthStore } from '@/lib/authStore';
+import { FEATURE_FLAGS } from '@/lib/featureFlags';
 import { useModalEscape } from '@/lib/useModalEscape';
 
 type MeetingProvider = 'google_meet' | 'zoom';
@@ -192,6 +193,7 @@ export default function OnlineClassesModule({
 }: OnlineClassesModuleProps) {
   const { currentUser } = useAuthStore();
   const isStaff = mode === 'teacher' || mode === 'admin';
+  const oauthEnabled = FEATURE_FLAGS.ONLINE_CLASSES_OAUTH_ENABLED;
 
   const [meetings, setMeetings] = useState<MeetingItem[]>([]);
   const [integrations, setIntegrations] = useState<IntegrationDTO[]>([]);
@@ -259,7 +261,7 @@ export default function OnlineClassesModule({
 
   // Read OAuth redirect notices cleanly from URL query params
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    if (!oauthEnabled || typeof window === 'undefined') return;
     const params = new URLSearchParams(window.location.search);
     const oauth = params.get('oauth');
     const oauthErr = params.get('oauth_error');
@@ -284,7 +286,7 @@ export default function OnlineClassesModule({
       setShowSettings(true);
       setShowSetupDocs(oauthErr.includes('not_configured'));
     }
-  }, []);
+  }, [oauthEnabled]);
 
   const loadData = useCallback(async () => {
     if (!currentUser) return;
@@ -303,7 +305,7 @@ export default function OnlineClassesModule({
         if (data?.storageMode) setStorageMode(String(data.storageMode));
       }
 
-      if (isStaff) {
+      if (isStaff && oauthEnabled) {
         const intRes = await fetch(`/api/online-classes/integrations?t=${ts}`, {
           cache: 'no-store',
           credentials: 'include',
@@ -320,7 +322,7 @@ export default function OnlineClassesModule({
     } finally {
       setLoading(false);
     }
-  }, [currentUser, isStaff]);
+  }, [currentUser, isStaff, oauthEnabled]);
 
   useEffect(() => {
     if (!currentUser) return;
@@ -708,7 +710,9 @@ export default function OnlineClassesModule({
               {mode === 'admin'
                 ? 'Master Online Classes'
                 : mode === 'teacher'
-                ? 'Live Classes & Sync'
+                ? oauthEnabled
+                  ? 'Live Classes & Sync'
+                  : 'Live Classes'
                 : 'My Assigned Classes'}
             </span>
             {storageMode === 'private_storage' && isStaff && (
@@ -728,7 +732,9 @@ export default function OnlineClassesModule({
             {mode === 'admin'
               ? 'Monitor scheduled, live, and upcoming Zoom & Google Meet classes across all faculty.'
               : mode === 'teacher'
-              ? 'Connect Zoom & Google Calendar, sync upcoming classes, and share them with specific batches or students.'
+              ? oauthEnabled
+                ? 'Connect Zoom & Google Calendar, sync upcoming classes, and share them with specific batches or students.'
+                : 'Schedule Google Meet & Zoom classes manually and share them with specific batches or students.'
               : 'View live and upcoming Zoom & Google Meet sessions shared with you or your batch.'}
           </p>
         </div>
@@ -736,33 +742,37 @@ export default function OnlineClassesModule({
         <div className="flex flex-wrap items-center gap-2">
           {isStaff && (
             <>
-              <button
-                type="button"
-                onClick={() => setShowSettings((v) => !v)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border text-xs sm:text-sm font-semibold hover:opacity-90 transition-opacity cursor-pointer"
-                style={{
-                  backgroundColor: showSettings ? 'var(--fernly-accent-soft)' : 'var(--fernly-surface)',
-                  borderColor: 'var(--fernly-border)',
-                  color: showSettings ? 'var(--fernly-accent-text)' : 'var(--fernly-text)',
-                }}
-              >
-                <Settings2 className="w-4 h-4" />
-                <span>Integrations &amp; OAuth</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleSyncNow()}
-                disabled={syncing}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border text-xs sm:text-sm font-semibold hover:opacity-90 transition-opacity disabled:opacity-60 cursor-pointer"
-                style={{
-                  backgroundColor: 'var(--fernly-surface)',
-                  borderColor: 'var(--fernly-border)',
-                  color: 'var(--fernly-text)',
-                }}
-              >
-                <RefreshCw className={`w-4 h-4 ${syncing ? 'animate-spin' : ''}`} />
-                <span>{syncing ? 'Syncing...' : 'Sync Now'}</span>
-              </button>
+              {oauthEnabled && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setShowSettings((v) => !v)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border text-xs sm:text-sm font-semibold hover:opacity-90 transition-opacity cursor-pointer"
+                    style={{
+                      backgroundColor: showSettings ? 'var(--fernly-accent-soft)' : 'var(--fernly-surface)',
+                      borderColor: 'var(--fernly-border)',
+                      color: showSettings ? 'var(--fernly-accent-text)' : 'var(--fernly-text)',
+                    }}
+                  >
+                    <Settings2 className="w-4 h-4" />
+                    <span>Integrations &amp; OAuth</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSyncNow()}
+                    disabled={syncing}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border text-xs sm:text-sm font-semibold hover:opacity-90 transition-opacity disabled:opacity-60 cursor-pointer"
+                    style={{
+                      backgroundColor: 'var(--fernly-surface)',
+                      borderColor: 'var(--fernly-border)',
+                      color: 'var(--fernly-text)',
+                    }}
+                  >
+                    <RefreshCw className={`w-4 h-4 ${syncing ? 'animate-spin' : ''}`} />
+                    <span>{syncing ? 'Syncing...' : 'Sync Now'}</span>
+                  </button>
+                </>
+              )}
               <button
                 type="button"
                 onClick={() => {
@@ -840,7 +850,7 @@ export default function OnlineClassesModule({
       </div>
 
       {/* OAuth 2.0 Settings Panel (Teacher & Admin) */}
-      {isStaff && showSettings && (
+      {isStaff && oauthEnabled && showSettings && (
         <div
           className="rounded-3xl border p-5 space-y-4"
           style={{ backgroundColor: 'var(--fernly-surface)', borderColor: 'var(--fernly-border)' }}
@@ -1452,7 +1462,9 @@ export default function OnlineClassesModule({
             <p className="text-xs max-w-md mx-auto" style={{ color: 'var(--fernly-text-muted)' }}>
               {mode === 'student'
                 ? 'When your teacher shares a Zoom or Google Meet class with you or your batch, it will appear here automatically with a Join Class button.'
-                : 'Click "Schedule / Add Class" to add a Google Meet or Zoom link immediately, or connect your account in "Integrations & OAuth" to auto-sync.'}
+                : oauthEnabled
+                ? 'Click "Schedule / Add Class" to add a Google Meet or Zoom link immediately, or connect your account in "Integrations & OAuth" to auto-sync.'
+                : 'Click "Schedule / Add Class" to add a Google Meet or Zoom link manually and share it with your students or batches.'}
             </p>
           </div>
         )}
