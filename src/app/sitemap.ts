@@ -11,6 +11,12 @@ export default function sitemap(): MetadataRoute.Sitemap {
       priority: 1,
     },
     {
+      url: `${ACADEMY_CONFIG.siteUrl}/level-test`,
+      lastModified,
+      changeFrequency: 'weekly',
+      priority: 0.9,
+    },
+    {
       url: `${ACADEMY_CONFIG.siteUrl}/auth`,
       lastModified,
       changeFrequency: 'monthly',

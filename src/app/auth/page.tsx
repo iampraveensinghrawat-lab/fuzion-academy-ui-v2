@@ -145,8 +145,16 @@ export default function AuthPortalsPage() {
 
       {/* RIGHT PANEL — WARM IVORY PORTAL SELECTOR (7/12 cols) */}
       <main className="lg:col-span-7 flex flex-col justify-between px-5 py-7 sm:px-10 sm:py-10 lg:px-14 lg:py-12">
-        {/* Top Bar with Back Home Pill */}
-        <div className="flex items-center justify-end gap-3">
+        {/* Top Bar with Free Level Test & Back Home Pills */}
+        <div className="flex flex-wrap items-center justify-end gap-2.5">
+          <Link
+            href="/level-test"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold text-white shadow-2xs transition-opacity hover:opacity-95"
+            style={{ backgroundColor: 'var(--accent, #0F5132)' }}
+          >
+            <GraduationCap className="w-3.5 h-3.5" />
+            <span>Free English Level Test</span>
+          </Link>
           <Link
             href="/"
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-white dark:bg-[#172019] border border-[#E3E7E4] dark:border-[#243029] text-xs font-semibold text-[#131A15] dark:text-[#E7EEE9] hover:border-[#0F5132] dark:hover:border-emerald-500/40 shadow-2xs transition-colors"

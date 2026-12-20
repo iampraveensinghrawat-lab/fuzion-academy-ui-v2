@@ -290,7 +290,7 @@ export async function POST(req: NextRequest) {
 
     const source = isStaff
       ? rawSource || 'Walk-in'
-      : rawSource && ['Website', 'WhatsApp Bot', 'Landing Page'].includes(rawSource)
+      : rawSource && ['Website', 'WhatsApp Bot', 'Landing Page', 'English Level Test'].includes(rawSource)
         ? rawSource
         : 'Website';
 
