@@ -4,13 +4,13 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import AuthCardLayout from '@/components/auth/AuthCardLayout';
+import EmailVerificationField from '@/components/auth/EmailVerificationField';
 import { useAuthStore } from '@/lib/authStore';
 import { useAppStore } from '@/lib/store';
 import {
   Eye,
   EyeOff,
   Lock,
-  Mail,
   User,
   Phone,
   BookOpen,
@@ -29,6 +29,7 @@ export default function StudentSignUpPage() {
 
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
+  const [emailVerificationToken, setEmailVerificationToken] = useState('');
   const [mobile, setMobile] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -68,6 +69,13 @@ export default function StudentSignUpPage() {
     setErrorMessage('');
     setSuccessMessage('');
 
+    if (!emailVerificationToken) {
+      setErrorMessage(
+        'Please verify your email address using the 6-digit code sent to your inbox before creating your account.'
+      );
+      return;
+    }
+
     if (password !== confirmPassword) {
       setErrorMessage('Passwords do not match. Please verify your confirmation password.');
       return;
@@ -94,6 +102,7 @@ export default function StudentSignUpPage() {
           mode: 'signup',
           name: fullName.trim(),
           email: email.trim().toLowerCase(),
+          emailVerificationToken,
           mobile: mobile.trim(),
           password,
           batch: batchCode || 'B1-Evening',
@@ -137,11 +146,6 @@ export default function StudentSignUpPage() {
 
       if (res.success && res.user) {
         useAppStore.getState().syncEnrolledStudents([{ ...res.user, status: 'Active' }]);
-        await fetch('/api/users', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(res.user),
-        }).catch(() => {});
 
         await fetch('/api/auth/login', {
           method: 'POST',
@@ -208,22 +212,23 @@ export default function StudentSignUpPage() {
           </div>
         </div>
 
-        {/* Email & Mobile */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div>
-            <label className="block text-xs font-bold text-gray-700 mb-1">Email Address</label>
-            <div className="relative">
-              <Mail className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-              <input
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="aman@example.com"
-                className="w-full pl-10 pr-3 py-2 rounded-xl border border-gray-200 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-[var(--accent)] focus:border-[var(--accent)] bg-white"
-              />
-            </div>
-          </div>
+        {/* Verified Email & Mobile */}
+        <div className="space-y-3">
+          <EmailVerificationField
+            label="Email Address (Verified for Password Recovery)"
+            placeholder="yourname@gmail.com"
+            role="student"
+            name={fullName}
+            email={email}
+            onEmailChange={setEmail}
+            verificationToken={emailVerificationToken}
+            onVerified={(token, verifiedEmail) => {
+              setEmail(verifiedEmail);
+              setEmailVerificationToken(token);
+              setErrorMessage('');
+            }}
+            onClearVerification={() => setEmailVerificationToken('')}
+          />
 
           <div>
             <label className="block text-xs font-bold text-gray-700 mb-1">Mobile Number</label>

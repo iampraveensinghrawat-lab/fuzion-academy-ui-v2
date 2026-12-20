@@ -40,6 +40,7 @@ const AUTH_EXEMPT_SESSION_CHECK = [
   '/api/auth/forgot-password',
   '/api/auth/reset-password',
   '/api/auth/signup',
+  '/api/auth/verify-email/',
   '/api/online-classes/webhooks/',
 ];
 

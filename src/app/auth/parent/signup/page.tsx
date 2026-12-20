@@ -4,12 +4,12 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import AuthCardLayout from '@/components/auth/AuthCardLayout';
+import EmailVerificationField from '@/components/auth/EmailVerificationField';
 import { useAuthStore } from '@/lib/authStore';
 import {
   Eye,
   EyeOff,
   Lock,
-  Mail,
   User,
   Phone,
   HeartHandshake,
@@ -26,6 +26,7 @@ export default function ParentSignUpPage() {
 
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
+  const [emailVerificationToken, setEmailVerificationToken] = useState('');
   const [mobile, setMobile] = useState('');
   const [relationship, setRelationship] = useState<'Father' | 'Mother' | 'Guardian' | 'Other authorised guardian'>('Mother');
   const [studentCode, setStudentCode] = useState('');
@@ -44,6 +45,13 @@ export default function ParentSignUpPage() {
     if (isLoading) return;
     setErrorMessage('');
     setSuccessMessage('');
+
+    if (!emailVerificationToken) {
+      setErrorMessage(
+        'Please verify your email address using the 6-digit code sent to your inbox before creating your account.'
+      );
+      return;
+    }
 
     if (password !== confirmPassword) {
       setErrorMessage('Passwords do not match. Please verify your confirmation password.');
@@ -81,7 +89,33 @@ export default function ParentSignUpPage() {
         return;
       }
 
-      // 2. Register parent locally linked strictly to the verified student
+      // 2. Persist to central server registry first (with verified email token)
+      const userSyncRes = await fetch('/api/users', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mode: 'signup',
+          name: fullName.trim(),
+          email: email.trim().toLowerCase(),
+          emailVerificationToken,
+          mobile: mobile.trim(),
+          password,
+          role: 'parent',
+          relationship,
+          linkedStudentCodes: [verifyData.student.studentCode],
+        }),
+      });
+
+      const userSyncData = await userSyncRes.json().catch(() => ({}));
+      if (!userSyncRes.ok) {
+        setIsLoading(false);
+        setErrorMessage(
+          userSyncData.error || 'Could not register parent account. Please try again.'
+        );
+        return;
+      }
+
+      // 3. Register parent locally linked strictly to the verified student
       const res = registerParent({
         name: fullName,
         email,
@@ -93,20 +127,6 @@ export default function ParentSignUpPage() {
       });
 
       if (res.success && res.user) {
-        const userSyncRes = await fetch('/api/users', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ ...res.user, password, mode: 'signup' }),
-        });
-
-        if (userSyncRes.status === 409) {
-          const dupData = await userSyncRes.json().catch(() => ({}));
-          useAuthStore.getState().logout();
-          setIsLoading(false);
-          setErrorMessage(dupData.error || 'An account with this email address already exists.');
-          return;
-        }
-
         await fetch('/api/auth/login', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -174,22 +194,23 @@ export default function ParentSignUpPage() {
           </div>
         </div>
 
-        {/* Email & Mobile */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div>
-            <label className="block text-xs font-bold text-gray-700 mb-1">Parent Email</label>
-            <div className="relative">
-              <Mail className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-              <input
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="parent@example.com"
-                className="w-full pl-10 pr-3 py-2 rounded-xl border border-gray-200 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-[var(--accent)] focus:border-[var(--accent)] bg-white"
-              />
-            </div>
-          </div>
+        {/* Verified Email & Mobile */}
+        <div className="space-y-3">
+          <EmailVerificationField
+            label="Parent Email (Verified for Password Recovery)"
+            placeholder="yourname@gmail.com"
+            role="parent"
+            name={fullName}
+            email={email}
+            onEmailChange={setEmail}
+            verificationToken={emailVerificationToken}
+            onVerified={(token, verifiedEmail) => {
+              setEmail(verifiedEmail);
+              setEmailVerificationToken(token);
+              setErrorMessage('');
+            }}
+            onClearVerification={() => setEmailVerificationToken('')}
+          />
 
           <div>
             <label className="block text-xs font-bold text-gray-700 mb-1">Contact Mobile</label>
