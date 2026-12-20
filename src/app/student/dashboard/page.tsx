@@ -41,6 +41,10 @@ const ProfileCertificatesTab = dynamic(() => import('@/components/ProfileCertifi
   ssr: false,
   loading: () => <TabLoadingSkeleton />,
 });
+const OnlineClassesModule = dynamic(() => import('@/components/OnlineClassesModule'), {
+  ssr: false,
+  loading: () => <TabLoadingSkeleton />,
+});
 const GameModal = dynamic(() => import('@/components/GameModal'), { ssr: false });
 const CertificateModal = dynamic(() => import('@/components/CertificateModal'), { ssr: false });
 
@@ -114,6 +118,9 @@ export default function StudentDashboardPage() {
         )}
         {activeTab === 'materials' && <MaterialsTab />}
         {activeTab === 'leaderboard' && <LeaderboardTab />}
+        {FEATURE_FLAGS.ONLINE_CLASSES_ENABLED && activeTab === 'online-classes' && (
+          <OnlineClassesModule mode="student" />
+        )}
         {activeTab === 'profile' && <ProfileCertificatesTab />}
       </FernlyShell>
 

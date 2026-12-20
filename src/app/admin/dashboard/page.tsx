@@ -1,11 +1,13 @@
 'use client';
 
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuthStore, UserAccount } from '@/lib/authStore';
 import { useAppStore } from '@/lib/store';
 import { useModalEscape } from '@/lib/useModalEscape';
+import { FEATURE_FLAGS } from '@/lib/featureFlags';
 import FernlyShell, { FernlyCustomNavItem } from '@/components/FernlyShell';
 import FacultyPortalTab from '@/components/FacultyPortalTab';
 import {
@@ -41,9 +43,14 @@ import {
   KeyRound,
   Copy,
   Check,
+  Video,
 } from 'lucide-react';
 
-type AdminSection = 'overview' | 'teachers' | 'users' | 'lms' | 'notifications' | 'audit';
+const OnlineClassesModule = dynamic(() => import('@/components/OnlineClassesModule'), {
+  ssr: false,
+});
+
+type AdminSection = 'overview' | 'teachers' | 'users' | 'lms' | 'online-classes' | 'notifications' | 'audit';
 
 interface CloudNotifItem {
   id: string;
@@ -88,6 +95,14 @@ export default function AdminDashboardPage() {
   const { students, reconcileStudentsFromServer, deleteStudent, applyRemoteStudentDeletions } = useAppStore();
 
   const [activeTab, setActiveTab] = useState<AdminSection>('overview');
+
+  useEffect(() => {
+    if (!FEATURE_FLAGS.ONLINE_CLASSES_ENABLED || typeof window === 'undefined') return;
+    const tabParam = new URLSearchParams(window.location.search).get('tab');
+    if (tabParam === 'online-classes') {
+      setActiveTab('online-classes');
+    }
+  }, []);
   const [roleFilter, setRoleFilter] = useState('All');
   const [searchUser, setSearchUser] = useState('');
   const [isSyncing, setIsSyncing] = useState(false);
@@ -663,6 +678,9 @@ export default function AdminDashboardPage() {
     },
     { id: 'users', label: 'Users & Roles', icon: Users, pill: syncedAccounts.length },
     { id: 'lms', label: 'LMS & Content', icon: SlidersHorizontal },
+    ...(FEATURE_FLAGS.ONLINE_CLASSES_ENABLED
+      ? [{ id: 'online-classes', label: 'Online Classes', icon: Video, pill: 'Live' }]
+      : []),
     { id: 'crm', label: 'AI CRM & Leads', icon: Briefcase, pill: 'CRM' },
     {
       id: 'notifications',
@@ -724,6 +742,7 @@ export default function AdminDashboardPage() {
               {activeTab === 'teachers' && 'Faculty & Approvals'}
               {activeTab === 'users' && 'Users & Role Control'}
               {activeTab === 'lms' && 'LMS & Curriculum Control'}
+              {activeTab === 'online-classes' && 'Online Classes Master Control'}
               {activeTab === 'notifications' && 'Notifications & Announcements'}
               {activeTab === 'audit' && 'Security & Audit Trail'}
             </h1>
@@ -2045,6 +2064,16 @@ export default function AdminDashboardPage() {
           <div className="space-y-4">
             <FacultyPortalTab />
           </div>
+        )}
+
+        {/* SECTION 4B: ONLINE CLASSES MASTER VIEW */}
+        {FEATURE_FLAGS.ONLINE_CLASSES_ENABLED && activeTab === 'online-classes' && (
+          <OnlineClassesModule
+            mode="admin"
+            batches={batches}
+            students={students}
+            teachers={activeTeachers.map((t) => ({ id: t.id, name: t.name, email: t.email }))}
+          />
         )}
 
         {/* SECTION 5: NOTIFICATIONS & ANNOUNCEMENTS CONTROL */}

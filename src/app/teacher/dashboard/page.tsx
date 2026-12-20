@@ -8,6 +8,7 @@ import FacultyPortalTab from '@/components/FacultyPortalTab';
 import { useAppStore } from '@/lib/store';
 import { useAuthStore } from '@/lib/authStore';
 import { useStudentRealtimeSync } from '@/lib/useStudentRealtimeSync';
+import { FEATURE_FLAGS } from '@/lib/featureFlags';
 import { GAMES_CATALOG, GameItem } from '@/lib/gamesData';
 import { STUDY_MATERIALS, StudyMaterial } from '@/lib/materialsData';
 import {
@@ -26,6 +27,7 @@ import {
   Layers,
   ClipboardCheck,
   Sparkles,
+  Video,
 } from 'lucide-react';
 
 function TabLoadingSkeleton() {
@@ -53,8 +55,12 @@ const LeaderboardTab = dynamic(() => import('@/components/LeaderboardTab'), {
   loading: () => <TabLoadingSkeleton />,
 });
 const GameModal = dynamic(() => import('@/components/GameModal'), { ssr: false });
+const OnlineClassesModule = dynamic(() => import('@/components/OnlineClassesModule'), {
+  ssr: false,
+  loading: () => <TabLoadingSkeleton />,
+});
 
-type TeacherSection = 'overview' | 'faculty' | 'games' | 'materials' | 'leaderboard';
+type TeacherSection = 'overview' | 'faculty' | 'online-classes' | 'games' | 'materials' | 'leaderboard';
 
 interface BatchSummary {
   id: string;
@@ -119,12 +125,22 @@ export default function TeacherDashboardPage() {
     }
   }, [authChecked, currentUser, router]);
 
-  // Keep deep-links from FacultyPortalTab ("View in Library", "View in 100+ Games Hub") working
+  // Keep deep-links from FacultyPortalTab and OAuth callbacks working
   useEffect(() => {
     if (activeTab === 'games' || activeTab === 'materials' || activeTab === 'leaderboard') {
       setActiveSection(activeTab);
+    } else if (FEATURE_FLAGS.ONLINE_CLASSES_ENABLED && activeTab === 'online-classes') {
+      setActiveSection('online-classes');
     }
   }, [activeTab]);
+
+  useEffect(() => {
+    if (!FEATURE_FLAGS.ONLINE_CLASSES_ENABLED || typeof window === 'undefined') return;
+    const sectionParam = new URLSearchParams(window.location.search).get('section');
+    if (sectionParam === 'online-classes') {
+      setActiveSection('online-classes');
+    }
+  }, []);
 
   // Fetch live batches, games, PDFs, homework & student engagement metrics for the Teacher Dashboard
   useEffect(() => {
@@ -278,6 +294,9 @@ export default function TeacherDashboardPage() {
   const navItems: FernlyCustomNavItem[] = [
     { id: 'overview', label: 'Dashboard', icon: LayoutDashboard },
     { id: 'faculty', label: 'Class & Records', icon: Users, pill: totalStudents > 0 ? String(totalStudents) : undefined },
+    ...(FEATURE_FLAGS.ONLINE_CLASSES_ENABLED
+      ? [{ id: 'online-classes', label: 'Online Classes', icon: Video, pill: 'Live' }]
+      : []),
     { id: 'games', label: '100+ Games', icon: Gamepad2, pill: `${allGames.length}+` },
     { id: 'materials', label: 'Study Library', icon: BookOpen, pill: String(allMaterials.length) },
     { id: 'leaderboard', label: 'Leaderboard', icon: Trophy },
@@ -768,6 +787,13 @@ export default function TeacherDashboardPage() {
           )}
 
           {activeSection === 'faculty' && <FacultyPortalTab />}
+          {FEATURE_FLAGS.ONLINE_CLASSES_ENABLED && activeSection === 'online-classes' && (
+            <OnlineClassesModule
+              mode="teacher"
+              batches={batches}
+              students={students}
+            />
+          )}
           {activeSection === 'games' && <GamesHubTab />}
           {activeSection === 'materials' && <MaterialsTab />}
           {activeSection === 'leaderboard' && <LeaderboardTab />}

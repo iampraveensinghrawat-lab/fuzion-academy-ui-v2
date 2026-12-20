@@ -40,6 +40,7 @@ const AUTH_EXEMPT_SESSION_CHECK = [
   '/api/auth/forgot-password',
   '/api/auth/reset-password',
   '/api/auth/signup',
+  '/api/online-classes/webhooks/',
 ];
 
 interface EdgeCrmSessionPayload {
@@ -495,7 +496,11 @@ export async function proxy(req: NextRequest) {
   }
 
   if (pathname.startsWith('/api/')) {
-    if (MUTATING_METHODS.has(methodUpper) && !isAllowedMutationOrigin(req)) {
+    if (
+      MUTATING_METHODS.has(methodUpper) &&
+      !pathname.startsWith('/api/online-classes/webhooks/') &&
+      !isAllowedMutationOrigin(req)
+    ) {
       return NextResponse.json(
         { error: 'Forbidden: cross-site request origin blocked' },
         { status: 403 }
@@ -582,6 +587,7 @@ export async function proxy(req: NextRequest) {
     pathname.startsWith('/api/speaking-evaluate') ||
     pathname.startsWith('/api/parent/') ||
     pathname.startsWith('/api/student-activity') ||
+    pathname.startsWith('/api/online-classes/') ||
     (pathname === '/api/enquiries' && methodUpper === 'POST' && !hasAppSessionCookie) ||
     pathname.endsWith('-upload')
   ) {

@@ -227,6 +227,19 @@ export default function DashboardTab() {
       return [];
     }
   });
+  const [upcomingClasses, setUpcomingClasses] = useState<
+    Array<{
+      id: string;
+      provider: 'google_meet' | 'zoom';
+      title: string;
+      startTime: string;
+      endTime: string;
+      joinUrl: string;
+      status: 'scheduled' | 'live' | 'ended' | 'cancelled';
+      teacherName: string;
+      sharedViaBatch?: string;
+    }>
+  >([]);
 
   const studentIdentityKey = currentUser?.studentCode || currentUser?.email || '';
 
@@ -368,6 +381,36 @@ export default function DashboardTab() {
       active = false;
       window.removeEventListener('focus', loadActivity);
       window.removeEventListener('fuzion-activity-updated', onUpdated);
+    };
+  }, [currentUser]);
+
+  useEffect(() => {
+    if (!FEATURE_FLAGS.ONLINE_CLASSES_ENABLED || !currentUser || currentUser.role !== 'student') {
+      setUpcomingClasses([]);
+      return;
+    }
+    let active = true;
+    const loadClasses = () => {
+      fetch(`/api/online-classes/meetings?t=${Date.now()}`, {
+        cache: 'no-store',
+        credentials: 'include',
+      })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (!active || !data || !Array.isArray(data.meetings)) return;
+          const activeList = data.meetings.filter(
+            (m: { status?: string }) => m.status === 'live' || m.status === 'scheduled'
+          );
+          setUpcomingClasses(activeList.slice(0, 3));
+        })
+        .catch(() => {});
+    };
+    loadClasses();
+    const onFocus = () => loadClasses();
+    window.addEventListener('focus', onFocus);
+    return () => {
+      active = false;
+      window.removeEventListener('focus', onFocus);
     };
   }, [currentUser]);
 
@@ -616,6 +659,112 @@ export default function DashboardTab() {
             </div>
           </div>
         </motion.div>
+      )}
+
+      {/* ASSIGNED LIVE & UPCOMING ONLINE CLASSES (Student Only) */}
+      {FEATURE_FLAGS.ONLINE_CLASSES_ENABLED && currentUser?.role === 'student' && (
+        <section
+          className="rounded-3xl border p-4 sm:p-5 space-y-3"
+          style={{
+            backgroundColor: 'var(--fernly-surface, #FFFFFF)',
+            borderColor: 'var(--fernly-border, #E3E7E4)',
+          }}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <div
+                className="w-9 h-9 rounded-2xl flex items-center justify-center shrink-0"
+                style={{
+                  backgroundColor: 'var(--fernly-accent-soft, #ECFDF5)',
+                  color: 'var(--fernly-accent-text, #0F5132)',
+                }}
+              >
+                <Video className="w-4 h-4" />
+              </div>
+              <div>
+                <h2 className="text-sm sm:text-base font-bold">My Online Classes</h2>
+                <p className="text-[11px] text-neutral-500 dark:text-slate-400">
+                  Live Zoom &amp; Google Meet sessions shared with you
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setActiveTab('online-classes')}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full border text-xs font-semibold hover:opacity-80 cursor-pointer"
+              style={{ borderColor: 'var(--fernly-border, #E3E7E4)' }}
+            >
+              <span>Open Class Calendar</span>
+              <ArrowUpRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          {upcomingClasses.length === 0 ? (
+            <p className="text-xs text-neutral-500 dark:text-slate-400 py-1">
+              No live or upcoming online classes assigned yet. Check back when your trainer schedules a session.
+            </p>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              {upcomingClasses.map((cls) => {
+                const isMeet = cls.provider === 'google_meet';
+                const startDate = new Date(cls.startTime);
+                const whenLabel = Number.isNaN(startDate.getTime())
+                  ? 'Scheduled'
+                  : startDate.toLocaleString('en-IN', {
+                      weekday: 'short',
+                      day: '2-digit',
+                      month: 'short',
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    });
+                return (
+                  <div
+                    key={cls.id}
+                    className="rounded-2xl border p-3.5 flex flex-col justify-between gap-3"
+                    style={{
+                      backgroundColor: 'var(--fernly-canvas, #F7F6F3)',
+                      borderColor: 'var(--fernly-border, #E3E7E4)',
+                    }}
+                  >
+                    <div className="space-y-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                            isMeet
+                              ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
+                              : 'bg-blue-500/12 text-blue-700 dark:text-blue-300 border-blue-500/30'
+                          }`}
+                        >
+                          {isMeet ? 'Google Meet' : 'Zoom'}
+                        </span>
+                        {cls.status === 'live' && (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-500/30">
+                            LIVE
+                          </span>
+                        )}
+                      </div>
+                      <h3 className="text-sm font-bold leading-snug line-clamp-2">{cls.title}</h3>
+                      <p className="text-[11px] text-neutral-500 dark:text-slate-400">
+                        {whenLabel} • {cls.teacherName}
+                      </p>
+                    </div>
+                    <a
+                      href={cls.joinUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className={`inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-bold text-white transition-colors ${
+                        isMeet ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-blue-600 hover:bg-blue-700'
+                      }`}
+                    >
+                      <Video className="w-3.5 h-3.5" />
+                      <span>Join Class</span>
+                    </a>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
       )}
 
       {/* 2. ROW 1 — 4 KPI STAT CARDS */}
