@@ -198,7 +198,6 @@ export default function OnlineClassesModule({
   const [meetings, setMeetings] = useState<MeetingItem[]>([]);
   const [integrations, setIntegrations] = useState<IntegrationDTO[]>([]);
   const [oauthConfig, setOauthConfig] = useState<OAuthConfigDTO | null>(null);
-  const [storageMode, setStorageMode] = useState<string>('');
   const [loading, setLoading] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [banner, setBanner] = useState<{ type: 'success' | 'error' | 'info'; text: string } | null>(null);
@@ -302,7 +301,6 @@ export default function OnlineClassesModule({
         if (data && Array.isArray(data.meetings)) {
           setMeetings(data.meetings);
         }
-        if (data?.storageMode) setStorageMode(String(data.storageMode));
       }
 
       if (isStaff && oauthEnabled) {
@@ -314,7 +312,6 @@ export default function OnlineClassesModule({
           const data = await intRes.json().catch(() => null);
           if (data && Array.isArray(data.integrations)) setIntegrations(data.integrations);
           if (data?.config) setOauthConfig(data.config);
-          if (data?.storageMode) setStorageMode(String(data.storageMode));
         }
       }
     } catch {
@@ -715,11 +712,6 @@ export default function OnlineClassesModule({
                   : 'Live Classes'
                 : 'My Assigned Classes'}
             </span>
-            {storageMode === 'private_storage' && isStaff && (
-              <span className="text-[11px] px-2 py-0.5 rounded-full border border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300 font-semibold">
-                Trial Storage Active (SQL migration optional)
-              </span>
-            )}
           </div>
           <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
             {mode === 'admin'
