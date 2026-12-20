@@ -44,7 +44,13 @@ import {
   Copy,
   Check,
   Video,
+  MessageCircle,
 } from 'lucide-react';
+import {
+  createFeeReminderWhatsAppUrl,
+  createWeeklyProgressWhatsAppUrl,
+  getPendingFeeAmount,
+} from '@/lib/whatsappTemplates';
 
 const OnlineClassesModule = dynamic(() => import('@/components/OnlineClassesModule'), {
   ssr: false,
@@ -158,6 +164,17 @@ export default function AdminDashboardPage() {
     }>
   >([]);
   const [teacherInvites, setTeacherInvites] = useState<TeacherInviteItem[]>([]);
+  const [studentActivities, setStudentActivities] = useState<
+    Array<{
+      studentKey: string;
+      studentId?: string;
+      studentCode?: string;
+      studentEmail?: string;
+      gamesPlayedCount: number;
+      quizzesSolvedCount: number;
+      avgQuizScorePct: number;
+    }>
+  >([]);
   const [envInviteCodes, setEnvInviteCodes] = useState<string[]>([]);
   const [customInviteCode, setCustomInviteCode] = useState('');
   const [inviteExpiryDays, setInviteExpiryDays] = useState(30);
@@ -245,8 +262,14 @@ export default function AdminDashboardPage() {
     setIsSyncing(true);
     try {
       const ts = Date.now();
-      const [usersResult, studentsResult, batchesResult, parentLinksResult, invitesResult] =
-        await Promise.allSettled([
+      const [
+        usersResult,
+        studentsResult,
+        batchesResult,
+        parentLinksResult,
+        invitesResult,
+        activitiesResult,
+      ] = await Promise.allSettled([
           fetch(`/api/users?t=${ts}`, {
             cache: 'no-store',
             credentials: 'include',
@@ -264,6 +287,10 @@ export default function AdminDashboardPage() {
             credentials: 'include',
           }),
           fetch(`/api/admin/teacher-invites?t=${ts}`, {
+            cache: 'no-store',
+            credentials: 'include',
+          }),
+          fetch(`/api/student-activity?t=${ts}`, {
             cache: 'no-store',
             credentials: 'include',
           }),
@@ -318,6 +345,13 @@ export default function AdminDashboardPage() {
         }
         if (Array.isArray(invData.envCodes)) {
           setEnvInviteCodes(invData.envCodes);
+        }
+      }
+
+      if (activitiesResult.status === 'fulfilled' && activitiesResult.value.ok) {
+        const actData = await activitiesResult.value.json();
+        if (Array.isArray(actData.list)) {
+          setStudentActivities(actData.list);
         }
       }
 
@@ -530,6 +564,39 @@ export default function AdminDashboardPage() {
   );
   const parentAccounts = syncedAccounts.filter((a) => a.role === 'parent');
   const studentAccounts = syncedAccounts.filter((a) => a.role === 'student');
+
+  const findStudentActivity = (std?: (typeof students)[number], u?: UserAccount) => {
+    const targetId = std?.id || u?.id;
+    const targetCode = (std?.studentCode || u?.studentCode || '').toUpperCase();
+    const targetEmail = (std?.email || u?.email || '').trim().toLowerCase();
+    return studentActivities.find(
+      (a) =>
+        (targetCode && a.studentCode?.toUpperCase() === targetCode) ||
+        (targetEmail && a.studentEmail?.toLowerCase() === targetEmail) ||
+        (targetId && a.studentId === targetId)
+    );
+  };
+
+  const findStudentForAccount = (u: UserAccount) =>
+    students.find(
+      (s) =>
+        s.id === u.id ||
+        (u.studentCode && s.studentCode?.toUpperCase() === u.studentCode.toUpperCase()) ||
+        (u.email && s.email?.toLowerCase() === u.email.trim().toLowerCase())
+    );
+
+  const resolvePhoneForStudent = (s: (typeof students)[number]): string | undefined => {
+    if (s.phone && s.phone.trim()) return s.phone;
+    const matched = syncedAccounts.find(
+      (a) =>
+        a.id === s.id ||
+        (s.studentCode && a.studentCode?.toUpperCase() === s.studentCode.toUpperCase()) ||
+        (s.email && a.email.toLowerCase() === s.email.trim().toLowerCase())
+    );
+    return matched?.mobile;
+  };
+
+  const pendingFeeStudents = students.filter((s) => (s.feeStatus || 'Unpaid') !== 'Paid');
 
   const feeAndAttendanceMetrics = useMemo(() => {
     const totalStudentsCount = students.length;
@@ -1225,6 +1292,178 @@ export default function AdminDashboardPage() {
                 </div>
               )}
             </div>
+
+            {/* Pending Fee Follow-ups (1-Tap WhatsApp) */}
+            {pendingFeeStudents.length > 0 && (
+              <div
+                className="rounded-3xl border overflow-hidden shadow-2xs"
+                style={{
+                  backgroundColor: 'var(--fernly-surface)',
+                  borderColor: 'var(--fernly-border)',
+                }}
+              >
+                <div
+                  className="p-5 border-b flex flex-wrap items-center justify-between gap-2"
+                  style={{ borderColor: 'var(--fernly-border)' }}
+                >
+                  <div>
+                    <h2 className="text-base font-semibold">Pending Fee Follow-ups (WhatsApp)</h2>
+                    <p className="text-xs" style={{ color: 'var(--fernly-text-muted)' }}>
+                      Send 1-tap fee reminders or weekly progress reports directly to parents
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="px-3 py-1 bg-amber-500/15 text-amber-600 dark:text-amber-400 text-xs font-bold rounded-full tabular-nums">
+                      {pendingFeeStudents.length} Pending
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('lms')}
+                      className="inline-flex items-center gap-1 px-3 py-1 rounded-full border text-xs font-semibold hover:opacity-85 cursor-pointer"
+                      style={{
+                        backgroundColor: 'var(--fernly-canvas)',
+                        borderColor: 'var(--fernly-border)',
+                      }}
+                    >
+                      <span>View All</span>
+                      <ArrowUpRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead
+                      className="uppercase tracking-wider font-semibold border-b"
+                      style={{
+                        backgroundColor: 'var(--fernly-canvas)',
+                        borderColor: 'var(--fernly-border)',
+                        color: 'var(--fernly-text-muted)',
+                      }}
+                    >
+                      <tr>
+                        <th className="py-3 px-5">Student</th>
+                        <th className="py-3 px-4">Batch</th>
+                        <th className="py-3 px-4">Fee Status</th>
+                        <th className="py-3 px-4">Attendance</th>
+                        <th className="py-3 px-5 text-right">1-Tap WhatsApp</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y" style={{ borderColor: 'var(--fernly-border)' }}>
+                      {pendingFeeStudents.slice(0, 8).map((s) => {
+                        const phone = resolvePhoneForStudent(s);
+                        const pendingAmount = getPendingFeeAmount(s.feeHistory);
+                        const act = findStudentActivity(s);
+                        const feeUrl = createFeeReminderWhatsAppUrl({
+                          phone,
+                          studentName: s.name,
+                          batch: s.batch,
+                          feeStatus: s.feeStatus || 'Unpaid',
+                          pendingAmount,
+                        });
+                        const reportUrl = createWeeklyProgressWhatsAppUrl({
+                          phone,
+                          studentName: s.name,
+                          batch: s.batch,
+                          attendancePct: s.attendance,
+                          gamesPlayed: act?.gamesPlayedCount || 0,
+                          quizAvgPct: act?.avgQuizScorePct || 0,
+                          xp: s.xp,
+                        });
+                        const missingPhoneTitle = 'No valid 10-digit Indian mobile number on file';
+
+                        return (
+                          <tr key={s.id} className="hover:opacity-95 transition-opacity">
+                            <td className="py-3 px-5">
+                              <span className="font-bold block">{s.name}</span>
+                              {phone ? (
+                                <span className="text-[11px]" style={{ color: 'var(--fernly-text-muted)' }}>
+                                  {phone}
+                                </span>
+                              ) : (
+                                <span className="text-[11px] italic opacity-60">No phone</span>
+                              )}
+                            </td>
+                            <td className="py-3 px-4 whitespace-nowrap">{s.batch}</td>
+                            <td className="py-3 px-4 whitespace-nowrap">
+                              <span
+                                className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
+                                  s.feeStatus === 'Partial'
+                                    ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
+                                    : 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
+                                }`}
+                              >
+                                {s.feeStatus || 'Unpaid'}
+                                {pendingAmount ? ` • ₹${pendingAmount.toLocaleString('en-IN')}` : ''}
+                              </span>
+                            </td>
+                            <td className="py-3 px-4 tabular-nums font-semibold">
+                              {Math.min(100, Math.max(0, Math.round(Number(s.attendance) || 0)))}%
+                            </td>
+                            <td className="py-3 px-5 text-right whitespace-nowrap">
+                              <div className="inline-flex items-center gap-1.5">
+                                {feeUrl ? (
+                                  <a
+                                    href={feeUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    title={`Send Fee Reminder to ${s.name}'s parent on WhatsApp`}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-bold bg-amber-500/12 border-amber-500/35 text-amber-700 dark:text-amber-300 hover:bg-amber-500/22 transition-colors"
+                                  >
+                                    <MessageCircle className="w-3 h-3 shrink-0" />
+                                    <span>Fee Reminder</span>
+                                  </a>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    disabled
+                                    title={missingPhoneTitle}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-bold opacity-45 cursor-not-allowed"
+                                    style={{
+                                      borderColor: 'var(--fernly-border)',
+                                      color: 'var(--fernly-text-muted)',
+                                    }}
+                                  >
+                                    <MessageCircle className="w-3 h-3 shrink-0" />
+                                    <span>Fee Reminder</span>
+                                  </button>
+                                )}
+
+                                {reportUrl ? (
+                                  <a
+                                    href={reportUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    title={`Send Weekly Progress Report to ${s.name}'s parent on WhatsApp`}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-bold bg-[#25D366]/12 border-[#25D366]/35 text-emerald-700 dark:text-emerald-300 hover:bg-[#25D366]/22 transition-colors"
+                                  >
+                                    <MessageCircle className="w-3 h-3 shrink-0" />
+                                    <span>Report</span>
+                                  </a>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    disabled
+                                    title={missingPhoneTitle}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-bold opacity-45 cursor-not-allowed"
+                                    style={{
+                                      borderColor: 'var(--fernly-border)',
+                                      color: 'var(--fernly-text-muted)',
+                                    }}
+                                  >
+                                    <MessageCircle className="w-3 h-3 shrink-0" />
+                                    <span>Report</span>
+                                  </button>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
 
             {/* Quick Control Launchpad */}
             <div
@@ -1954,9 +2193,89 @@ export default function AdminDashboardPage() {
                             {u.status}
                           </span>
                         </td>
-                        <td className="py-3.5 px-5 text-right">
+                        <td className="py-3.5 px-5 text-right whitespace-nowrap">
                           {u.email !== 'admin@fuzion.com' ? (
                             <div className="inline-flex items-center gap-1.5">
+                              {u.role === 'student' && (() => {
+                                const std = findStudentForAccount(u);
+                                const phone = std?.phone || u.mobile;
+                                const act = findStudentActivity(std, u);
+                                const feeUrl = createFeeReminderWhatsAppUrl({
+                                  phone,
+                                  studentName: std?.name || u.name,
+                                  batch: std?.batch || u.batch,
+                                  feeStatus: std?.feeStatus || 'Unpaid',
+                                  pendingAmount: getPendingFeeAmount(std?.feeHistory),
+                                });
+                                const reportUrl = createWeeklyProgressWhatsAppUrl({
+                                  phone,
+                                  studentName: std?.name || u.name,
+                                  batch: std?.batch || u.batch,
+                                  attendancePct: std?.attendance ?? u.attendanceRate ?? 0,
+                                  gamesPlayed: act?.gamesPlayedCount || 0,
+                                  quizAvgPct: act?.avgQuizScorePct || 0,
+                                  xp: std?.xp ?? u.xp ?? 0,
+                                  level: u.level,
+                                });
+                                const missingPhoneTitle = 'No valid 10-digit Indian mobile number on file';
+
+                                return (
+                                  <>
+                                    {feeUrl ? (
+                                      <a
+                                        href={feeUrl}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        title={`Send Fee Reminder to ${u.name}'s parent on WhatsApp`}
+                                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-bold bg-amber-500/12 border-amber-500/35 text-amber-700 dark:text-amber-300 hover:bg-amber-500/22 transition-colors"
+                                      >
+                                        <MessageCircle className="w-3 h-3 shrink-0" />
+                                        <span>Fee</span>
+                                      </a>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        disabled
+                                        title={missingPhoneTitle}
+                                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-bold opacity-45 cursor-not-allowed"
+                                        style={{
+                                          borderColor: 'var(--fernly-border)',
+                                          color: 'var(--fernly-text-muted)',
+                                        }}
+                                      >
+                                        <MessageCircle className="w-3 h-3 shrink-0" />
+                                        <span>Fee</span>
+                                      </button>
+                                    )}
+                                    {reportUrl ? (
+                                      <a
+                                        href={reportUrl}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        title={`Send Weekly Progress Report to ${u.name}'s parent on WhatsApp`}
+                                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-bold bg-[#25D366]/12 border-[#25D366]/35 text-emerald-700 dark:text-emerald-300 hover:bg-[#25D366]/22 transition-colors"
+                                      >
+                                        <MessageCircle className="w-3 h-3 shrink-0" />
+                                        <span>Report</span>
+                                      </a>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        disabled
+                                        title={missingPhoneTitle}
+                                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-bold opacity-45 cursor-not-allowed"
+                                        style={{
+                                          borderColor: 'var(--fernly-border)',
+                                          color: 'var(--fernly-text-muted)',
+                                        }}
+                                      >
+                                        <MessageCircle className="w-3 h-3 shrink-0" />
+                                        <span>Report</span>
+                                      </button>
+                                    )}
+                                  </>
+                                );
+                              })()}
                               <button
                                 type="button"
                                 onClick={() => handleToggleUserStatus(u)}
