@@ -113,35 +113,37 @@ export default function GameModal() {
       onClick={(e) => {
         if (e.target === e.currentTarget) closeGame();
       }}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-2 sm:p-4 animate-fade-in"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-0 sm:p-4 animate-fade-in"
     >
       <div
-        className={`bg-white rounded-2xl shadow-2xl flex flex-col overflow-hidden transition-all duration-300 ${
-          isFullscreen ? 'w-full h-full rounded-none' : 'w-full max-w-6xl h-[90vh]'
+        className={`bg-white shadow-2xl flex flex-col overflow-hidden transition-all duration-300 ${
+          isFullscreen
+            ? 'w-full h-[100dvh] rounded-none'
+            : 'w-full h-[100dvh] rounded-none sm:max-w-6xl sm:h-[90vh] sm:rounded-2xl'
         }`}
       >
         {/* Modal Header */}
-        <div className="bg-[#1a2b6b] text-white px-4 py-3 flex items-center justify-between border-b border-indigo-950">
-          <div className="flex items-center gap-3">
-            <span className="w-8 h-8 rounded-lg bg-indigo-500/30 flex items-center justify-center text-pink-400 font-bold">
+        <div className="bg-[#1a2b6b] text-white px-3 sm:px-4 py-2.5 sm:py-3 flex items-center justify-between gap-2 border-b border-indigo-950 shrink-0">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+            <span className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-indigo-500/30 flex items-center justify-center text-pink-400 font-bold shrink-0 text-sm sm:text-base">
               🎮
             </span>
-            <div>
-              <h3 className="font-bold text-sm sm:text-base leading-tight">
+            <div className="min-w-0">
+              <h3 className="font-bold text-xs sm:text-base leading-tight truncate">
                 {activePlayingGame.title}
               </h3>
-              <p className="text-[11px] text-indigo-200">
+              <p className="hidden sm:block text-[11px] text-indigo-200 truncate">
                 Play actively to reinforce fluency and vocabulary
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             {/* Claim XP Button */}
             <button
               onClick={handleClaim}
               disabled={claimed}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+              className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
                 claimed
                   ? 'bg-emerald-500 text-white'
                   : 'bg-gradient-to-r from-pink-500 to-purple-600 hover:from-pink-600 hover:to-purple-700 text-white shadow-md'
@@ -149,21 +151,23 @@ export default function GameModal() {
             >
               {claimed ? (
                 <>
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  <span>+{activePlayingGame.xpReward} XP Claimed!</span>
+                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                  <span className="sm:hidden">Claimed!</span>
+                  <span className="hidden sm:inline">+{activePlayingGame.xpReward} XP Claimed!</span>
                 </>
               ) : (
                 <>
-                  <Trophy className="w-3.5 h-3.5 text-yellow-300" />
-                  <span>Finish &amp; Claim +{activePlayingGame.xpReward} XP</span>
+                  <Trophy className="w-3.5 h-3.5 text-yellow-300 shrink-0" />
+                  <span className="sm:hidden">+{activePlayingGame.xpReward} XP</span>
+                  <span className="hidden sm:inline">Finish &amp; Claim +{activePlayingGame.xpReward} XP</span>
                 </>
               )}
             </button>
 
-            {/* Toggle Fullscreen */}
+            {/* Toggle Fullscreen (desktop/tablet only; mobile is already 100dvh) */}
             <button
               onClick={() => setIsFullscreen(!isFullscreen)}
-              className="p-1.5 rounded-lg hover:bg-white/10 text-indigo-200"
+              className="hidden sm:inline-flex p-1.5 rounded-lg hover:bg-white/10 text-indigo-200 cursor-pointer"
               title="Toggle Fullscreen"
               aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
             >
@@ -173,7 +177,7 @@ export default function GameModal() {
             {/* Close */}
             <button
               onClick={closeGame}
-              className="p-1.5 rounded-lg hover:bg-red-500/20 text-red-300 transition-colors"
+              className="p-2 sm:p-1.5 rounded-lg hover:bg-red-500/20 text-red-300 transition-colors cursor-pointer"
               title="Close Game"
               aria-label="Close Game"
             >
@@ -183,7 +187,7 @@ export default function GameModal() {
         </div>
 
         {/* Sandboxed Game Iframe */}
-        <div className="flex-1 w-full bg-slate-900 relative">
+        <div className="flex-1 min-h-0 w-full bg-slate-900 relative">
           {loadingGame && !htmlDoc && (
             <div className="absolute inset-0 flex flex-col items-center justify-center bg-slate-900 text-white z-10 gap-3">
               <Loader2 className="w-8 h-8 animate-spin text-indigo-400" />
