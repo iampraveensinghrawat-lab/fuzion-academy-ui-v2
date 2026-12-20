@@ -9,6 +9,7 @@ import NotificationBell from '@/components/NotificationBell';
 import ProfilePhotoPicker from '@/components/ProfilePhotoPicker';
 import { FEATURE_FLAGS } from '@/lib/featureFlags';
 import { ACADEMY_CONFIG } from '@/lib/academyConfig';
+import { animateThemeChange } from '@/lib/themeTransition';
 import {
   LayoutDashboard,
   Gamepad2,
@@ -132,7 +133,6 @@ export default function FernlyShell({
     setActiveTab,
     currentRole,
     theme,
-    toggleTheme,
     setTheme,
     studentName,
     studentLevel,
@@ -165,6 +165,14 @@ export default function FernlyShell({
 
   const searchInputRef = useRef<HTMLInputElement>(null);
   const searchBoxRef = useRef<HTMLDivElement>(null);
+
+  const handleThemeSwitch = (
+    nextTheme: 'light' | 'dark',
+    e?: React.MouseEvent<HTMLButtonElement>
+  ) => {
+    if (nextTheme === theme) return;
+    animateThemeChange(nextTheme, setTheme, e?.currentTarget ?? null);
+  };
 
   // Sync dark mode class on <html>
   useEffect(() => {
@@ -822,8 +830,8 @@ export default function FernlyShell({
           <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
             <button
               type="button"
-              onClick={toggleTheme}
-              className="p-1.5 sm:p-2 rounded-xl border transition-colors"
+              onClick={(e) => handleThemeSwitch(theme === 'dark' ? 'light' : 'dark', e)}
+              className="relative w-8 h-8 sm:w-9 sm:h-9 rounded-xl border flex items-center justify-center overflow-hidden transition-transform active:scale-90 cursor-pointer"
               style={{
                 backgroundColor: 'var(--fernly-canvas)',
                 borderColor: 'var(--fernly-border)',
@@ -832,11 +840,22 @@ export default function FernlyShell({
               title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
               aria-label={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
             >
-              {theme === 'dark' ? (
-                <Sun className="w-4 h-4 text-amber-400" />
-              ) : (
-                <Moon className="w-4 h-4" />
-              )}
+              <AnimatePresence mode="wait" initial={false}>
+                <motion.span
+                  key={theme}
+                  initial={{ rotate: -90, scale: 0.5, opacity: 0 }}
+                  animate={{ rotate: 0, scale: 1, opacity: 1 }}
+                  exit={{ rotate: 90, scale: 0.5, opacity: 0 }}
+                  transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
+                  className="flex items-center justify-center"
+                >
+                  {theme === 'dark' ? (
+                    <Sun className="w-4 h-4 text-amber-400" />
+                  ) : (
+                    <Moon className="w-4 h-4" />
+                  )}
+                </motion.span>
+              </AnimatePresence>
             </button>
 
             <NotificationBell />
@@ -1394,8 +1413,8 @@ export default function FernlyShell({
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <button
                         type="button"
-                        onClick={() => setTheme('light')}
-                        className="flex items-center justify-between p-4 rounded-2xl border text-left transition-all"
+                        onClick={(e) => handleThemeSwitch('light', e)}
+                        className="flex items-center justify-between p-4 rounded-2xl border text-left transition-all active:scale-[0.98] cursor-pointer"
                         style={{
                           backgroundColor: '#F7F6F3',
                           color: '#141816',
@@ -1421,8 +1440,8 @@ export default function FernlyShell({
 
                       <button
                         type="button"
-                        onClick={() => setTheme('dark')}
-                        className="flex items-center justify-between p-4 rounded-2xl border text-left transition-all"
+                        onClick={(e) => handleThemeSwitch('dark', e)}
+                        className="flex items-center justify-between p-4 rounded-2xl border text-left transition-all active:scale-[0.98] cursor-pointer"
                         style={{
                           backgroundColor: '#0B0E0D',
                           color: '#F1F5F3',

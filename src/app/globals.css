@@ -380,3 +380,32 @@ html.dark textarea::placeholder {
 .fy-file-btn:active {
   transform: translateY(0) scale(0.98);
 }
+
+/* Smooth Light <-> Dark Mode View Transition (Circular Ripple Reveal) */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-old(root) {
+  z-index: 1;
+}
+
+::view-transition-new(root) {
+  z-index: 2147483646;
+}
+
+html.theme-view-transitioning,
+html.theme-view-transitioning * {
+  transition: none !important;
+}
+
+html.theme-fade-transitioning,
+html.theme-fade-transitioning * {
+  transition:
+    background-color 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 320ms cubic-bezier(0.22, 1, 0.36, 1) !important;
+}
