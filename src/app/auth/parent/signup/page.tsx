@@ -5,18 +5,10 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import AuthCardLayout from '@/components/auth/AuthCardLayout';
 import GoogleSignInButton from '@/components/auth/GoogleSignInButton';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { useAuthStore } from '@/lib/authStore';
-import {
-  User,
-  Phone,
-  HeartHandshake,
-  KeyRound,
-  ArrowRight,
-  Loader2,
-  AlertCircle,
-  CheckCircle,
-  ShieldCheck,
-} from 'lucide-react';
+import { Loader2, AlertCircle, CheckCircle } from 'lucide-react';
 
 interface PendingGoogleInfo {
   verified: boolean;
@@ -36,6 +28,11 @@ const GOOGLE_ERROR_MESSAGES: Record<string, string> = {
   oauth_failed: 'Could not complete Google verification. Please try again.',
 };
 
+const SELECT_CLASS =
+  'flex h-10 w-full rounded-lg border border-[#DCDBD5] dark:border-[#2A332E] bg-white dark:bg-[#111513] px-3 text-sm text-[#131A15] dark:text-[#E7EEE9] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent,#0F5132)] focus-visible:border-[var(--accent,#0F5132)]';
+
+const LABEL_CLASS = 'block text-xs font-medium text-[#4A534D] dark:text-[#B0BBB4] mb-1';
+
 export default function ParentSignUpPage() {
   const router = useRouter();
 
@@ -47,7 +44,9 @@ export default function ParentSignUpPage() {
 
   const [fullName, setFullName] = useState('');
   const [mobile, setMobile] = useState('');
-  const [relationship, setRelationship] = useState<'Father' | 'Mother' | 'Guardian' | 'Other authorised guardian'>('Mother');
+  const [relationship, setRelationship] = useState<
+    'Father' | 'Mother' | 'Guardian' | 'Other authorised guardian'
+  >('Mother');
   const [studentCode, setStudentCode] = useState('');
 
   const [isLoading, setIsLoading] = useState(false);
@@ -98,7 +97,13 @@ export default function ParentSignUpPage() {
       method: 'DELETE',
       credentials: 'include',
     }).catch(() => {});
-    setGoogleInfo((prev) => ({ ...prev, verified: false, email: undefined, name: undefined, picture: null }));
+    setGoogleInfo((prev) => ({
+      ...prev,
+      verified: false,
+      email: undefined,
+      name: undefined,
+      picture: null,
+    }));
     setFullName('');
     setErrorMessage('');
   };
@@ -198,153 +203,164 @@ export default function ParentSignUpPage() {
   return (
     <AuthCardLayout
       role="parent"
+      minimalCard
       badgeText="Parent &amp; Guardian Enrollment"
       heroHeadline="Stay Connected to Your Child's Success."
       heroDescription="Get instant transparency on attendance logs, fee status, games played, and teacher recommendations with one-click verified Google registration."
       portalTitle="PARENT REGISTRATION"
       portalSubtitle="Sign up with your verified Google account to link your child."
     >
-      {checkingGoogle ? (
-        <div className="py-10 flex flex-col items-center justify-center gap-2 text-xs text-gray-500">
-          <Loader2 className="w-5 h-5 animate-spin" style={{ color: 'var(--accent, #0F5132)' }} />
-          <span>Checking Google verification status...</span>
+      <div
+        className={`w-full mx-auto rounded-2xl border border-[#E5E4DE] dark:border-[#242C27] bg-white dark:bg-[#111513] px-7 py-9 shadow-sm flex flex-col gap-7 ${
+          googleInfo.verified ? 'max-w-md' : 'max-w-[390px]'
+        }`}
+      >
+        {/* Centered Brand Lockup + Heading */}
+        <div className="flex flex-col items-center gap-2 text-center">
+          <Link href="/auth" className="inline-flex items-center gap-2.5">
+            <img
+              src="/fuzion-logo.jpg"
+              alt="Fuzion Academy"
+              className="w-8 h-8 rounded-lg object-contain bg-white border border-[#E5E4DE] dark:border-[#242C27] p-0.5 shrink-0"
+            />
+            <span className="text-base font-semibold tracking-tight text-[#131A15] dark:text-[#E7EEE9]">
+              Fuzion Academy
+            </span>
+          </Link>
+          <h1 className="text-2xl font-semibold tracking-tight text-[#131A15] dark:text-[#E7EEE9] mt-2">
+            Create Parent Account
+          </h1>
+          <p className="text-xs text-[#646D67] dark:text-[#9BA69F] leading-relaxed">
+            {googleInfo.verified
+              ? "Link your child's Student ID to finish setup."
+              : 'Verify your email with Google to link your child.'}
+          </p>
         </div>
-      ) : !googleInfo.verified ? (
-        <div className="space-y-4">
-          {errorMessage && (
-            <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold rounded-2xl flex items-start gap-2">
-              <AlertCircle className="w-4 h-4 shrink-0 text-rose-600 mt-0.5" />
-              <span>{errorMessage}</span>
-            </div>
-          )}
 
-          <div className="p-4 rounded-2xl border border-emerald-200 bg-emerald-50/60 space-y-2">
-            <div className="flex items-center gap-2 text-xs font-bold text-emerald-900">
-              <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0" />
-              <span>Google-Verified Parent Access</span>
-            </div>
-            <p className="text-[11px] text-emerald-800 leading-relaxed">
-              Sign up with Google first to verify your email address. Then link your child&apos;s Student ID Code on the next step.
-            </p>
+        {checkingGoogle ? (
+          <div className="py-8 flex flex-col items-center justify-center gap-2 text-xs text-[#646D67] dark:text-[#9BA69F]">
+            <Loader2 className="size-5 animate-spin text-[var(--accent,#0F5132)] dark:text-[#6EE7B7]" />
+            <span>Checking Google verification status...</span>
           </div>
+        ) : !googleInfo.verified ? (
+          <div className="flex flex-col gap-5">
+            {errorMessage && (
+              <div className="p-3 rounded-lg border border-rose-200 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-rose-300 text-xs font-medium flex items-start gap-2">
+                <AlertCircle className="size-4 shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
+                <span>{errorMessage}</span>
+              </div>
+            )}
 
-          <GoogleSignInButton role="parent" intent="signup" label="Sign up with Google" />
+            <GoogleSignInButton role="parent" intent="signup" label="Sign up with Google" />
 
-          {!googleInfo.configured && googleInfo.redirectUri && (
-            <div className="p-3 rounded-xl border border-amber-200 bg-amber-50 text-[11px] text-amber-900 space-y-1">
-              <p className="font-bold">Admin Setup Required:</p>
-              <p>
-                Add <code>GOOGLE_CLIENT_ID</code> &amp; <code>GOOGLE_CLIENT_SECRET</code> in Vercel / <code>.env.local</code>, and register this Redirect URI in Google Cloud Console:
-              </p>
-              <code className="block break-all bg-white/80 px-2 py-1 rounded border border-amber-200 text-[10px]">
-                {googleInfo.redirectUri}
-              </code>
-            </div>
-          )}
+            <p className="text-[11px] text-center text-[#646D67] dark:text-[#9BA69F] leading-relaxed">
+              On the next step, you&apos;ll enter your child&apos;s Student ID Code (e.g. FA-STU-103) to connect your account.
+            </p>
 
-          <div className="text-center pt-3 border-t border-slate-200/80">
-            <p className="text-xs text-gray-600">
-              Already registered?{' '}
+            {!googleInfo.configured && googleInfo.redirectUri && (
+              <div className="p-3 rounded-lg border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 text-[11px] text-amber-900 dark:text-amber-200 space-y-1">
+                <p className="font-semibold">Admin Setup Required:</p>
+                <p>
+                  Add <code>GOOGLE_CLIENT_ID</code> &amp; <code>GOOGLE_CLIENT_SECRET</code> in Vercel / <code>.env.local</code>, and register this Redirect URI in Google Cloud Console:
+                </p>
+                <code className="block break-all bg-white/80 dark:bg-black/30 px-2 py-1 rounded border border-amber-200 dark:border-amber-500/30 text-[10px]">
+                  {googleInfo.redirectUri}
+                </code>
+              </div>
+            )}
+
+            <div className="text-center text-sm text-[#646D67] dark:text-[#9BA69F]">
+              <span>Already registered? </span>
               <Link
                 href="/auth/parent/login"
-                className="font-bold hover:underline"
-                style={{ color: 'var(--accent, #0F5132)' }}
+                className="font-semibold text-[var(--accent,#0F5132)] dark:text-[#6EE7B7] hover:underline"
               >
-                Sign in to Parent Portal
+                Login
               </Link>
-            </p>
+            </div>
           </div>
-        </div>
-      ) : (
-        <form onSubmit={handleSubmit} className="space-y-3.5">
-          {errorMessage && (
-            <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold rounded-2xl flex items-center gap-2">
-              <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
-              <span>{errorMessage}</span>
-            </div>
-          )}
-
-          {successMessage && (
-            <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold rounded-2xl flex items-center gap-2">
-              <CheckCircle className="w-4 h-4 shrink-0 text-emerald-600" />
-              <span>{successMessage}</span>
-            </div>
-          )}
-
-          {/* Verified Google Identity Card */}
-          <div className="p-3 rounded-2xl border border-emerald-200 bg-emerald-50/70 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 min-w-0">
-              {googleInfo.picture ? (
-                <img
-                  src={googleInfo.picture}
-                  alt={fullName || googleInfo.email || 'Google user'}
-                  className="w-9 h-9 rounded-full object-cover border border-emerald-300 shrink-0"
-                />
-              ) : (
-                <div className="w-9 h-9 rounded-full bg-emerald-700 text-white font-bold text-xs flex items-center justify-center shrink-0">
-                  {(fullName || googleInfo.email || 'P').charAt(0).toUpperCase()}
-                </div>
-              )}
-              <div className="min-w-0">
-                <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700">
-                  <CheckCircle className="w-3 h-3" />
-                  Google Email Verified
-                </span>
-                <p className="text-xs font-bold text-gray-900 truncate">{googleInfo.email}</p>
+        ) : (
+          <form onSubmit={handleSubmit} className="flex flex-col gap-3.5">
+            {errorMessage && (
+              <div className="p-3 rounded-lg border border-rose-200 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-rose-300 text-xs font-medium flex items-start gap-2">
+                <AlertCircle className="size-4 shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
+                <span>{errorMessage}</span>
               </div>
-            </div>
-            <button
-              type="button"
-              onClick={handleSwitchGoogle}
-              className="text-[11px] font-bold text-emerald-800 hover:underline shrink-0 cursor-pointer"
-            >
-              Switch
-            </button>
-          </div>
+            )}
 
-          {/* Full Name & Mobile */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-bold text-gray-700 mb-1">Parent Full Name</label>
-              <div className="relative">
-                <User className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                <input
+            {successMessage && (
+              <div className="p-3 rounded-lg border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/10 text-emerald-800 dark:text-emerald-200 text-xs font-medium flex items-center gap-2">
+                <CheckCircle className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                <span>{successMessage}</span>
+              </div>
+            )}
+
+            {/* Compact Verified Google Chip */}
+            <div className="p-2.5 rounded-lg border border-[#E5E4DE] dark:border-[#242C27] bg-[#F7F6F3] dark:bg-[#171C19] flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                {googleInfo.picture ? (
+                  <img
+                    src={googleInfo.picture}
+                    alt={fullName || googleInfo.email || 'Google user'}
+                    className="w-8 h-8 rounded-full object-cover border border-[#DCDBD5] dark:border-[#2A332E] shrink-0"
+                  />
+                ) : (
+                  <div className="w-8 h-8 rounded-full bg-[var(--accent,#0F5132)] text-white font-semibold text-xs flex items-center justify-center shrink-0">
+                    {(fullName || googleInfo.email || 'P').charAt(0).toUpperCase()}
+                  </div>
+                )}
+                <div className="min-w-0">
+                  <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-[var(--accent,#0F5132)] dark:text-[#6EE7B7]">
+                    <CheckCircle className="size-3" />
+                    Verified via Google
+                  </span>
+                  <p className="text-xs font-medium text-[#131A15] dark:text-[#E7EEE9] truncate">
+                    {googleInfo.email}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleSwitchGoogle}
+                className="text-xs font-medium text-[var(--accent,#0F5132)] dark:text-[#6EE7B7] hover:underline shrink-0 cursor-pointer"
+              >
+                Switch
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className={LABEL_CLASS}>Parent full name</label>
+                <Input
                   type="text"
                   required
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
-                  placeholder="e.g. Sunita Sharma"
-                  className="w-full pl-10 pr-3 py-2 rounded-xl border border-gray-200 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-[var(--accent)] bg-white"
+                  placeholder="Sunita Sharma"
+                  className="h-10"
                 />
               </div>
-            </div>
 
-            <div>
-              <label className="block text-xs font-bold text-gray-700 mb-1">Contact Mobile</label>
-              <div className="relative">
-                <Phone className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                <input
+              <div>
+                <label className={LABEL_CLASS}>Contact mobile</label>
+                <Input
                   type="tel"
                   required
                   value={mobile}
                   onChange={(e) => setMobile(e.target.value)}
                   placeholder="9876500001"
-                  className="w-full pl-10 pr-3 py-2 rounded-xl border border-gray-200 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-[var(--accent)] bg-white"
+                  className="h-10"
                 />
               </div>
             </div>
-          </div>
 
-          {/* Relationship & Child's Student Code */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-bold text-gray-700 mb-1">Relationship</label>
-              <div className="relative">
-                <HeartHandshake className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className={LABEL_CLASS}>Relationship</label>
                 <select
                   value={relationship}
                   onChange={(e) => setRelationship(e.target.value as typeof relationship)}
-                  className="w-full pl-10 pr-3 py-2 rounded-xl border border-gray-200 text-xs font-medium bg-white focus:outline-none focus:ring-2 focus:ring-[var(--accent)]"
+                  className={SELECT_CLASS}
                 >
                   {relationships.map((rel) => (
                     <option key={rel} value={rel}>
@@ -353,47 +369,43 @@ export default function ParentSignUpPage() {
                   ))}
                 </select>
               </div>
-            </div>
 
-            <div>
-              <label className="block text-xs font-bold text-gray-700 mb-1">
-                Child&apos;s Student ID Code *
-              </label>
-              <div className="relative">
-                <KeyRound className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                <input
+              <div>
+                <label className={LABEL_CLASS}>Student ID code *</label>
+                <Input
                   type="text"
                   required
                   value={studentCode}
                   onChange={(e) => setStudentCode(e.target.value)}
-                  placeholder="e.g. FA-STU-103"
-                  className="w-full pl-10 pr-3 py-2 rounded-xl border border-gray-200 text-xs font-mono uppercase font-bold focus:outline-none focus:ring-2 focus:ring-[var(--accent)] bg-white"
+                  placeholder="FA-STU-103"
+                  className="h-10 font-mono uppercase font-semibold"
                 />
               </div>
             </div>
-          </div>
 
-          {/* Submit */}
-          <button
-            type="submit"
-            disabled={isLoading}
-            className="w-full py-3 text-white font-bold text-xs rounded-2xl shadow-sm hover:opacity-95 transition-opacity flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
-            style={{ backgroundColor: 'var(--accent, #0F5132)' }}
-          >
-            {isLoading ? (
-              <>
-                <Loader2 className="w-4 h-4 animate-spin" />
-                <span>Linking Child &amp; Creating Account...</span>
-              </>
-            ) : (
-              <>
-                <span>COMPLETE PARENT REGISTRATION</span>
-                <ArrowRight className="w-4 h-4" />
-              </>
-            )}
-          </button>
-        </form>
-      )}
+            <Button type="submit" disabled={isLoading} className="w-full mt-1">
+              {isLoading ? (
+                <>
+                  <Loader2 className="size-4 animate-spin" />
+                  <span>Creating account...</span>
+                </>
+              ) : (
+                <span>Create account</span>
+              )}
+            </Button>
+
+            <div className="text-center text-sm text-[#646D67] dark:text-[#9BA69F] pt-1">
+              <span>Already registered? </span>
+              <Link
+                href="/auth/parent/login"
+                className="font-semibold text-[var(--accent,#0F5132)] dark:text-[#6EE7B7] hover:underline"
+              >
+                Login
+              </Link>
+            </div>
+          </form>
+        )}
+      </div>
     </AuthCardLayout>
   );
 }

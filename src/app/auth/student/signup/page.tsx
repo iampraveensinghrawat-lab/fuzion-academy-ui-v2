@@ -5,17 +5,11 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import AuthCardLayout from '@/components/auth/AuthCardLayout';
 import GoogleSignInButton from '@/components/auth/GoogleSignInButton';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { useAuthStore } from '@/lib/authStore';
 import { useAppStore } from '@/lib/store';
-import {
-  User,
-  Phone,
-  ArrowRight,
-  Loader2,
-  AlertCircle,
-  CheckCircle,
-  ShieldCheck,
-} from 'lucide-react';
+import { Loader2, AlertCircle, CheckCircle } from 'lucide-react';
 
 interface PendingGoogleInfo {
   verified: boolean;
@@ -34,6 +28,11 @@ const GOOGLE_ERROR_MESSAGES: Record<string, string> = {
   email_unverified: 'Your Google account email is not verified by Google.',
   oauth_failed: 'Could not complete Google verification. Please try again.',
 };
+
+const SELECT_CLASS =
+  'flex h-10 w-full rounded-lg border border-[#DCDBD5] dark:border-[#2A332E] bg-white dark:bg-[#111513] px-3 text-sm text-[#131A15] dark:text-[#E7EEE9] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent,#0F5132)] focus-visible:border-[var(--accent,#0F5132)]';
+
+const LABEL_CLASS = 'block text-xs font-medium text-[#4A534D] dark:text-[#B0BBB4] mb-1';
 
 export default function StudentSignUpPage() {
   const router = useRouter();
@@ -117,7 +116,13 @@ export default function StudentSignUpPage() {
       method: 'DELETE',
       credentials: 'include',
     }).catch(() => {});
-    setGoogleInfo((prev) => ({ ...prev, verified: false, email: undefined, name: undefined, picture: null }));
+    setGoogleInfo((prev) => ({
+      ...prev,
+      verified: false,
+      email: undefined,
+      name: undefined,
+      picture: null,
+    }));
     setFullName('');
     setErrorMessage('');
   };
@@ -224,233 +229,246 @@ export default function StudentSignUpPage() {
   return (
     <AuthCardLayout
       role="student"
+      minimalCard
       badgeText="Student Registration"
       heroHeadline="Join Fuzion Academy. Learn English Naturally."
       heroDescription="Join 5,000+ confident speakers across Ghaziabad and NCR. Benefit from structured CEFR modules, interactive games, and live classes."
       portalTitle="STUDENT REGISTRATION"
       portalSubtitle="Sign up with your verified Google account in seconds."
     >
-      {checkingGoogle ? (
-        <div className="py-10 flex flex-col items-center justify-center gap-2 text-xs text-gray-500">
-          <Loader2 className="w-5 h-5 animate-spin" style={{ color: 'var(--accent, #0F5132)' }} />
-          <span>Checking Google verification status...</span>
+      <div
+        className={`w-full mx-auto rounded-2xl border border-[#E5E4DE] dark:border-[#242C27] bg-white dark:bg-[#111513] px-7 py-9 shadow-sm flex flex-col gap-7 ${
+          googleInfo.verified ? 'max-w-md' : 'max-w-[390px]'
+        }`}
+      >
+        {/* Centered Brand Lockup + Heading */}
+        <div className="flex flex-col items-center gap-2 text-center">
+          <Link href="/auth" className="inline-flex items-center gap-2.5">
+            <img
+              src="/fuzion-logo.jpg"
+              alt="Fuzion Academy"
+              className="w-8 h-8 rounded-lg object-contain bg-white border border-[#E5E4DE] dark:border-[#242C27] p-0.5 shrink-0"
+            />
+            <span className="text-base font-semibold tracking-tight text-[#131A15] dark:text-[#E7EEE9]">
+              Fuzion Academy
+            </span>
+          </Link>
+          <h1 className="text-2xl font-semibold tracking-tight text-[#131A15] dark:text-[#E7EEE9] mt-2">
+            Create Student Account
+          </h1>
+          <p className="text-xs text-[#646D67] dark:text-[#9BA69F] leading-relaxed">
+            {googleInfo.verified
+              ? 'Finish your profile details to start learning.'
+              : 'Verify your real email automatically with Google.'}
+          </p>
         </div>
-      ) : !googleInfo.verified ? (
-        <div className="space-y-4">
-          {errorMessage && (
-            <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold rounded-2xl flex items-start gap-2">
-              <AlertCircle className="w-4 h-4 shrink-0 text-rose-600 mt-0.5" />
-              <span>{errorMessage}</span>
-            </div>
-          )}
 
-          <div className="p-4 rounded-2xl border border-emerald-200 bg-emerald-50/60 space-y-2">
-            <div className="flex items-center gap-2 text-xs font-bold text-emerald-900">
-              <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0" />
-              <span>Google-Verified Sign-Up Only</span>
-            </div>
-            <p className="text-[11px] text-emerald-800 leading-relaxed">
-              No OTP typing or passwords to forget. Signing up with Google verifies your real email automatically so your account is always secure and recoverable.
-            </p>
+        {checkingGoogle ? (
+          <div className="py-8 flex flex-col items-center justify-center gap-2 text-xs text-[#646D67] dark:text-[#9BA69F]">
+            <Loader2 className="size-5 animate-spin text-[var(--accent,#0F5132)] dark:text-[#6EE7B7]" />
+            <span>Checking Google verification status...</span>
           </div>
+        ) : !googleInfo.verified ? (
+          <div className="flex flex-col gap-5">
+            {errorMessage && (
+              <div className="p-3 rounded-lg border border-rose-200 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-rose-300 text-xs font-medium flex items-start gap-2">
+                <AlertCircle className="size-4 shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
+                <span>{errorMessage}</span>
+              </div>
+            )}
 
-          <GoogleSignInButton role="student" intent="signup" label="Sign up with Google" />
+            <GoogleSignInButton role="student" intent="signup" label="Sign up with Google" />
 
-          {!googleInfo.configured && googleInfo.redirectUri && (
-            <div className="p-3 rounded-xl border border-amber-200 bg-amber-50 text-[11px] text-amber-900 space-y-1">
-              <p className="font-bold">Admin Setup Required:</p>
-              <p>
-                Add <code>GOOGLE_CLIENT_ID</code> &amp; <code>GOOGLE_CLIENT_SECRET</code> in Vercel / <code>.env.local</code>, and register this Redirect URI in Google Cloud Console:
-              </p>
-              <code className="block break-all bg-white/80 px-2 py-1 rounded border border-amber-200 text-[10px]">
-                {googleInfo.redirectUri}
-              </code>
-            </div>
-          )}
+            <p className="text-[11px] text-center text-[#646D67] dark:text-[#9BA69F] leading-relaxed">
+              No OTP or password required. Google verifies your email so your account is always secure and recoverable.
+            </p>
 
-          <div className="text-center pt-3 border-t border-slate-200/80">
-            <p className="text-xs text-gray-600">
-              Already have an account?{' '}
+            {!googleInfo.configured && googleInfo.redirectUri && (
+              <div className="p-3 rounded-lg border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 text-[11px] text-amber-900 dark:text-amber-200 space-y-1">
+                <p className="font-semibold">Admin Setup Required:</p>
+                <p>
+                  Add <code>GOOGLE_CLIENT_ID</code> &amp; <code>GOOGLE_CLIENT_SECRET</code> in Vercel / <code>.env.local</code>, and register this Redirect URI in Google Cloud Console:
+                </p>
+                <code className="block break-all bg-white/80 dark:bg-black/30 px-2 py-1 rounded border border-amber-200 dark:border-amber-500/30 text-[10px]">
+                  {googleInfo.redirectUri}
+                </code>
+              </div>
+            )}
+
+            <div className="text-center text-sm text-[#646D67] dark:text-[#9BA69F]">
+              <span>Already have an account? </span>
               <Link
                 href="/auth/student/login"
-                className="font-bold hover:underline"
-                style={{ color: 'var(--accent, #0F5132)' }}
+                className="font-semibold text-[var(--accent,#0F5132)] dark:text-[#6EE7B7] hover:underline"
               >
-                Sign in to Student Portal
+                Login
               </Link>
-            </p>
+            </div>
           </div>
-        </div>
-      ) : (
-        <form onSubmit={handleSubmit} className="space-y-3.5">
-          {errorMessage && (
-            <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold rounded-2xl flex items-center gap-2">
-              <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
-              <span>{errorMessage}</span>
-            </div>
-          )}
-
-          {successMessage && (
-            <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold rounded-2xl flex items-center gap-2">
-              <CheckCircle className="w-4 h-4 shrink-0 text-emerald-600" />
-              <span>{successMessage}</span>
-            </div>
-          )}
-
-          {/* Verified Google Identity Card */}
-          <div className="p-3 rounded-2xl border border-emerald-200 bg-emerald-50/70 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 min-w-0">
-              {googleInfo.picture ? (
-                <img
-                  src={googleInfo.picture}
-                  alt={fullName || googleInfo.email || 'Google user'}
-                  className="w-9 h-9 rounded-full object-cover border border-emerald-300 shrink-0"
-                />
-              ) : (
-                <div className="w-9 h-9 rounded-full bg-emerald-700 text-white font-bold text-xs flex items-center justify-center shrink-0">
-                  {(fullName || googleInfo.email || 'S').charAt(0).toUpperCase()}
-                </div>
-              )}
-              <div className="min-w-0">
-                <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700">
-                  <CheckCircle className="w-3 h-3" />
-                  Google Email Verified
-                </span>
-                <p className="text-xs font-bold text-gray-900 truncate">{googleInfo.email}</p>
+        ) : (
+          <form onSubmit={handleSubmit} className="flex flex-col gap-3.5">
+            {errorMessage && (
+              <div className="p-3 rounded-lg border border-rose-200 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-rose-300 text-xs font-medium flex items-start gap-2">
+                <AlertCircle className="size-4 shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
+                <span>{errorMessage}</span>
               </div>
-            </div>
-            <button
-              type="button"
-              onClick={handleSwitchGoogle}
-              className="text-[11px] font-bold text-emerald-800 hover:underline shrink-0 cursor-pointer"
-            >
-              Switch
-            </button>
-          </div>
+            )}
 
-          {/* Full Name & Mobile */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-bold text-gray-700 mb-1">Full Name</label>
-              <div className="relative">
-                <User className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                <input
+            {successMessage && (
+              <div className="p-3 rounded-lg border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/10 text-emerald-800 dark:text-emerald-200 text-xs font-medium flex items-center gap-2">
+                <CheckCircle className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                <span>{successMessage}</span>
+              </div>
+            )}
+
+            {/* Compact Verified Google Chip */}
+            <div className="p-2.5 rounded-lg border border-[#E5E4DE] dark:border-[#242C27] bg-[#F7F6F3] dark:bg-[#171C19] flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                {googleInfo.picture ? (
+                  <img
+                    src={googleInfo.picture}
+                    alt={fullName || googleInfo.email || 'Google user'}
+                    className="w-8 h-8 rounded-full object-cover border border-[#DCDBD5] dark:border-[#2A332E] shrink-0"
+                  />
+                ) : (
+                  <div className="w-8 h-8 rounded-full bg-[var(--accent,#0F5132)] text-white font-semibold text-xs flex items-center justify-center shrink-0">
+                    {(fullName || googleInfo.email || 'S').charAt(0).toUpperCase()}
+                  </div>
+                )}
+                <div className="min-w-0">
+                  <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-[var(--accent,#0F5132)] dark:text-[#6EE7B7]">
+                    <CheckCircle className="size-3" />
+                    Verified via Google
+                  </span>
+                  <p className="text-xs font-medium text-[#131A15] dark:text-[#E7EEE9] truncate">
+                    {googleInfo.email}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleSwitchGoogle}
+                className="text-xs font-medium text-[var(--accent,#0F5132)] dark:text-[#6EE7B7] hover:underline shrink-0 cursor-pointer"
+              >
+                Switch
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className={LABEL_CLASS}>Full name</label>
+                <Input
                   type="text"
                   required
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
-                  placeholder="e.g. Aman Verma"
-                  className="w-full pl-10 pr-3 py-2 rounded-xl border border-gray-200 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-[var(--accent)] focus:border-[var(--accent)] bg-white"
+                  placeholder="Aman Verma"
+                  className="h-10"
                 />
               </div>
-            </div>
 
-            <div>
-              <label className="block text-xs font-bold text-gray-700 mb-1">Mobile Number</label>
-              <div className="relative">
-                <Phone className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                <input
+              <div>
+                <label className={LABEL_CLASS}>Mobile number</label>
+                <Input
                   type="tel"
                   required
                   value={mobile}
                   onChange={(e) => setMobile(e.target.value)}
                   placeholder="9876543210"
-                  className="w-full pl-10 pr-3 py-2 rounded-xl border border-gray-200 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-[var(--accent)] focus:border-[var(--accent)] bg-white"
+                  className="h-10"
                 />
               </div>
             </div>
-          </div>
 
-          {/* Age, Proficiency & Batch */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div>
-              <label className="block text-xs font-bold text-gray-700 mb-1">Age</label>
-              <input
-                type="text"
-                required
-                value={ageOrDob}
-                onChange={(e) => setAgeOrDob(e.target.value)}
-                placeholder="22"
-                className="w-full px-3 py-2 rounded-xl border border-gray-200 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-[var(--accent)] focus:border-[var(--accent)] bg-white"
-              />
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className={LABEL_CLASS}>Age</label>
+                <Input
+                  type="text"
+                  required
+                  value={ageOrDob}
+                  onChange={(e) => setAgeOrDob(e.target.value)}
+                  placeholder="22"
+                  className="h-10"
+                />
+              </div>
+              <div>
+                <label className={LABEL_CLASS}>Level</label>
+                <select
+                  value={cefrLevel}
+                  onChange={(e) => setCefrLevel(e.target.value)}
+                  className={SELECT_CLASS}
+                >
+                  {proficiencyLevels.map((lvl) => (
+                    <option key={lvl} value={lvl}>
+                      {lvl}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className={LABEL_CLASS}>Batch</label>
+                <select
+                  value={batchCode}
+                  onChange={(e) => setBatchCode(e.target.value)}
+                  className={SELECT_CLASS}
+                >
+                  <option value="B1-Evening">B1-Evening</option>
+                  <option value="A2-Morning">A2-Morning</option>
+                  <option value="B2-Advanced">B2-Advanced</option>
+                  <option value="IELTS-Batch">IELTS-Batch</option>
+                </select>
+              </div>
             </div>
+
             <div>
-              <label className="block text-xs font-bold text-gray-700 mb-1">Level</label>
+              <label className={LABEL_CLASS}>Primary course</label>
               <select
-                value={cefrLevel}
-                onChange={(e) => setCefrLevel(e.target.value)}
-                className="w-full px-2.5 py-2 rounded-xl border border-gray-200 text-xs font-medium bg-white focus:outline-none focus:ring-2 focus:ring-[var(--accent)]"
+                value={course}
+                onChange={(e) => setCourse(e.target.value)}
+                className={SELECT_CLASS}
               >
-                {proficiencyLevels.map((lvl) => (
-                  <option key={lvl} value={lvl}>
-                    {lvl}
+                {courses.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
                   </option>
                 ))}
               </select>
             </div>
-            <div>
-              <label className="block text-xs font-bold text-gray-700 mb-1">Batch</label>
-              <select
-                value={batchCode}
-                onChange={(e) => setBatchCode(e.target.value)}
-                className="w-full px-2.5 py-2 rounded-xl border border-gray-200 text-xs font-medium bg-white focus:outline-none focus:ring-2 focus:ring-[var(--accent)]"
+
+            <label className="flex items-start gap-2 text-xs text-[#646D67] dark:text-[#9BA69F] cursor-pointer pt-0.5">
+              <input
+                type="checkbox"
+                checked={acceptTerms}
+                onChange={(e) => setAcceptTerms(e.target.checked)}
+                className="mt-0.5 rounded border-[#DCDBD5] dark:border-[#2A332E] accent-[var(--accent,#0F5132)]"
+              />
+              <span>I accept the Academy Terms of Service and Privacy Policy.</span>
+            </label>
+
+            <Button type="submit" disabled={isLoading} className="w-full mt-1">
+              {isLoading ? (
+                <>
+                  <Loader2 className="size-4 animate-spin" />
+                  <span>Creating account...</span>
+                </>
+              ) : (
+                <span>Create account</span>
+              )}
+            </Button>
+
+            <div className="text-center text-sm text-[#646D67] dark:text-[#9BA69F] pt-1">
+              <span>Already have an account? </span>
+              <Link
+                href="/auth/student/login"
+                className="font-semibold text-[var(--accent,#0F5132)] dark:text-[#6EE7B7] hover:underline"
               >
-                <option value="B1-Evening">B1-Evening</option>
-                <option value="A2-Morning">A2-Morning</option>
-                <option value="B2-Advanced">B2-Advanced</option>
-                <option value="IELTS-Batch">IELTS-Batch</option>
-              </select>
+                Login
+              </Link>
             </div>
-          </div>
-
-          {/* Course */}
-          <div>
-            <label className="block text-xs font-bold text-gray-700 mb-1">Primary Course</label>
-            <select
-              value={course}
-              onChange={(e) => setCourse(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl border border-gray-200 text-xs font-medium bg-white focus:outline-none focus:ring-2 focus:ring-[var(--accent)]"
-            >
-              {courses.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {/* Terms */}
-          <label className="flex items-start gap-2 text-[11px] text-gray-600 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={acceptTerms}
-              onChange={(e) => setAcceptTerms(e.target.checked)}
-              className="mt-0.5 rounded border-gray-300"
-            />
-            <span>I accept the Academy Terms of Service and Privacy Policy.</span>
-          </label>
-
-          {/* Submit */}
-          <button
-            type="submit"
-            disabled={isLoading}
-            className="w-full py-3 text-white font-bold text-xs rounded-2xl shadow-sm hover:opacity-95 transition-opacity flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
-            style={{ backgroundColor: 'var(--accent, #0F5132)' }}
-          >
-            {isLoading ? (
-              <>
-                <Loader2 className="w-4 h-4 animate-spin" />
-                <span>Creating Student Account...</span>
-              </>
-            ) : (
-              <>
-                <span>COMPLETE STUDENT REGISTRATION</span>
-                <ArrowRight className="w-4 h-4" />
-              </>
-            )}
-          </button>
-        </form>
-      )}
+          </form>
+        )}
+      </div>
     </AuthCardLayout>
   );
 }

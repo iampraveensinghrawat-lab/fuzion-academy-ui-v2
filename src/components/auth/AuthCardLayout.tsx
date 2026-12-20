@@ -26,6 +26,7 @@ interface AuthCardLayoutProps {
   heroHeadline: string;
   heroDescription: string;
   badgeText: string;
+  minimalCard?: boolean;
   children: React.ReactNode;
 }
 
@@ -59,6 +60,7 @@ export default function AuthCardLayout({
   heroHeadline,
   heroDescription,
   badgeText,
+  minimalCard = false,
   children,
 }: AuthCardLayoutProps) {
   const highlights = ROLE_HIGHLIGHTS[role];
@@ -174,20 +176,26 @@ export default function AuthCardLayout({
         </div>
 
         {/* Centered Form Card */}
-        <div className="my-auto py-6 sm:py-8">
-          <div className="max-w-md w-full mx-auto rounded-3xl bg-white dark:bg-[#172019] border border-[#E3E7E4] dark:border-[#243029] p-6 sm:p-8 shadow-sm">
-            <div className="mb-6">
-              <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#131A15] dark:text-[#E7EEE9]">
-                {portalTitle}
-              </h1>
-              <p className="text-xs sm:text-sm text-[#646D67] dark:text-[#9BA69F] mt-1">
-                {portalSubtitle}
-              </p>
-            </div>
-
+        {minimalCard ? (
+          <div className="my-auto py-6 sm:py-8 w-full">
             {children}
           </div>
-        </div>
+        ) : (
+          <div className="my-auto py-6 sm:py-8">
+            <div className="max-w-md w-full mx-auto rounded-3xl bg-white dark:bg-[#172019] border border-[#E3E7E4] dark:border-[#243029] p-6 sm:p-8 shadow-sm">
+              <div className="mb-6">
+                <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#131A15] dark:text-[#E7EEE9]">
+                  {portalTitle}
+                </h1>
+                <p className="text-xs sm:text-sm text-[#646D67] dark:text-[#9BA69F] mt-1">
+                  {portalSubtitle}
+                </p>
+              </div>
+
+              {children}
+            </div>
+          </div>
+        )}
 
         {/* Subtle Footer Note */}
         <p className="text-[11px] text-[#646D67] dark:text-[#9BA69F] text-center lg:text-left">
