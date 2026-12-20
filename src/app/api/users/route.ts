@@ -14,6 +14,10 @@ import {
 import { hashPassword } from '@/lib/security/password';
 import { verifyTeacherInvitationCode } from '@/lib/security/teacherInvites';
 import {
+  validateDeliverableEmail,
+  verifyEmailVerificationToken,
+} from '@/lib/security/emailVerification';
+import {
   checkAccountBackoff,
   checkSharedRateLimit,
   recordAuthAttempt,
@@ -135,6 +139,23 @@ export async function POST(req: NextRequest) {
 
     // Enforce 1 Email = 1 User and 1 ID = 1 User on signup
     if (isSignup) {
+      if (!isAdmin) {
+        const emailCheck = await validateDeliverableEmail(email);
+        if (!emailCheck.valid) {
+          return NextResponse.json({ error: emailCheck.error }, { status: 400 });
+        }
+
+        if (!verifyEmailVerificationToken(body.emailVerificationToken, email)) {
+          return NextResponse.json(
+            {
+              error:
+                'Email verification required. Please verify your email with the 6-digit code sent to your inbox before signing up.',
+            },
+            { status: 400 }
+          );
+        }
+      }
+
       if (typeof body.password !== 'string' || body.password.length < 6 || body.password.length > 128) {
         return NextResponse.json(
           { error: 'Password must be between 6 and 128 characters' },

@@ -3,12 +3,12 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import AuthCardLayout from '@/components/auth/AuthCardLayout';
+import EmailVerificationField from '@/components/auth/EmailVerificationField';
 import { useAuthStore } from '@/lib/authStore';
 import {
   Eye,
   EyeOff,
   Lock,
-  Mail,
   User,
   Phone,
   GraduationCap,
@@ -26,6 +26,7 @@ export default function TeacherSignUpPage() {
 
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
+  const [emailVerificationToken, setEmailVerificationToken] = useState('');
   const [mobile, setMobile] = useState('');
   const [qualification, setQualification] = useState('');
   const [experienceYears, setExperienceYears] = useState('3+ Years');
@@ -54,6 +55,13 @@ export default function TeacherSignUpPage() {
     if (isLoading) return;
     setErrorMessage('');
 
+    if (!emailVerificationToken) {
+      setErrorMessage(
+        'Please verify your faculty email using the 6-digit code sent to your inbox before submitting.'
+      );
+      return;
+    }
+
     if (password !== confirmPassword) {
       setErrorMessage('Passwords do not match. Please verify your confirmation password.');
       return;
@@ -74,6 +82,7 @@ export default function TeacherSignUpPage() {
           mode: 'signup',
           name: fullName.trim(),
           email: email.trim().toLowerCase(),
+          emailVerificationToken,
           mobile: mobile.trim(),
           password,
           role: 'teacher',
@@ -175,22 +184,23 @@ export default function TeacherSignUpPage() {
             </div>
           </div>
 
-          {/* Email & Mobile */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-bold text-gray-700 mb-1">Faculty Email</label>
-              <div className="relative">
-                <Mail className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                <input
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="vikram@fuzion.com"
-                  className="w-full pl-10 pr-3 py-2 rounded-xl border border-gray-200 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-[var(--accent)] focus:border-[var(--accent)] bg-white"
-                />
-              </div>
-            </div>
+          {/* Verified Email & Mobile */}
+          <div className="space-y-3">
+            <EmailVerificationField
+              label="Faculty Email (Verified for Password Recovery)"
+              placeholder="yourname@gmail.com"
+              role="teacher"
+              name={fullName}
+              email={email}
+              onEmailChange={setEmail}
+              verificationToken={emailVerificationToken}
+              onVerified={(token, verifiedEmail) => {
+                setEmail(verifiedEmail);
+                setEmailVerificationToken(token);
+                setErrorMessage('');
+              }}
+              onClearVerification={() => setEmailVerificationToken('')}
+            />
 
             <div>
               <label className="block text-xs font-bold text-gray-700 mb-1">Mobile Number</label>
