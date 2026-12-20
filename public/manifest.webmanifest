@@ -1,0 +1,33 @@
+{
+  "id": "/",
+  "name": "Fuzion Academy",
+  "short_name": "Fuzion",
+  "description": "Spoken English, Soft Skills & AI Learning Hub in Sector-11, Pratap Vihar, Ghaziabad.",
+  "start_url": "/auth",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "theme_color": "#0F5132",
+  "background_color": "#F7F6F3",
+  "categories": ["education", "productivity"],
+  "icons": [
+    {
+      "src": "/logo/Icon.png",
+      "sizes": "707x752",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/fuzion-logo.jpg",
+      "sizes": "962x1024",
+      "type": "image/jpeg",
+      "purpose": "any"
+    },
+    {
+      "src": "/logo/Icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

@@ -7,6 +7,7 @@ import { useAppStore } from '@/lib/store';
 import { useAuthStore } from '@/lib/authStore';
 import NotificationBell from '@/components/NotificationBell';
 import ProfilePhotoPicker from '@/components/ProfilePhotoPicker';
+import PwaInstallPrompt from '@/components/PwaInstallPrompt';
 import { FEATURE_FLAGS } from '@/lib/featureFlags';
 import { ACADEMY_CONFIG } from '@/lib/academyConfig';
 import { animateThemeChange } from '@/lib/themeTransition';
@@ -1829,6 +1830,7 @@ export default function FernlyShell({
           </button>
         </nav>
       </div>
+      <PwaInstallPrompt />
     </div>
     </MotionConfig>
   );
