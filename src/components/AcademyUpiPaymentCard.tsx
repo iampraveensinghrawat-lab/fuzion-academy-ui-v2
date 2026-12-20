@@ -2,7 +2,7 @@
 
 import React, { useMemo, useState } from 'react';
 import Image from 'next/image';
-import { Check, Copy, Maximize2, Minimize2, Smartphone } from 'lucide-react';
+import { Check, Copy, Download, Maximize2, Minimize2, Smartphone } from 'lucide-react';
 import { ACADEMY_CONFIG } from '@/lib/academyConfig';
 
 export const ACADEMY_UPI_ID = (process.env.NEXT_PUBLIC_ACADEMY_UPI_ID || 'praveenthedaddy@ybl').trim();
@@ -153,6 +153,20 @@ export default function AcademyUpiPaymentCard({
               </>
             )}
           </button>
+
+          <a
+            href={ACADEMY_UPI_QR_PATH}
+            download="Fuzion-Academy-UPI-QR.jpg"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border text-xs font-bold hover:opacity-85 cursor-pointer"
+            style={{
+              backgroundColor: 'var(--fernly-surface)',
+              borderColor: 'var(--fernly-border)',
+              color: 'var(--fernly-text)',
+            }}
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>Download QR</span>
+          </a>
 
           {!isPaid && upiHref && (
             <a

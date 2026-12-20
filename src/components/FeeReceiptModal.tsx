@@ -14,6 +14,7 @@ import {
   Phone,
   Copy,
   Check,
+  Download,
   Smartphone,
   Receipt,
   Maximize2,
@@ -744,6 +745,18 @@ export default function FeeReceiptModal({
                             </>
                           )}
                         </button>
+                        <a
+                          href={ACADEMY_UPI_QR_PATH}
+                          download="Fuzion-Academy-UPI-QR.jpg"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-[11px] font-bold hover:opacity-85 cursor-pointer"
+                          style={{
+                            backgroundColor: 'var(--fernly-surface)',
+                            borderColor: 'var(--fernly-border)',
+                          }}
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>Download QR</span>
+                        </a>
                         {!isPaid && upiHref && (
                           <a
                             href={upiHref}
