@@ -1,9 +1,10 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import AuthCardLayout from '@/components/auth/AuthCardLayout';
+import GoogleSignInButton from '@/components/auth/GoogleSignInButton';
 import { useAuthStore } from '@/lib/authStore';
 import { Eye, EyeOff, Lock, Mail, ArrowRight, Loader2, AlertCircle, Info } from 'lucide-react';
 
@@ -17,6 +18,28 @@ export default function TeacherLoginPage() {
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [isPendingApproval, setIsPendingApproval] = useState(false);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const gErr = params.get('google_error');
+    if (!gErr) return;
+    if (gErr === 'pending_approval') {
+      setIsPendingApproval(true);
+    } else if (gErr === 'wrong_role') {
+      const actual = params.get('actual_role') || 'another';
+      setErrorMessage(
+        `This Google account is registered as a ${actual.toUpperCase()} account. Please use the ${actual} login portal.`
+      );
+    } else if (gErr === 'not_configured') {
+      setErrorMessage('Google Sign-In is not configured on this server yet.');
+    } else if (gErr === 'account_disabled') {
+      setErrorMessage('Your account is currently disabled. Please contact an administrator.');
+    } else if (gErr === 'cancelled') {
+      setErrorMessage('Google sign-in was cancelled.');
+    } else {
+      setErrorMessage('Google sign-in could not be completed. Please try again.');
+    }
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -67,6 +90,14 @@ export default function TeacherLoginPage() {
             </p>
           </div>
         )}
+
+        <GoogleSignInButton role="teacher" intent="login" label="Continue with Google" />
+
+        <div className="relative flex items-center gap-3 py-0.5">
+          <span className="h-px flex-1 bg-gray-200" />
+          <span className="text-[11px] font-semibold text-gray-400">or sign in with email &amp; password</span>
+          <span className="h-px flex-1 bg-gray-200" />
+        </div>
 
         {/* Email or Mobile */}
         <div>
