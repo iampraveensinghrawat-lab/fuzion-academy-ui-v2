@@ -39,6 +39,7 @@ import {
   ExternalLink,
   ClipboardCheck,
   Copy,
+  Video,
 } from 'lucide-react';
 
 type ShellView = 'tab' | 'quizzes' | 'settings' | 'help';
@@ -329,7 +330,7 @@ export default function FernlyShell({
   };
 
   const navigateToTab = useCallback(
-    (tab: 'dashboard' | 'games' | 'speaking' | 'materials' | 'leaderboard' | 'profile' | 'faculty') => {
+    (tab: 'dashboard' | 'games' | 'speaking' | 'materials' | 'leaderboard' | 'profile' | 'faculty' | 'online-classes') => {
       setShellView('tab');
       setActiveTab(tab);
       setMobileMoreOpen(false);
@@ -379,6 +380,9 @@ export default function FernlyShell({
     () => [
       { id: 'dashboard' as const, label: 'Dashboard', icon: LayoutDashboard },
       { id: 'games' as const, label: '100+ Games', icon: Gamepad2, pill: '100+' },
+      ...(FEATURE_FLAGS.ONLINE_CLASSES_ENABLED
+        ? [{ id: 'online-classes' as const, label: 'Online Classes', icon: Video, pill: 'Live' }]
+        : []),
       ...(FEATURE_FLAGS.SPEAKING_LAB_ENABLED
         ? [{ id: 'speaking' as const, label: 'Speaking Lab', icon: Mic }]
         : []),
@@ -395,6 +399,9 @@ export default function FernlyShell({
     () => [
       { id: 'dashboard', label: 'Dashboard Overview', category: 'Menu', action: () => navigateToTab('dashboard') },
       { id: 'games', label: '100+ Interactive English Games', category: 'Games', action: () => navigateToTab('games') },
+      ...(FEATURE_FLAGS.ONLINE_CLASSES_ENABLED
+        ? [{ id: 'online-classes', label: 'Online Classes (Google Meet & Zoom)', category: 'Live', action: () => navigateToTab('online-classes') }]
+        : []),
       { id: 'quizzes', label: 'Batch Quizzes & Mastery Tests', category: 'Quizzes', action: () => openShellView('quizzes') },
       ...(FEATURE_FLAGS.SPEAKING_LAB_ENABLED
         ? [{ id: 'speaking', label: 'AI Speaking Lab & Pronunciation', category: 'Practice', action: () => navigateToTab('speaking') }]
@@ -1653,6 +1660,17 @@ export default function FernlyShell({
                 <Trophy className="w-4 h-4" />
                 <span>Leaderboard</span>
               </button>
+              {FEATURE_FLAGS.ONLINE_CLASSES_ENABLED && (
+                <button
+                  type="button"
+                  onClick={() => navigateToTab('online-classes')}
+                  className="flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold border"
+                  style={{ borderColor: 'var(--fernly-border)' }}
+                >
+                  <Video className="w-4 h-4" />
+                  <span>Online Classes</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => openShellView('quizzes')}
