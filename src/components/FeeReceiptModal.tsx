@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
+import Image from 'next/image';
 import { createPortal } from 'react-dom';
 import {
   X,
@@ -15,6 +16,8 @@ import {
   Check,
   Smartphone,
   Receipt,
+  Maximize2,
+  Minimize2,
 } from 'lucide-react';
 import { ACADEMY_CONFIG } from '@/lib/academyConfig';
 import { FeePaymentRecord } from '@/lib/store';
@@ -48,7 +51,9 @@ export interface FeeReceiptModalProps {
   overallFeeStatus?: 'Paid' | 'Unpaid' | 'Partial';
 }
 
-const ACADEMY_UPI_ID = (process.env.NEXT_PUBLIC_ACADEMY_UPI_ID || '').trim();
+const ACADEMY_UPI_ID = (process.env.NEXT_PUBLIC_ACADEMY_UPI_ID || 'praveenthedaddy@ybl').trim();
+const ACADEMY_UPI_PAYEE = 'Praveen Singh Rawat';
+const ACADEMY_UPI_QR_PATH = '/upi-qr.jpg';
 
 export function formatReceiptNumber(record: FeeReceiptRecord, studentCode?: string): string {
   if (record.receiptNumber?.trim()) {
@@ -206,11 +211,13 @@ export default function FeeReceiptModal({
   overallFeeStatus,
 }: FeeReceiptModalProps) {
   const [upiCopied, setUpiCopied] = useState(false);
+  const [qrExpanded, setQrExpanded] = useState(false);
 
   useModalEscape(isOpen, onClose);
 
   useEffect(() => {
     setUpiCopied(false);
+    setQrExpanded(false);
   }, [receipt?.id, isOpen]);
 
   const receiptNumber = useMemo(
@@ -341,6 +348,13 @@ export default function FeeReceiptModal({
           }
           #fee-receipt-paper .fr-print-dark {
             color: #111827 !important;
+          }
+          #fee-receipt-paper .fr-print-qr {
+            width: 96px !important;
+            height: 112px !important;
+            display: block !important;
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
           }
           #fee-receipt-modal-portal .no-print {
             display: none !important;
@@ -624,82 +638,123 @@ export default function FeeReceiptModal({
                 </div>
               </div>
 
-              {/* Optional UPI Payment Block (ONLY when NEXT_PUBLIC_ACADEMY_UPI_ID is configured) */}
+              {/* Academy UPI Payment Block with PhonePe QR */}
               {ACADEMY_UPI_ID && (
                 <div
-                  className="fr-print-surface rounded-2xl border p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                  className="fr-print-surface rounded-2xl border p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
                   style={{
                     backgroundColor: 'var(--fernly-canvas)',
                     borderColor: 'var(--fernly-border)',
                   }}
                 >
-                  <div className="flex items-start gap-3 min-w-0">
-                    <div
-                      className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
-                      style={{
-                        backgroundColor: 'var(--fernly-accent-soft)',
-                        color: 'var(--fernly-accent-text)',
-                      }}
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-4 min-w-0 flex-1">
+                    <button
+                      type="button"
+                      onClick={() => setQrExpanded((prev) => !prev)}
+                      aria-label={qrExpanded ? 'Shrink UPI QR code' : 'Enlarge UPI QR code to scan'}
+                      title={qrExpanded ? 'Click to shrink QR' : 'Click to enlarge QR for scanning'}
+                      className="group relative self-start sm:self-center shrink-0 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xs cursor-pointer transition-all hover:shadow-sm"
                     >
-                      <Smartphone className="w-4 h-4" />
-                    </div>
-                    <div className="min-w-0 text-xs">
-                      <p className="fr-print-dark font-bold">
+                      <Image
+                        src={ACADEMY_UPI_QR_PATH}
+                        alt="Fuzion Academy PhonePe UPI QR Code"
+                        width={qrExpanded ? 260 : 112}
+                        height={qrExpanded ? 310 : 128}
+                        unoptimized
+                        className={`fr-print-qr object-contain rounded-lg transition-all ${
+                          qrExpanded
+                            ? 'w-60 h-72 sm:w-64 sm:h-80'
+                            : 'w-24 h-28 sm:w-28 sm:h-32'
+                        }`}
+                      />
+                      <span className="no-print absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-full bg-slate-900/80 px-2 py-0.5 text-[10px] font-bold text-white shadow-xs opacity-90 group-hover:opacity-100">
+                        {qrExpanded ? (
+                          <>
+                            <Minimize2 className="w-2.5 h-2.5" />
+                            <span>Shrink</span>
+                          </>
+                        ) : (
+                          <>
+                            <Maximize2 className="w-2.5 h-2.5" />
+                            <span>Zoom</span>
+                          </>
+                        )}
+                      </span>
+                    </button>
+
+                    <div className="min-w-0 text-xs space-y-1">
+                      <p className="fr-print-dark font-bold text-sm">
                         {isPaid
                           ? 'Academy Official UPI Reference'
-                          : 'Pay Securely via Academy UPI'}
+                          : 'Scan & Pay via PhonePe / UPI'}
                       </p>
                       <p
-                        className="fr-print-muted text-[11px] mt-0.5"
+                        className="fr-print-muted text-[11px]"
+                        style={{ color: 'var(--fernly-text-muted)' }}
+                      >
+                        Payee:{' '}
+                        <span className="fr-print-dark font-semibold" style={{ color: 'var(--fernly-text)' }}>
+                          {ACADEMY_UPI_PAYEE}
+                        </span>
+                      </p>
+                      <p
+                        className="fr-print-muted text-[11px]"
                         style={{ color: 'var(--fernly-text-muted)' }}
                       >
                         UPI ID:{' '}
-                        <span className="fr-print-dark font-mono font-bold break-all">
+                        <span className="fr-print-dark font-mono font-bold break-all" style={{ color: 'var(--fernly-text)' }}>
                           {ACADEMY_UPI_ID}
                         </span>
                       </p>
-                      {!isPaid && (
+                      {!isPaid ? (
                         <p
-                          className="fr-print-muted text-[10px] mt-0.5"
+                          className="fr-print-muted text-[10px] leading-relaxed"
                           style={{ color: 'var(--fernly-text-muted)' }}
                         >
-                          Include receipt #{receiptNumber} in your payment note and share confirmation on {ACADEMY_CONFIG.helpline}.
+                          Scan the QR using PhonePe, Google Pay, or Paytm. Include receipt #{receiptNumber} in your payment note and share confirmation on {ACADEMY_CONFIG.helpline}.
+                        </p>
+                      ) : (
+                        <p
+                          className="fr-print-muted text-[10px]"
+                          style={{ color: 'var(--fernly-text-muted)' }}
+                        >
+                          Verified PhonePe / UPI account for future fee payments.
                         </p>
                       )}
-                    </div>
-                  </div>
 
-                  <div className="no-print flex flex-wrap items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={handleCopyUpi}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-[11px] font-bold hover:opacity-85 cursor-pointer"
-                      style={{
-                        backgroundColor: 'var(--fernly-surface)',
-                        borderColor: 'var(--fernly-border)',
-                      }}
-                    >
-                      {upiCopied ? (
-                        <>
-                          <Check className="w-3.5 h-3.5 text-emerald-600" />
-                          <span>Copied</span>
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="w-3.5 h-3.5" />
-                          <span>Copy UPI ID</span>
-                        </>
-                      )}
-                    </button>
-                    {!isPaid && upiHref && (
-                      <a
-                        href={upiHref}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-bold fy-btn-accent"
-                      >
-                        <Smartphone className="w-3.5 h-3.5" />
-                        <span>Open UPI App</span>
-                      </a>
-                    )}
+                      <div className="no-print flex flex-wrap items-center gap-2 pt-1.5">
+                        <button
+                          type="button"
+                          onClick={handleCopyUpi}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-[11px] font-bold hover:opacity-85 cursor-pointer"
+                          style={{
+                            backgroundColor: 'var(--fernly-surface)',
+                            borderColor: 'var(--fernly-border)',
+                          }}
+                        >
+                          {upiCopied ? (
+                            <>
+                              <Check className="w-3.5 h-3.5 text-emerald-600" />
+                              <span>Copied</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="w-3.5 h-3.5" />
+                              <span>Copy UPI ID</span>
+                            </>
+                          )}
+                        </button>
+                        {!isPaid && upiHref && (
+                          <a
+                            href={upiHref}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-bold fy-btn-accent"
+                          >
+                            <Smartphone className="w-3.5 h-3.5" />
+                            <span>Open UPI App</span>
+                          </a>
+                        )}
+                      </div>
+                    </div>
                   </div>
                 </div>
               )}
