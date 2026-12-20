@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useRef, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { useAppStore, NotificationItem } from '@/lib/store';
 import { useAuthStore } from '@/lib/authStore';
 import { ACADEMY_CONFIG } from '@/lib/academyConfig';
@@ -32,6 +33,7 @@ export default function NotificationBell() {
   const { currentUser } = useAuthStore();
 
   const [isOpen, setIsOpen] = useState(false);
+  const [isMobile, setIsMobile] = useState(false);
   const [filterMode, setFilterMode] = useState<'all' | 'online' | 'offline'>('all');
   const [showPostForm, setShowPostForm] = useState(false);
   const [cloudNotifications, setCloudNotifications] = useState<NotificationItem[] | null>(null);
@@ -52,6 +54,16 @@ export default function NotificationBell() {
   const [message, setMessage] = useState('');
 
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(max-width: 639px)');
+    const sync = () => setIsMobile(mq.matches);
+    sync();
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  }, []);
 
   const isStaff =
     currentUser?.role === 'teacher' ||
@@ -107,7 +119,12 @@ export default function NotificationBell() {
 
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
-      if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
+      const target = event.target as Node;
+      if (
+        dropdownRef.current &&
+        !dropdownRef.current.contains(target) &&
+        (!panelRef.current || !panelRef.current.contains(target))
+      ) {
         setIsOpen(false);
       }
     }
@@ -192,53 +209,17 @@ export default function NotificationBell() {
     );
   };
 
-  return (
-    <div className="relative" ref={dropdownRef}>
-      {/* Bell Trigger Button */}
-      <button
-        type="button"
-        onClick={() => setIsOpen((prev) => !prev)}
-        aria-label="Notifications and Batch Updates"
-        aria-expanded={isOpen}
-        className="relative p-1.5 sm:p-2 rounded-xl border transition-colors cursor-pointer"
-        style={
-          isOpen
-            ? {
-                backgroundColor: 'var(--accent, #0F5132)',
-                borderColor: 'var(--accent, #0F5132)',
-                color: '#ffffff',
-              }
-            : {
-                backgroundColor: 'var(--fernly-canvas, #F5F6F5)',
-                borderColor: 'var(--fernly-border, #E3E7E4)',
-                color: 'var(--fernly-text, #131A15)',
-              }
-        }
-      >
-        <Bell className="w-4 h-4" />
-        {unreadCount > 0 && (
-          <span
-            className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 text-white text-[10px] font-bold rounded-full flex items-center justify-center ring-2 ring-white dark:ring-[#141A18]"
-            style={{ backgroundColor: 'var(--accent, #0F5132)' }}
-          >
-            {unreadCount > 9 ? '9+' : unreadCount}
-          </span>
-        )}
-      </button>
+  const panelStyle: React.CSSProperties = {
+    backgroundColor: 'var(--fernly-surface, #FDFDFC)',
+    borderColor: 'var(--fernly-border, #E3E7E4)',
+    color: 'var(--fernly-text, #131A15)',
+  };
 
-      {/* Notifications Dropdown Panel — Direction 1: Fernly Botanical Header */}
-      {isOpen && (
-        <div
-          className="absolute right-0 mt-2.5 w-[min(92vw,400px)] rounded-3xl shadow-2xl border overflow-hidden z-50"
-          style={{
-            backgroundColor: 'var(--fernly-surface, #FDFDFC)',
-            borderColor: 'var(--fernly-border, #E3E7E4)',
-            color: 'var(--fernly-text, #131A15)',
-          }}
-        >
+  const panelContent = (
+    <>
           {/* Botanical Accent Header with Concentric Contour Rings */}
           <div
-            className="relative overflow-hidden text-white px-5 py-4 flex items-center justify-between gap-3"
+            className="relative overflow-hidden text-white px-4 sm:px-5 py-3.5 sm:py-4 flex items-center justify-between gap-2 sm:gap-3 shrink-0"
             style={{
               background:
                 'linear-gradient(135deg, var(--accent, #0F5132) 0%, var(--accent-dark, #072819) 100%)',
@@ -294,7 +275,7 @@ export default function NotificationBell() {
 
           {/* Segmented Filter Bar + Staff Post Button */}
           <div
-            className="px-4 py-3 border-b flex items-center justify-between gap-2"
+            className="px-3.5 sm:px-4 py-3 border-b flex items-center justify-between gap-2 shrink-0"
             style={{ borderColor: 'var(--fernly-border, #E3E7E4)' }}
           >
             <div
@@ -421,7 +402,7 @@ export default function NotificationBell() {
 
           {/* Notifications List */}
           <div
-            className="max-h-[340px] overflow-y-auto divide-y"
+            className="flex-1 min-h-0 max-h-[340px] sm:max-h-none overflow-y-auto divide-y"
             style={{ borderColor: 'var(--fernly-border, #E3E7E4)' }}
           >
             {filteredNotifications.length === 0 ? (
@@ -516,7 +497,7 @@ export default function NotificationBell() {
 
           {/* Footer CTA */}
           <div
-            className="px-4 py-3 border-t flex items-center justify-between text-xs"
+            className="px-4 py-3 border-t flex items-center justify-between text-xs shrink-0"
             style={{
               backgroundColor: 'var(--fernly-canvas, #F5F6F5)',
               borderColor: 'var(--fernly-border, #E3E7E4)',
@@ -534,8 +515,72 @@ export default function NotificationBell() {
               <span>{ACADEMY_CONFIG.helpline}</span>
             </a>
           </div>
-        </div>
-      )}
+    </>
+  );
+
+  return (
+    <div className="relative" ref={dropdownRef}>
+      {/* Bell Trigger Button */}
+      <button
+        type="button"
+        onClick={() => setIsOpen((prev) => !prev)}
+        aria-label="Notifications and Batch Updates"
+        aria-expanded={isOpen}
+        className="relative p-1.5 sm:p-2 rounded-xl border transition-colors cursor-pointer"
+        style={
+          isOpen
+            ? {
+                backgroundColor: 'var(--accent, #0F5132)',
+                borderColor: 'var(--accent, #0F5132)',
+                color: '#ffffff',
+              }
+            : {
+                backgroundColor: 'var(--fernly-canvas, #F5F6F5)',
+                borderColor: 'var(--fernly-border, #E3E7E4)',
+                color: 'var(--fernly-text, #131A15)',
+              }
+        }
+      >
+        <Bell className="w-4 h-4" />
+        {unreadCount > 0 && (
+          <span
+            className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 text-white text-[10px] font-bold rounded-full flex items-center justify-center ring-2 ring-white dark:ring-[#141A18]"
+            style={{ backgroundColor: 'var(--accent, #0F5132)' }}
+          >
+            {unreadCount > 9 ? '9+' : unreadCount}
+          </span>
+        )}
+      </button>
+
+      {/* Notifications Dropdown Panel — Direction 1: Fernly Botanical Header */}
+      {isOpen &&
+        (isMobile && typeof document !== 'undefined' ? (
+          createPortal(
+            <>
+              <div
+                className="fixed inset-0 z-[60] bg-black/40 backdrop-blur-[1px]"
+                onClick={() => setIsOpen(false)}
+                aria-hidden="true"
+              />
+              <div
+                ref={panelRef}
+                className="fixed inset-x-3 top-[4.25rem] z-[61] max-h-[calc(100dvh-5.5rem)] flex flex-col rounded-3xl shadow-2xl border overflow-hidden"
+                style={panelStyle}
+              >
+                {panelContent}
+              </div>
+            </>,
+            document.body
+          )
+        ) : (
+          <div
+            ref={panelRef}
+            className="absolute right-0 mt-2.5 w-[400px] max-h-[min(80vh,620px)] flex flex-col rounded-3xl shadow-2xl border overflow-hidden z-50"
+            style={panelStyle}
+          >
+            {panelContent}
+          </div>
+        ))}
     </div>
   );
 }
