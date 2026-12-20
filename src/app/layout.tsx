@@ -64,6 +64,31 @@ export const metadata: Metadata = {
   },
 };
 
+const LOCAL_BUSINESS_JSON_LD = {
+  '@context': 'https://schema.org',
+  '@type': 'EducationalOrganization',
+  name: ACADEMY_CONFIG.name,
+  url: ACADEMY_CONFIG.siteUrl,
+  description: SITE_DESCRIPTION,
+  telephone:
+    ACADEMY_CONFIG.helplineDigits.length === 10
+      ? `+91-${ACADEMY_CONFIG.helplineDigits}`
+      : `+${ACADEMY_CONFIG.helplineDigits}`,
+  founder: {
+    '@type': 'Person',
+    name: ACADEMY_CONFIG.founder,
+  },
+  address: {
+    '@type': 'PostalAddress',
+    streetAddress: 'Sector-11, Pratap Vihar',
+    addressLocality: 'Ghaziabad',
+    addressRegion: 'UP',
+    addressCountry: 'IN',
+  },
+  hasMap: ACADEMY_CONFIG.googleBusinessUrl,
+  sameAs: [ACADEMY_CONFIG.googleBusinessUrl],
+};
+
 export default function RootLayout({
   children,
 }: {
@@ -72,6 +97,10 @@ export default function RootLayout({
   return (
     <html lang="en" className={`${inter.variable} ${plusJakartaSans.variable}`}>
       <body className={`${plusJakartaSans.className} antialiased min-h-screen bg-[#F7F6F3]`}>
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(LOCAL_BUSINESS_JSON_LD) }}
+        />
         {children}
       </body>
     </html>

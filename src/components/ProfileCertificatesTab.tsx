@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { useAppStore, FeePaymentRecord } from '@/lib/store';
 import { useAuthStore } from '@/lib/authStore';
 import ProfilePhotoPicker from '@/components/ProfilePhotoPicker';
+import GoogleBusinessCard from '@/components/GoogleBusinessCard';
 import { ACADEMY_CONFIG } from '@/lib/academyConfig';
 import {
   Award,
@@ -276,6 +277,9 @@ export default function ProfileCertificatesTab() {
               </button>
             </div>
           </div>
+
+          {/* 1.5 Google Review CTA */}
+          <GoogleBusinessCard variant="review-cta" />
 
           {/* 2. Fee Payment History Box */}
           <div className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-200/80 shadow-xs space-y-4">

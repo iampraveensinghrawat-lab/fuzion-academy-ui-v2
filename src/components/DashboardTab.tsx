@@ -8,6 +8,7 @@ import { useAuthStore } from '@/lib/authStore';
 import { STUDY_MATERIALS } from '@/lib/materialsData';
 import { FEATURE_FLAGS } from '@/lib/featureFlags';
 import { ACADEMY_CONFIG } from '@/lib/academyConfig';
+import GoogleBusinessCard from '@/components/GoogleBusinessCard';
 import { devWarn } from '@/lib/devLog';
 import {
   ArrowUpRight,
@@ -1460,6 +1461,9 @@ export default function DashboardTab() {
           </div>
         </div>
       </div>
+
+      {/* Verified Google Business Profile, Map & Reviews */}
+      <GoogleBusinessCard variant="full" />
     </div>
   );
 }

@@ -18,6 +18,7 @@ import {
   FileText,
   TrendingUp,
   Briefcase,
+  Star,
 } from 'lucide-react';
 
 const HIGHLIGHTS = [
@@ -110,12 +111,17 @@ export default function AuthPortalsPage() {
           </div>
         </motion.div>
 
-        {/* Bottom Campus & Helpline */}
+        {/* Bottom Campus, Helpline & Google Reviews */}
         <div className="relative z-10 pt-4 border-t border-white/15 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-white/75">
-          <span className="inline-flex items-center gap-1.5">
+          <a
+            href={ACADEMY_CONFIG.googleBusinessUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 hover:text-white hover:underline transition-colors"
+          >
             <MapPin className="w-3.5 h-3.5 shrink-0" />
             {ACADEMY_CONFIG.location}
-          </span>
+          </a>
           <span className="opacity-40">&bull;</span>
           <a
             href={ACADEMY_CONFIG.helplineTel}
@@ -123,6 +129,16 @@ export default function AuthPortalsPage() {
           >
             <Phone className="w-3.5 h-3.5 shrink-0" />
             Helpline: {ACADEMY_CONFIG.helpline}
+          </a>
+          <span className="opacity-40">&bull;</span>
+          <a
+            href={ACADEMY_CONFIG.googleReviewUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 hover:text-white hover:underline transition-colors font-medium"
+          >
+            <Star className="w-3.5 h-3.5 shrink-0 fill-amber-300 text-amber-300" />
+            Google Reviews
           </a>
         </div>
       </aside>

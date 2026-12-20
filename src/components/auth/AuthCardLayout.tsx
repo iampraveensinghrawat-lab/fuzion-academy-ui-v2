@@ -148,10 +148,15 @@ export default function AuthCardLayout({
 
         {/* Bottom Campus & Helpline Info */}
         <div className="relative z-10 pt-5 border-t border-white/15 flex flex-wrap items-center justify-between gap-3 text-xs text-white/80">
-          <span className="inline-flex items-center gap-1.5">
+          <a
+            href={ACADEMY_CONFIG.googleBusinessUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 hover:text-white hover:underline transition-colors"
+          >
             <MapPin className="w-3.5 h-3.5 shrink-0" />
             <span>{ACADEMY_CONFIG.location}</span>
-          </span>
+          </a>
           <a
             href={ACADEMY_CONFIG.helplineTel}
             className="inline-flex items-center gap-1.5 font-semibold text-white hover:underline"

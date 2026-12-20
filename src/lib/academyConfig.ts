@@ -32,4 +32,12 @@ export const ACADEMY_CONFIG = {
   helplineWhatsappUrl: `https://wa.me/${helplineDigits.length === 10 ? `91${helplineDigits}` : helplineDigits}`,
   founder: process.env.NEXT_PUBLIC_ACADEMY_FOUNDER?.trim() || 'Praveen Singh Rawat',
   siteUrl: resolveSiteUrl(),
+  googleBusinessUrl:
+    process.env.NEXT_PUBLIC_GOOGLE_BUSINESS_URL?.trim() ||
+    'https://share.google/iYf9SRsUXTZf9IVwD',
+  googleReviewUrl:
+    process.env.NEXT_PUBLIC_GOOGLE_REVIEW_URL?.trim() ||
+    'https://g.page/r/CWYDz1b1WszHEBM/review',
+  googleMapsEmbedUrl:
+    'https://www.google.com/maps?q=Fuzion+Academy+Sector+11+Pratap+Vihar+Ghaziabad&output=embed',
 } as const;
