@@ -5,6 +5,7 @@ import { useAppStore, FeePaymentRecord } from '@/lib/store';
 import { useAuthStore } from '@/lib/authStore';
 import ProfilePhotoPicker from '@/components/ProfilePhotoPicker';
 import GoogleBusinessCard from '@/components/GoogleBusinessCard';
+import FeeReceiptModal from '@/components/FeeReceiptModal';
 import { ACADEMY_CONFIG } from '@/lib/academyConfig';
 import {
   Award,
@@ -40,6 +41,7 @@ export default function ProfileCertificatesTab() {
   const [email, setEmail] = useState(currentUser?.email || '');
   const [feeStatus, setFeeStatus] = useState<'Paid' | 'Unpaid' | 'Partial'>('Unpaid');
   const [feeHistory, setFeeHistory] = useState<FeePaymentRecord[]>([]);
+  const [selectedReceipt, setSelectedReceipt] = useState<FeePaymentRecord | null>(null);
   const [liveAttendance, setLiveAttendance] = useState<number>(
     currentUser?.attendanceRate ?? studentAttendance
   );
@@ -312,9 +314,9 @@ export default function ProfileCertificatesTab() {
                 feeHistory.map((item) => (
                   <div
                     key={item.id}
-                    className="p-4 bg-gray-50/80 border border-gray-100 rounded-2xl flex items-center justify-between gap-3"
+                    className="p-4 bg-gray-50/80 border border-gray-100 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                   >
-                    <div>
+                    <div className="min-w-0">
                       <h4 className="font-bold text-xs sm:text-sm text-gray-900">
                         {item.title}
                       </h4>
@@ -323,15 +325,25 @@ export default function ProfileCertificatesTab() {
                         {item.method ? ` • ${item.method}` : ''}
                       </p>
                     </div>
-                    <span
-                      className={`font-black text-xs sm:text-sm px-2.5 py-1 rounded-lg ${
-                        item.status === 'Paid'
-                          ? 'text-emerald-700 bg-emerald-50'
-                          : 'text-rose-700 bg-rose-50'
-                      }`}
-                    >
-                      {item.amount} ({item.status})
-                    </span>
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <span
+                        className={`font-black text-xs sm:text-sm px-2.5 py-1 rounded-lg tabular-nums ${
+                          item.status === 'Paid'
+                            ? 'text-emerald-700 bg-emerald-50'
+                            : 'text-rose-700 bg-rose-50'
+                        }`}
+                      >
+                        {item.amount} ({item.status})
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedReceipt(item)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-bold fy-btn-soft border border-transparent cursor-pointer whitespace-nowrap"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>Receipt PDF</span>
+                      </button>
+                    </div>
                   </div>
                 ))
               )}
@@ -339,6 +351,20 @@ export default function ProfileCertificatesTab() {
           </div>
         </div>
       </div>
+
+      <FeeReceiptModal
+        isOpen={Boolean(selectedReceipt)}
+        onClose={() => setSelectedReceipt(null)}
+        receipt={selectedReceipt}
+        student={{
+          name: displayName,
+          studentCode: currentUser?.studentCode,
+          batch: displayBatch,
+          email: email || currentUser?.email,
+          mobile: phone || currentUser?.mobile,
+        }}
+        overallFeeStatus={feeStatus}
+      />
     </div>
   );
 }

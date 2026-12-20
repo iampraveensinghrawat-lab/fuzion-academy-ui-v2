@@ -9,6 +9,7 @@ import { ACADEMY_CONFIG } from '@/lib/academyConfig';
 import FernlyShell, { FernlyCustomNavItem } from '@/components/FernlyShell';
 import ProfilePhotoPicker from '@/components/ProfilePhotoPicker';
 import CertificateModal from '@/components/CertificateModal';
+import FeeReceiptModal from '@/components/FeeReceiptModal';
 import {
   LayoutDashboard,
   Award,
@@ -93,6 +94,7 @@ export default function ParentDashboardPage() {
   const [activeSection, setActiveSection] = useState<ParentSection>('overview');
   const [searchQuery, setSearchQuery] = useState('');
   const [hwFilter, setHwFilter] = useState<'all' | 'pending' | 'completed'>('all');
+  const [selectedReceipt, setSelectedReceipt] = useState<FeePaymentRecord | null>(null);
 
   const linkedCodes = useMemo(
     () => (currentUser?.linkedStudentCodes || []).map((c) => c.trim().toUpperCase()).filter(Boolean),
@@ -206,6 +208,10 @@ export default function ParentDashboardPage() {
 
   const activeChild: LinkedChildProfile | null =
     linkedStudents.find((s) => s.studentCode === selectedStudentCode) || linkedStudents[0] || null;
+
+  useEffect(() => {
+    setSelectedReceipt(null);
+  }, [activeChild?.studentCode]);
 
   // Child-scoped homework
   const [childHomeworks, setChildHomeworks] = useState<any[]>([]);
@@ -1481,28 +1487,38 @@ export default function ParentDashboardPage() {
                         {filteredFeeHistory.map((item) => (
                           <div
                             key={item.id}
-                            className="p-4 rounded-2xl border flex items-center justify-between gap-3 text-xs"
+                            className="p-4 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
                             style={{
                               backgroundColor: 'var(--fernly-canvas)',
                               borderColor: 'var(--fernly-border)',
                             }}
                           >
-                            <div>
+                            <div className="min-w-0">
                               <p className="font-bold text-sm">{item.title}</p>
                               <p className="text-[11px] mt-0.5" style={{ color: 'var(--fernly-text-muted)' }}>
                                 {item.status === 'Paid' ? 'Paid on' : 'Due'} {item.date}
                                 {item.method ? ` • ${item.method}` : ''}
                               </p>
                             </div>
-                            <span
-                              className={`font-bold px-3 py-1 rounded-full text-xs shrink-0 tabular-nums ${
-                                item.status === 'Paid'
-                                  ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                                  : 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
-                              }`}
-                            >
-                              {item.amount} ({item.status})
-                            </span>
+                            <div className="flex flex-wrap items-center gap-2 shrink-0">
+                              <span
+                                className={`font-bold px-3 py-1 rounded-full text-xs shrink-0 tabular-nums ${
+                                  item.status === 'Paid'
+                                    ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                                    : 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
+                                }`}
+                              >
+                                {item.amount} ({item.status})
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setSelectedReceipt(item)}
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-bold fy-btn-soft cursor-pointer whitespace-nowrap"
+                              >
+                                <Printer className="w-3.5 h-3.5" />
+                                <span>Receipt PDF</span>
+                              </button>
+                            </div>
                           </div>
                         ))}
                       </div>
@@ -1831,6 +1847,21 @@ export default function ParentDashboardPage() {
         recipientName={activeChild?.name}
         recipientCefr={activeChild?.cefrLevel}
       />
+
+      {/* Fee Receipt Modal */}
+      {activeChild && (
+        <FeeReceiptModal
+          isOpen={Boolean(selectedReceipt)}
+          onClose={() => setSelectedReceipt(null)}
+          receipt={selectedReceipt}
+          student={{
+            name: activeChild.name,
+            studentCode: activeChild.studentCode,
+            batch: activeChild.batch,
+          }}
+          overallFeeStatus={activeChild.feeStatus}
+        />
+      )}
     </>
   );
 }
