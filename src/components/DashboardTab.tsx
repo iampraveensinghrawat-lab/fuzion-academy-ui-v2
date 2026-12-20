@@ -9,6 +9,19 @@ import { STUDY_MATERIALS } from '@/lib/materialsData';
 import { FEATURE_FLAGS } from '@/lib/featureFlags';
 import { ACADEMY_CONFIG } from '@/lib/academyConfig';
 import GoogleBusinessCard from '@/components/GoogleBusinessCard';
+import {
+  DASHBOARD_WIDGET_META,
+  DEFAULT_DASHBOARD_LAYOUT,
+  DashboardLayoutState,
+  DashboardWidgetId,
+  WIDGET_SIZE_CLASSES,
+  WIDGET_SIZE_LABELS,
+  cycleWidgetSize,
+  loadDashboardLayout,
+  moveWidget,
+  nudgeWidget,
+  saveDashboardLayout,
+} from '@/lib/studentDashboardLayout';
 import { devWarn } from '@/lib/devLog';
 import {
   ArrowUpRight,
@@ -29,6 +42,13 @@ import {
   Phone,
   ClipboardCheck,
   Trophy,
+  SlidersHorizontal,
+  GripVertical,
+  EyeOff,
+  Eye,
+  ChevronUp,
+  ChevronDown,
+  Maximize2,
 } from 'lucide-react';
 
 function formatDuration(totalSeconds: number): string {
@@ -536,6 +556,86 @@ export default function DashboardTab() {
   const [selectedBar, setSelectedBar] = useState(3);
   const timerDigits = formatTimer(elapsedSeconds).replace(/:/g, '').split('').map(Number);
 
+  // Customizable student dashboard layout (per-user localStorage persistence)
+  const layoutUserKey = currentUser?.id || currentUser?.email || 'guest';
+  const [isCustomizing, setIsCustomizing] = useState(false);
+  const [layoutState, setLayoutState] = useState<DashboardLayoutState>(DEFAULT_DASHBOARD_LAYOUT);
+  const [draggedId, setDraggedId] = useState<DashboardWidgetId | null>(null);
+  const [dragOverId, setDragOverId] = useState<DashboardWidgetId | null>(null);
+
+  useEffect(() => {
+    setLayoutState(loadDashboardLayout(layoutUserKey));
+  }, [layoutUserKey]);
+
+  const updateLayout = (updater: (prev: DashboardLayoutState) => DashboardLayoutState) => {
+    setLayoutState((prev) => {
+      const next = updater(prev);
+      saveDashboardLayout(layoutUserKey, next);
+      return next;
+    });
+  };
+
+  const hiddenSet = new Set(layoutState.hidden);
+  const hasOnlineClassesWidget =
+    FEATURE_FLAGS.ONLINE_CLASSES_ENABLED && currentUser?.role === 'student';
+
+  const visibleWidgetIds = layoutState.order.filter((id) => {
+    if (hiddenSet.has(id)) return false;
+    if (id === 'online-classes' && !hasOnlineClassesWidget) return false;
+    return true;
+  });
+
+  const handleResetLayout = () => {
+    saveDashboardLayout(layoutUserKey, DEFAULT_DASHBOARD_LAYOUT);
+    setLayoutState(DEFAULT_DASHBOARD_LAYOUT);
+  };
+
+  const handleToggleHideWidget = (id: DashboardWidgetId) => {
+    updateLayout((prev) => ({
+      ...prev,
+      hidden: prev.hidden.includes(id)
+        ? prev.hidden.filter((h) => h !== id)
+        : [...prev.hidden, id],
+    }));
+  };
+
+  const handleCycleSize = (id: DashboardWidgetId) => {
+    if (!DASHBOARD_WIDGET_META[id].resizable) return;
+    updateLayout((prev) => ({
+      ...prev,
+      sizes: {
+        ...prev.sizes,
+        [id]: cycleWidgetSize(prev.sizes[id] || DASHBOARD_WIDGET_META[id].defaultSize),
+      },
+    }));
+  };
+
+  const handleNudgeWidget = (id: DashboardWidgetId, direction: -1 | 1) => {
+    updateLayout((prev) => {
+      const effectiveHidden = new Set<DashboardWidgetId>(prev.hidden);
+      if (!hasOnlineClassesWidget) effectiveHidden.add('online-classes');
+      return {
+        ...prev,
+        order: nudgeWidget(prev.order, id, direction, effectiveHidden),
+      };
+    });
+  };
+
+  const handleDropWidget = (targetId: DashboardWidgetId) => {
+    if (draggedId && draggedId !== targetId) {
+      updateLayout((prev) => ({
+        ...prev,
+        order: moveWidget(prev.order, draggedId, targetId),
+      }));
+    }
+    setDraggedId(null);
+    setDragOverId(null);
+  };
+
+  const hiddenRestorable = layoutState.hidden.filter(
+    (id) => id !== 'online-classes' || hasOnlineClassesWidget
+  );
+
   return (
     <div className="w-full space-y-6">
       {/* Staff / Parent Preview Mode Banner (prevents confusion when non-students preview /student/dashboard) */}
@@ -599,8 +699,101 @@ export default function DashboardTab() {
             <Gamepad2 className="w-4 h-4 shrink-0" style={{ color: 'var(--accent, #0F5132)' }} />
             <span>Quick Game</span>
           </MagneticButton>
+          <button
+            type="button"
+            onClick={() => setIsCustomizing((prev) => !prev)}
+            style={
+              isCustomizing
+                ? { backgroundColor: 'var(--accent, #0F5132)', borderColor: 'var(--accent, #0F5132)' }
+                : undefined
+            }
+            className={`col-span-2 sm:col-span-1 w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-full border text-xs sm:text-sm font-medium transition-colors cursor-pointer ${
+              isCustomizing
+                ? 'text-white shadow-xs hover:opacity-95'
+                : 'bg-white dark:bg-[#141A18] border-slate-200/90 dark:border-white/15 text-slate-800 dark:text-slate-100 hover:border-slate-300 dark:hover:border-white/30'
+            }`}
+          >
+            {isCustomizing ? (
+              <>
+                <Check className="w-4 h-4 shrink-0" />
+                <span>Done</span>
+              </>
+            ) : (
+              <>
+                <SlidersHorizontal className="w-4 h-4 shrink-0" style={{ color: 'var(--accent, #0F5132)' }} />
+                <span>Customize</span>
+              </>
+            )}
+          </button>
         </div>
       </div>
+
+      {/* CUSTOMIZE LAYOUT TOOLBAR */}
+      <AnimatePresence>
+        {isCustomizing && (
+          <motion.div
+            initial={{ opacity: 0, y: -8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -8 }}
+            transition={{ duration: 0.2 }}
+            className="rounded-2xl border p-4 space-y-3 shadow-2xs"
+            style={{
+              backgroundColor: 'var(--fernly-accent-soft, #ECFDF5)',
+              borderColor: 'var(--fernly-accent-border, #A7F3D0)',
+            }}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="space-y-0.5 min-w-0">
+                <p className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                  <SlidersHorizontal className="w-4 h-4 shrink-0" style={{ color: 'var(--accent, #0F5132)' }} />
+                  <span>Customize Your Dashboard</span>
+                </p>
+                <p className="text-xs text-slate-600 dark:text-slate-300">
+                  Drag widgets on desktop or use arrows on mobile. Resize cards (1/3, 1/2, Full) or hide ones you don&apos;t need — alignment adjusts automatically.
+                </p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleResetLayout}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border border-slate-300/80 dark:border-white/20 bg-white dark:bg-[#141A18] text-slate-700 dark:text-slate-200 text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Reset Default</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsCustomizing(false)}
+                  style={{ backgroundColor: 'var(--accent, #0F5132)' }}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-white text-xs font-semibold hover:opacity-95 transition-opacity cursor-pointer"
+                >
+                  <Check className="w-3.5 h-3.5" />
+                  <span>Done</span>
+                </button>
+              </div>
+            </div>
+
+            {hiddenRestorable.length > 0 && (
+              <div className="pt-2 border-t border-black/10 dark:border-white/10 flex flex-wrap items-center gap-2">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                  Hidden Widgets:
+                </span>
+                {hiddenRestorable.map((id) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => handleToggleHideWidget(id)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white dark:bg-[#141A18] border border-slate-200 dark:border-white/15 text-xs font-medium text-slate-800 dark:text-slate-100 hover:border-emerald-500 transition-colors cursor-pointer"
+                  >
+                    <Eye className="w-3.5 h-3.5" style={{ color: 'var(--accent, #0F5132)' }} />
+                    <span>+ Restore {DASHBOARD_WIDGET_META[id].label}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* FEE REMINDER NOTIFICATION BANNER */}
       {feeReminder && (
@@ -662,10 +855,22 @@ export default function DashboardTab() {
         </motion.div>
       )}
 
-      {/* ASSIGNED LIVE & UPCOMING ONLINE CLASSES (Student Only) */}
-      {FEATURE_FLAGS.ONLINE_CLASSES_ENABLED && currentUser?.role === 'student' && (
+      {/* CUSTOMIZABLE AUTO-ALIGNING WIDGET GRID */}
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 grid-flow-dense gap-5 items-stretch">
+        {visibleWidgetIds.map((widgetId, visibleIdx) => {
+          const meta = DASHBOARD_WIDGET_META[widgetId];
+          const size = meta.resizable ? layoutState.sizes[widgetId] || meta.defaultSize : meta.defaultSize;
+          const spanClass = WIDGET_SIZE_CLASSES[size];
+          const isFirst = visibleIdx === 0;
+          const isLast = visibleIdx === visibleWidgetIds.length - 1;
+          const isDragOver = isCustomizing && dragOverId === widgetId && draggedId !== widgetId;
+          const isDragging = isCustomizing && draggedId === widgetId;
+
+          let content: ReactNode = null;
+          if (widgetId === 'online-classes') {
+            content = (
         <section
-          className="rounded-3xl border p-4 sm:p-5 space-y-3"
+          className="rounded-3xl border p-4 sm:p-5 space-y-3 h-full"
           style={{
             backgroundColor: 'var(--fernly-surface, #FFFFFF)',
             borderColor: 'var(--fernly-border, #E3E7E4)',
@@ -766,10 +971,10 @@ export default function DashboardTab() {
             </div>
           )}
         </section>
-      )}
-
-      {/* 2. ROW 1 — 4 KPI STAT CARDS */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+            );
+          } else if (widgetId === 'kpi-strip') {
+            content = (
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 h-full">
         {/* Card 1: Dark Accent Gradient Card */}
         <motion.div
           initial={{ opacity: 0, y: 12 }}
@@ -910,9 +1115,10 @@ export default function DashboardTab() {
           </div>
         </motion.div>
       </div>
-
-      {/* 2b. WEBSITE TIME, GAMES PLAYED & QUIZZES TRACKER */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-3 sm:gap-4">
+            );
+          } else if (widgetId === 'activity-tracker') {
+            content = (
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-3 sm:gap-4 h-full">
         {/* Time Spent on Website */}
         <div className="rounded-2xl sm:rounded-3xl bg-white dark:bg-[#141A18] border border-slate-200/80 dark:border-white/10 p-4 sm:p-5 flex items-center justify-between gap-3 shadow-2xs">
           <div className="space-y-1 min-w-0">
@@ -1003,15 +1209,10 @@ export default function DashboardTab() {
           </div>
         </div>
       </div>
-
-      {/* 3. ROW 2 & 3 — ASYMMETRIC BENTO GRID */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        {/* LEFT / CENTER (8 cols) */}
-        <div className="lg:col-span-8 space-y-5">
-          {/* Top 2-col row */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-            {/* Weekly Speaking Analytics */}
-            <div className="rounded-3xl bg-white dark:bg-[#141A18] border border-slate-200/80 dark:border-white/10 p-5 flex flex-col justify-between gap-5 shadow-2xs">
+            );
+          } else if (widgetId === 'weekly-analytics') {
+            content = (
+            <div className="rounded-3xl bg-white dark:bg-[#141A18] border border-slate-200/80 dark:border-white/10 p-5 flex flex-col justify-between gap-5 shadow-2xs h-full">
               <div className="flex items-center justify-between gap-2">
                 <div>
                   <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
@@ -1087,9 +1288,10 @@ export default function DashboardTab() {
                 })}
               </div>
             </div>
-
-            {/* Today's Speaking Drill (Reminders-style card) */}
-            <div className="rounded-3xl bg-white dark:bg-[#141A18] border border-slate-200/80 dark:border-white/10 p-5 flex flex-col justify-between gap-5 shadow-2xs">
+            );
+          } else if (widgetId === 'speaking-drill') {
+            content = (
+            <div className="rounded-3xl bg-white dark:bg-[#141A18] border border-slate-200/80 dark:border-white/10 p-5 flex flex-col justify-between gap-5 shadow-2xs h-full">
               <div className="space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
@@ -1138,12 +1340,10 @@ export default function DashboardTab() {
                 </span>
               </button>
             </div>
-          </div>
-
-          {/* Bottom 2-col row */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-            {/* Active Homework */}
-            <div className="rounded-3xl bg-white dark:bg-[#141A18] border border-slate-200/80 dark:border-white/10 p-5 space-y-4 shadow-2xs">
+            );
+          } else if (widgetId === 'active-homework') {
+            content = (
+            <div className="rounded-3xl bg-white dark:bg-[#141A18] border border-slate-200/80 dark:border-white/10 p-5 space-y-4 shadow-2xs h-full">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
                   Active Homework
@@ -1219,9 +1419,10 @@ export default function DashboardTab() {
                 </div>
               )}
             </div>
-
-            {/* Course Progress */}
-            <div className="rounded-3xl bg-white dark:bg-[#141A18] border border-slate-200/80 dark:border-white/10 p-5 flex flex-col justify-between gap-4 shadow-2xs">
+            );
+          } else if (widgetId === 'course-progress') {
+            content = (
+            <div className="rounded-3xl bg-white dark:bg-[#141A18] border border-slate-200/80 dark:border-white/10 p-5 flex flex-col justify-between gap-4 shadow-2xs h-full">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
                   Course Progress
@@ -1289,13 +1490,10 @@ export default function DashboardTab() {
                 </span>
               </div>
             </div>
-          </div>
-        </div>
-
-        {/* RIGHT RAIL (4 cols) */}
-        <div className="lg:col-span-4 space-y-5">
-          {/* Study Materials Quick Card */}
-          <div className="rounded-3xl bg-white dark:bg-[#141A18] border border-slate-200/80 dark:border-white/10 p-5 space-y-4 shadow-2xs">
+            );
+          } else if (widgetId === 'study-materials') {
+            content = (
+          <div className="rounded-3xl bg-white dark:bg-[#141A18] border border-slate-200/80 dark:border-white/10 p-5 space-y-4 shadow-2xs h-full">
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
                 Study Materials
@@ -1373,14 +1571,15 @@ export default function DashboardTab() {
               })}
             </div>
           </div>
-
-          {/* Time Tracker Dark Textured Card */}
+            );
+          } else if (widgetId === 'focus-timer') {
+            content = (
           <div
             style={{
               background:
                 'linear-gradient(155deg, var(--accent-dark, #082F1E) 0%, #071510 100%)',
             }}
-            className="rounded-3xl p-6 text-white space-y-5 relative overflow-hidden shadow-sm"
+            className="rounded-3xl p-6 text-white space-y-5 relative overflow-hidden shadow-sm h-full flex flex-col justify-between"
           >
             {/* Subtle arc textures radiating from adjacent corners */}
             <svg
@@ -1459,11 +1658,135 @@ export default function DashboardTab() {
               </motion.button>
             </div>
           </div>
-        </div>
-      </div>
+            );
+          } else if (widgetId === 'google-business') {
+            content = <GoogleBusinessCard variant="full" />;
+          }
 
-      {/* Verified Google Business Profile, Map & Reviews */}
-      <GoogleBusinessCard variant="full" />
+          if (!content) return null;
+
+          return (
+            <motion.div
+              key={widgetId}
+              layout
+              transition={{ type: 'spring', stiffness: 360, damping: 32 }}
+              className={`${spanClass} min-w-0`}
+            >
+              <div
+                draggable={isCustomizing}
+                onDragStart={
+                  isCustomizing
+                    ? (e) => {
+                        e.dataTransfer.effectAllowed = 'move';
+                        e.dataTransfer.setData('text/plain', widgetId);
+                        setDraggedId(widgetId);
+                      }
+                    : undefined
+                }
+                onDragOver={
+                  isCustomizing
+                    ? (e) => {
+                        e.preventDefault();
+                        if (dragOverId !== widgetId) setDragOverId(widgetId);
+                      }
+                    : undefined
+                }
+                onDragLeave={
+                  isCustomizing
+                    ? () => {
+                        if (dragOverId === widgetId) setDragOverId(null);
+                      }
+                    : undefined
+                }
+                onDrop={
+                  isCustomizing
+                    ? (e) => {
+                        e.preventDefault();
+                        handleDropWidget(widgetId);
+                      }
+                    : undefined
+                }
+                onDragEnd={
+                  isCustomizing
+                    ? () => {
+                        setDraggedId(null);
+                        setDragOverId(null);
+                      }
+                    : undefined
+                }
+                className={`h-full flex flex-col gap-2 min-w-0 rounded-3xl transition-all ${
+                  isCustomizing
+                    ? `p-1.5 border border-dashed ${
+                        isDragOver
+                          ? 'border-[var(--accent,#0F5132)] ring-2 ring-[var(--accent,#0F5132)] bg-[var(--fernly-accent-soft,#ECFDF5)]/40'
+                          : 'border-slate-300 dark:border-white/20 bg-slate-50/40 dark:bg-white/[0.02]'
+                      } ${isDragging ? 'opacity-50 scale-[0.98]' : ''}`
+                    : ''
+                }`}
+              >
+                {isCustomizing && (
+                  <div className="flex items-center justify-between gap-2 px-2 py-1 rounded-xl bg-white dark:bg-[#141A18] border border-slate-200/80 dark:border-white/10 text-xs select-none cursor-grab active:cursor-grabbing">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <GripVertical className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                      <span className="font-semibold text-slate-700 dark:text-slate-200 truncate">
+                        {meta.label}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-1 shrink-0">
+                      {meta.resizable && (
+                        <button
+                          type="button"
+                          onClick={() => handleCycleSize(widgetId)}
+                          title="Resize widget width"
+                          aria-label={`Resize ${meta.label} width`}
+                          className="hidden lg:inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-slate-200 dark:border-white/15 text-[10px] font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer"
+                        >
+                          <Maximize2 className="w-2.5 h-2.5" />
+                          <span>{WIDGET_SIZE_LABELS[size]}</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={isFirst}
+                        onClick={() => handleNudgeWidget(widgetId, -1)}
+                        title="Move earlier"
+                        aria-label={`Move ${meta.label} up`}
+                        className="p-1 rounded-md hover:bg-slate-100 dark:hover:bg-white/10 text-slate-600 dark:text-slate-300 disabled:opacity-30 cursor-pointer"
+                      >
+                        <ChevronUp className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isLast}
+                        onClick={() => handleNudgeWidget(widgetId, 1)}
+                        title="Move later"
+                        aria-label={`Move ${meta.label} down`}
+                        className="p-1 rounded-md hover:bg-slate-100 dark:hover:bg-white/10 text-slate-600 dark:text-slate-300 disabled:opacity-30 cursor-pointer"
+                      >
+                        <ChevronDown className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleToggleHideWidget(widgetId)}
+                        title="Hide widget"
+                        aria-label={`Hide ${meta.label}`}
+                        className="p-1 rounded-md hover:bg-rose-50 dark:hover:bg-rose-500/15 text-slate-500 hover:text-rose-600 dark:hover:text-rose-400 cursor-pointer"
+                      >
+                        <EyeOff className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                <div className={`flex-1 min-h-0 ${isCustomizing ? 'pointer-events-none opacity-95' : ''}`}>
+                  {content}
+                </div>
+              </div>
+            </motion.div>
+          );
+        })}
+      </div>
     </div>
   );
 }
