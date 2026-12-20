@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseServer } from '@/lib/supabaseServer';
 import { safeErrorResponse } from '@/lib/security/errorHandler';
-import { getSessionFromRequest } from '@/lib/security/session';
+import { getSessionFromRequest, SESSION_COOKIE_NAME, signSessionToken } from '@/lib/security/session';
 import {
   getCloudRegistry,
   upsertCloudUser,
@@ -14,9 +14,10 @@ import {
 import { hashPassword } from '@/lib/security/password';
 import { verifyTeacherInvitationCode } from '@/lib/security/teacherInvites';
 import {
-  validateDeliverableEmail,
-  verifyEmailVerificationToken,
-} from '@/lib/security/emailVerification';
+  ensureActiveSqlAccount,
+  GOOGLE_SIGNUP_COOKIE,
+  verifyGoogleSignupToken,
+} from '@/lib/security/googleAuth';
 import {
   checkAccountBackoff,
   checkSharedRateLimit,
@@ -138,25 +139,32 @@ export async function POST(req: NextRequest) {
         : '';
 
     // Enforce 1 Email = 1 User and 1 ID = 1 User on signup
+    let verifiedGooglePicture: string | undefined;
     if (isSignup) {
       if (!isAdmin) {
-        const emailCheck = await validateDeliverableEmail(email);
-        if (!emailCheck.valid) {
-          return NextResponse.json({ error: emailCheck.error }, { status: 400 });
-        }
-
-        if (!verifyEmailVerificationToken(body.emailVerificationToken, email)) {
+        const rawGoogleCookie = req.cookies.get(GOOGLE_SIGNUP_COOKIE)?.value;
+        const googlePayload = verifyGoogleSignupToken(
+          rawGoogleCookie || body.googleSignupToken,
+          email,
+          role === 'teacher' || role === 'parent' ? role : 'student'
+        );
+        if (!googlePayload) {
           return NextResponse.json(
             {
               error:
-                'Email verification required. Please verify your email with the 6-digit code sent to your inbox before signing up.',
+                'Google verification required. Please click "Sign up with Google" to verify your email address.',
             },
             { status: 400 }
           );
         }
+        verifiedGooglePicture = googlePayload.picture;
       }
 
-      if (typeof body.password !== 'string' || body.password.length < 6 || body.password.length > 128) {
+      if (
+        typeof body.password === 'string' &&
+        body.password.length > 0 &&
+        (body.password.length < 6 || body.password.length > 128)
+      ) {
         return NextResponse.json(
           { error: 'Password must be between 6 and 128 characters' },
           { status: 400 }
@@ -267,9 +275,12 @@ export async function POST(req: NextRequest) {
               .map((c: string) => c.trim().toUpperCase())
               .slice(0, 20)
           : undefined,
+      avatar: isSignup ? verifiedGooglePicture : undefined,
       passwordHash:
         typeof body.password === 'string' && body.password.length >= 6 && body.password.length <= 128
           ? hashPassword(body.password)
+          : isSignup
+          ? hashPassword(crypto.randomBytes(32).toString('hex'))
           : undefined,
       createdDate:
         isAdmin && typeof body.createdDate === 'string' && body.createdDate.trim()
@@ -297,7 +308,34 @@ export async function POST(req: NextRequest) {
       throw upsertErr;
     }
 
-    return NextResponse.json({ success: true, user: sanitizeUserRecord(saved) });
+    const res = NextResponse.json({ success: true, user: sanitizeUserRecord(saved) });
+    if (isSignup && !isAdmin) {
+      res.cookies.set(GOOGLE_SIGNUP_COOKIE, '', {
+        httpOnly: true,
+        sameSite: 'lax',
+        secure: process.env.NODE_ENV === 'production',
+        path: '/',
+        maxAge: 0,
+      });
+      if (saved.role === 'parent' && (saved.status || '').toLowerCase() === 'active') {
+        const { userId: authoritativeId, sessionVersion: authoritativeSv } =
+          await ensureActiveSqlAccount(saved);
+        const token = signSessionToken({
+          userId: authoritativeId,
+          email: saved.email,
+          role: 'parent',
+          sv: authoritativeSv,
+        });
+        res.cookies.set(SESSION_COOKIE_NAME, token, {
+          httpOnly: true,
+          sameSite: 'lax',
+          secure: process.env.NODE_ENV === 'production',
+          path: '/',
+          maxAge: 60 * 60 * 24 * 7,
+        });
+      }
+    }
+    return res;
   } catch (err: any) {
     return safeErrorResponse(err, 'Failed to sync user account', 500);
   }

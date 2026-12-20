@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseServer } from '@/lib/supabaseServer';
 import { safeErrorResponse } from '@/lib/security/errorHandler';
-import { getSessionFromRequest } from '@/lib/security/session';
+import { getSessionFromRequest, SESSION_COOKIE_NAME, signSessionToken } from '@/lib/security/session';
 import {
   getCloudRegistry,
   upsertCloudUser,
@@ -12,9 +12,10 @@ import {
 } from '@/lib/serverSyncRegistry';
 import { hashPassword } from '@/lib/security/password';
 import {
-  validateDeliverableEmail,
-  verifyEmailVerificationToken,
-} from '@/lib/security/emailVerification';
+  ensureActiveSqlAccount,
+  GOOGLE_SIGNUP_COOKIE,
+  verifyGoogleSignupToken,
+} from '@/lib/security/googleAuth';
 
 export const dynamic = 'force-dynamic';
 
@@ -244,23 +245,30 @@ export async function POST(req: NextRequest) {
     }
 
     // Enforce 1 Email = 1 User and 1 ID = 1 User on signup
+    let verifiedGooglePicture: string | undefined;
     if (isSignup) {
-      const emailCheck = await validateDeliverableEmail(email);
-      if (!emailCheck.valid) {
-        return NextResponse.json({ error: emailCheck.error }, { status: 400 });
-      }
-
-      if (!verifyEmailVerificationToken(body.emailVerificationToken, email)) {
+      const rawGoogleCookie = req.cookies.get(GOOGLE_SIGNUP_COOKIE)?.value;
+      const googlePayload = verifyGoogleSignupToken(
+        rawGoogleCookie || body.googleSignupToken,
+        email,
+        'student'
+      );
+      if (!googlePayload) {
         return NextResponse.json(
           {
             error:
-              'Email verification required. Please verify your email with the 6-digit code sent to your inbox before signing up.',
+              'Google verification required. Please click "Sign up with Google" to verify your email address.',
           },
           { status: 400 }
         );
       }
+      verifiedGooglePicture = googlePayload.picture;
 
-      if (typeof body.password !== 'string' || body.password.length < 6 || body.password.length > 128) {
+      if (
+        typeof body.password === 'string' &&
+        body.password.length > 0 &&
+        (body.password.length < 6 || body.password.length > 128)
+      ) {
         return NextResponse.json(
           { error: 'Password must be between 6 and 128 characters.' },
           { status: 400 }
@@ -331,10 +339,12 @@ export async function POST(req: NextRequest) {
           ? body.status
           : 'Active',
       studentCode: !isSignup && typeof body.studentCode === 'string' ? body.studentCode : undefined,
-      passwordHash:
-        isSignup && typeof body.password === 'string' && body.password.length >= 6 && body.password.length <= 128
+      avatar: isSignup ? verifiedGooglePicture : undefined,
+      passwordHash: isSignup
+        ? typeof body.password === 'string' && body.password.length >= 6 && body.password.length <= 128
           ? hashPassword(body.password)
-          : undefined,
+          : hashPassword(crypto.randomBytes(32).toString('hex'))
+        : undefined,
     };
 
     let saved: SyncedUserRecord;
@@ -374,7 +384,32 @@ export async function POST(req: NextRequest) {
       { onConflict: 'email' }
     );
 
-    return NextResponse.json({ success: true, student: mapCloudStudent(saved) });
+    const res = NextResponse.json({ success: true, student: mapCloudStudent(saved) });
+    if (isSignup) {
+      const { userId: authoritativeId, sessionVersion: authoritativeSv } =
+        await ensureActiveSqlAccount(saved);
+      const token = signSessionToken({
+        userId: authoritativeId,
+        email: saved.email,
+        role: 'student',
+        sv: authoritativeSv,
+      });
+      res.cookies.set(SESSION_COOKIE_NAME, token, {
+        httpOnly: true,
+        sameSite: 'lax',
+        secure: process.env.NODE_ENV === 'production',
+        path: '/',
+        maxAge: 60 * 60 * 24 * 7,
+      });
+      res.cookies.set(GOOGLE_SIGNUP_COOKIE, '', {
+        httpOnly: true,
+        sameSite: 'lax',
+        secure: process.env.NODE_ENV === 'production',
+        path: '/',
+        maxAge: 0,
+      });
+    }
+    return res;
   } catch (err: any) {
     return safeErrorResponse(err, 'Failed to register student record', 500);
   }
