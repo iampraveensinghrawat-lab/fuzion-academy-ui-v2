@@ -1,4 +1,4 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import { Inter, Plus_Jakarta_Sans } from 'next/font/google';
 import './globals.css';
 import { ACADEMY_CONFIG } from '@/lib/academyConfig';
@@ -36,6 +36,12 @@ export const metadata: Metadata = {
     'Ghaziabad English Institute',
   ],
   authors: [{ name: ACADEMY_CONFIG.founder }],
+  manifest: '/manifest.webmanifest',
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: 'default',
+    title: 'Fuzion',
+  },
   icons: {
     icon: [
       { url: '/logo/Icon.svg', type: 'image/svg+xml' },
@@ -62,6 +68,10 @@ export const metadata: Metadata = {
     description: SITE_DESCRIPTION,
     images: ['/logo/Colorful logo.png'],
   },
+};
+
+export const viewport: Viewport = {
+  themeColor: '#0F5132',
 };
 
 const LOCAL_BUSINESS_JSON_LD = {

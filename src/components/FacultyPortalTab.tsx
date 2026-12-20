@@ -35,7 +35,14 @@ import {
   BellRing,
   Layers,
   Clock,
+  MessageCircle,
 } from 'lucide-react';
+import {
+  createAbsentAlertWhatsAppUrl,
+  createFeeReminderWhatsAppUrl,
+  createWeeklyProgressWhatsAppUrl,
+  getPendingFeeAmount,
+} from '@/lib/whatsappTemplates';
 import toast from 'react-hot-toast';
 
 function formatActivityDuration(totalSeconds: number): string {
@@ -71,7 +78,7 @@ export default function FacultyPortalTab() {
     setActiveTab,
   } = useAppStore();
   const router = useRouter();
-  const { currentUser, logout, removeStudentAccount } = useAuthStore();
+  const { currentUser, accounts, logout, removeStudentAccount } = useAuthStore();
   const [sessionExpiredError, setSessionExpiredError] = useState(false);
 
   const redirectToPortalLogin = () => {
@@ -163,6 +170,25 @@ export default function FacultyPortalTab() {
     Array<{ id: string; studentId: string; studentEmail?: string; sentAt: string }>
   >([]);
   const [sendingReminderId, setSendingReminderId] = useState<string | null>(null);
+
+  const findStudentActivity = (std: StudentRecord) =>
+    studentActivities.find(
+      (a) =>
+        (std.studentCode && a.studentCode?.toUpperCase() === std.studentCode.toUpperCase()) ||
+        (std.email && a.studentEmail?.toLowerCase() === std.email.toLowerCase()) ||
+        a.studentId === std.id
+    );
+
+  const resolveStudentPhone = (std: StudentRecord): string | undefined => {
+    if (std.phone && std.phone.trim()) return std.phone;
+    const match = accounts.find(
+      (a) =>
+        a.id === std.id ||
+        (std.studentCode && a.studentCode?.toUpperCase() === std.studentCode.toUpperCase()) ||
+        (std.email && a.email.toLowerCase() === std.email.trim().toLowerCase())
+    );
+    return match?.mobile;
+  };
 
   const handleDeleteStudent = async (std: StudentRecord) => {
     deleteStudent(std.id);
@@ -1585,6 +1611,7 @@ export default function FacultyPortalTab() {
                   <th className="py-3.5 px-4 whitespace-nowrap">Time &amp; Activity</th>
                   <th className="py-3.5 px-4 whitespace-nowrap">Fees</th>
                   <th className="py-3.5 px-4 whitespace-nowrap">Fee Record &amp; Alert</th>
+                  <th className="py-3.5 px-4 whitespace-nowrap">WhatsApp (1-Tap)</th>
                   <th className="py-3.5 px-4 min-w-[230px]">Teacher Remarks</th>
                   <th className="py-3.5 px-4 text-right whitespace-nowrap">Actions</th>
                 </tr>
@@ -1592,7 +1619,7 @@ export default function FacultyPortalTab() {
               <tbody className="divide-y font-medium" style={{ borderColor: 'var(--fernly-border, #E3E7E4)' }}>
                 {!studentsHydrated && filteredStudents.length === 0 ? (
                   <tr>
-                    <td colSpan={11} className="py-10 px-4 text-center" style={{ color: 'var(--fernly-text-muted)' }}>
+                    <td colSpan={12} className="py-10 px-4 text-center" style={{ color: 'var(--fernly-text-muted)' }}>
                       <div className="inline-flex items-center gap-2 font-semibold">
                         <Loader2 className="w-4 h-4 animate-spin" style={{ color: 'var(--accent, #0F5132)' }} />
                         <span>Loading live student records...</span>
@@ -1602,7 +1629,7 @@ export default function FacultyPortalTab() {
                 ) : filteredStudents.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={11}
+                      colSpan={12}
                       className="py-10 px-4 text-center font-semibold"
                       style={{ color: 'var(--fernly-text-muted)' }}
                     >
@@ -1765,14 +1792,7 @@ export default function FacultyPortalTab() {
                         {/* Time & Activity (Time spent, Games played, Quizzes solved & score) */}
                         <td className="py-3.5 px-4 whitespace-nowrap">
                           {(() => {
-                            const act = studentActivities.find(
-                              (a) =>
-                                (std.studentCode &&
-                                  a.studentCode?.toUpperCase() === std.studentCode.toUpperCase()) ||
-                                (std.email &&
-                                  a.studentEmail?.toLowerCase() === std.email.toLowerCase()) ||
-                                a.studentId === std.id
-                            );
+                            const act = findStudentActivity(std);
                             return (
                               <div className="space-y-1 text-[11px] tabular-nums min-w-[140px]">
                                 <div className="flex items-center gap-1 font-bold">
@@ -1894,6 +1914,134 @@ export default function FacultyPortalTab() {
                                           ? 'Sent • Resend Alert'
                                           : 'Send Fee Alert'}
                                     </span>
+                                  </button>
+                                )}
+                              </div>
+                            );
+                          })()}
+                        </td>
+
+                        {/* 1-Tap WhatsApp Alerts & Progress Report */}
+                        <td className="py-3.5 px-4 whitespace-nowrap">
+                          {(() => {
+                            const phone = resolveStudentPhone(std);
+                            const act = findStudentActivity(std);
+                            const currentFeeStatus = isEditing
+                              ? editFeeStatus
+                              : std.feeStatus || 'Unpaid';
+                            const currentFeeHistory = isEditing ? editFeeHistory : std.feeHistory;
+                            const pendingAmount = getPendingFeeAmount(currentFeeHistory);
+                            const absentUrl = createAbsentAlertWhatsAppUrl({
+                              phone,
+                              studentName: std.name,
+                              batch: std.batch,
+                            });
+                            const reportUrl = createWeeklyProgressWhatsAppUrl({
+                              phone,
+                              studentName: std.name,
+                              batch: std.batch,
+                              attendancePct: att,
+                              gamesPlayed: act?.gamesPlayedCount || 0,
+                              quizAvgPct: act?.avgQuizScorePct || 0,
+                              xp: std.xp,
+                            });
+                            const feeUrl = createFeeReminderWhatsAppUrl({
+                              phone,
+                              studentName: std.name,
+                              batch: std.batch,
+                              feeStatus: currentFeeStatus,
+                              pendingAmount,
+                            });
+                            const missingPhoneTitle = 'No valid 10-digit Indian mobile number on file';
+
+                            return (
+                              <div className="flex flex-col gap-1 min-w-[168px]">
+                                <div className="flex items-center gap-1">
+                                  {absentUrl ? (
+                                    <a
+                                      href={absentUrl}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      title={`Send Absent Alert to ${std.name}'s parent on WhatsApp`}
+                                      className="flex-1 px-2 py-1 rounded-lg border text-[10px] font-bold inline-flex items-center justify-center gap-1 transition-colors bg-rose-500/10 border-rose-500/25 text-rose-600 dark:text-rose-400 hover:bg-rose-500/20"
+                                    >
+                                      <MessageCircle className="w-3 h-3 shrink-0" />
+                                      <span>Absent</span>
+                                    </a>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      disabled
+                                      title={missingPhoneTitle}
+                                      className="flex-1 px-2 py-1 rounded-lg border text-[10px] font-bold inline-flex items-center justify-center gap-1 opacity-45 cursor-not-allowed"
+                                      style={{
+                                        borderColor: 'var(--fernly-border, #E3E7E4)',
+                                        color: 'var(--fernly-text-muted, #646D67)',
+                                      }}
+                                    >
+                                      <MessageCircle className="w-3 h-3 shrink-0" />
+                                      <span>Absent</span>
+                                    </button>
+                                  )}
+
+                                  {reportUrl ? (
+                                    <a
+                                      href={reportUrl}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      title={`Send Weekly Progress Report to ${std.name}'s parent on WhatsApp`}
+                                      className="flex-1 px-2 py-1 rounded-lg border text-[10px] font-bold inline-flex items-center justify-center gap-1 transition-colors bg-[#25D366]/12 border-[#25D366]/35 text-emerald-700 dark:text-emerald-300 hover:bg-[#25D366]/22"
+                                    >
+                                      <MessageCircle className="w-3 h-3 shrink-0" />
+                                      <span>Report</span>
+                                    </a>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      disabled
+                                      title={missingPhoneTitle}
+                                      className="flex-1 px-2 py-1 rounded-lg border text-[10px] font-bold inline-flex items-center justify-center gap-1 opacity-45 cursor-not-allowed"
+                                      style={{
+                                        borderColor: 'var(--fernly-border, #E3E7E4)',
+                                        color: 'var(--fernly-text-muted, #646D67)',
+                                      }}
+                                    >
+                                      <MessageCircle className="w-3 h-3 shrink-0" />
+                                      <span>Report</span>
+                                    </button>
+                                  )}
+                                </div>
+
+                                {feeUrl ? (
+                                  <a
+                                    href={feeUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    title={`Send Fee Reminder to ${std.name}'s parent on WhatsApp`}
+                                    className={`w-full px-2 py-1 rounded-lg border text-[10px] font-bold inline-flex items-center justify-center gap-1 transition-colors ${
+                                      currentFeeStatus !== 'Paid'
+                                        ? 'bg-amber-500/12 border-amber-500/35 text-amber-700 dark:text-amber-300 hover:bg-amber-500/22'
+                                        : 'bg-emerald-500/10 border-emerald-500/25 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/18'
+                                    }`}
+                                  >
+                                    <MessageCircle className="w-3 h-3 shrink-0" />
+                                    <span>
+                                      {currentFeeStatus !== 'Paid' ? 'Fee Reminder' : 'Fee Message'}
+                                    </span>
+                                  </a>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    disabled
+                                    title={missingPhoneTitle}
+                                    className="w-full px-2 py-1 rounded-lg border text-[10px] font-bold inline-flex items-center justify-center gap-1 opacity-45 cursor-not-allowed"
+                                    style={{
+                                      borderColor: 'var(--fernly-border, #E3E7E4)',
+                                      color: 'var(--fernly-text-muted, #646D67)',
+                                    }}
+                                  >
+                                    <MessageCircle className="w-3 h-3 shrink-0" />
+                                    <span>No phone on file</span>
                                   </button>
                                 )}
                               </div>
@@ -2304,6 +2452,39 @@ export default function FacultyPortalTab() {
                   >
                     Late
                   </button>
+                  {attendanceMarked[std.id] === 'absent' && (() => {
+                    const absentUrl = createAbsentAlertWhatsAppUrl({
+                      phone: resolveStudentPhone(std),
+                      studentName: std.name,
+                      batch: std.batch,
+                    });
+                    return absentUrl ? (
+                      <a
+                        href={absentUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title={`Send Absent Alert to ${std.name}'s parent on WhatsApp`}
+                        className="px-3 py-1.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 bg-[#25D366]/15 border border-[#25D366]/40 text-emerald-700 dark:text-emerald-300 hover:bg-[#25D366]/25 transition-colors"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                        <span>WA Alert</span>
+                      </a>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled
+                        title="No valid 10-digit Indian mobile number on file"
+                        className="px-3 py-1.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 border opacity-45 cursor-not-allowed"
+                        style={{
+                          borderColor: 'var(--fernly-border, #E3E7E4)',
+                          color: 'var(--fernly-text-muted, #646D67)',
+                        }}
+                      >
+                        <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                        <span>No Phone</span>
+                      </button>
+                    );
+                  })()}
                 </div>
               </div>
             ))}

@@ -1,10 +1,11 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import { useAppStore } from '@/lib/store';
 import { useAuthStore } from '@/lib/authStore';
 import { useModalEscape } from '@/lib/useModalEscape';
-import { X, Printer, Award, CheckCircle } from 'lucide-react';
+import ShareAchievementModal from '@/components/ShareAchievementModal';
+import { X, Printer, Award, CheckCircle, Share2 } from 'lucide-react';
 
 interface CertificateModalProps {
   recipientName?: string;
@@ -15,19 +16,27 @@ export default function CertificateModal({ recipientName, recipientCefr }: Certi
   const { certificateModalOpen, setCertificateModalOpen, studentName, studentCefr } = useAppStore();
   const { currentUser } = useAuthStore();
 
+  const [shareOpen, setShareOpen] = useState(false);
+
+  const closeCertificate = () => {
+    setShareOpen(false);
+    setCertificateModalOpen(false);
+  };
+
   const displayName =
     recipientName ||
     (currentUser?.role === 'parent' ? studentName : currentUser?.name || studentName);
   const displayCefr = recipientCefr || currentUser?.cefrLevel || studentCefr;
 
-  useModalEscape(certificateModalOpen, () => setCertificateModalOpen(false));
+  useModalEscape(certificateModalOpen && !shareOpen, closeCertificate);
 
   if (!certificateModalOpen) return null;
 
   return (
+    <>
     <div
       onClick={(e) => {
-        if (e.target === e.currentTarget) setCertificateModalOpen(false);
+        if (e.target === e.currentTarget) closeCertificate();
       }}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 animate-fade-in"
     >
@@ -42,14 +51,23 @@ export default function CertificateModal({ recipientName, recipientCefr }: Certi
           </div>
           <div className="flex items-center gap-2">
             <button
+              type="button"
+              onClick={() => setShareOpen(true)}
+              className="flex items-center gap-1.5 px-3 py-1.5 bg-[#0F5132] text-white rounded-lg text-xs font-bold hover:bg-[#0A3622] shadow-sm transition-colors cursor-pointer"
+            >
+              <Share2 className="w-3.5 h-3.5" />
+              <span>Share Card</span>
+            </button>
+            <button
+              type="button"
               onClick={() => window.print()}
-              className="flex items-center gap-1.5 px-3 py-1.5 bg-indigo-600 text-white rounded-lg text-xs font-bold hover:bg-indigo-700 shadow-sm"
+              className="flex items-center gap-1.5 px-3 py-1.5 bg-indigo-600 text-white rounded-lg text-xs font-bold hover:bg-indigo-700 shadow-sm cursor-pointer"
             >
               <Printer className="w-3.5 h-3.5" />
               <span>Print / Save as PDF</span>
             </button>
             <button
-              onClick={() => setCertificateModalOpen(false)}
+              onClick={closeCertificate}
               className="p-1.5 hover:bg-gray-200 rounded-lg text-gray-500"
               aria-label="Close Certificate"
             >
@@ -119,5 +137,18 @@ export default function CertificateModal({ recipientName, recipientCefr }: Certi
         </div>
       </div>
     </div>
+    <ShareAchievementModal
+      isOpen={certificateModalOpen && shareOpen}
+      onClose={() => setShareOpen(false)}
+      variant="certificate"
+      badgeLabel="Certificate Earned"
+      studentName={displayName}
+      cefrLevel={displayCefr}
+      certificateTitle="Spoken English, Fluency & Professional Soft Skills"
+      certificateId="FA-CERT-2026-889"
+      issuedDate="November 2026"
+      gradeLabel="Grade: Distinction"
+    />
+    </>
   );
 }
