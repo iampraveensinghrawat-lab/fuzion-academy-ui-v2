@@ -10,6 +10,7 @@ import FernlyShell, { FernlyCustomNavItem } from '@/components/FernlyShell';
 import ProfilePhotoPicker from '@/components/ProfilePhotoPicker';
 import CertificateModal from '@/components/CertificateModal';
 import FeeReceiptModal from '@/components/FeeReceiptModal';
+import AcademyUpiPaymentCard from '@/components/AcademyUpiPaymentCard';
 import {
   LayoutDashboard,
   Award,
@@ -1470,6 +1471,12 @@ export default function ParentDashboardPage() {
                         <p style={{ color: 'var(--fernly-text-muted)' }}>{childFeeReminder.message}</p>
                       </div>
                     )}
+
+                    <AcademyUpiPaymentCard
+                      studentName={activeChild.name}
+                      studentCode={activeChild.studentCode}
+                      feeStatus={activeChild.feeStatus}
+                    />
 
                     {filteredFeeHistory.length === 0 ? (
                       <div

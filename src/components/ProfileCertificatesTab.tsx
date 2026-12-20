@@ -6,6 +6,7 @@ import { useAuthStore } from '@/lib/authStore';
 import ProfilePhotoPicker from '@/components/ProfilePhotoPicker';
 import GoogleBusinessCard from '@/components/GoogleBusinessCard';
 import FeeReceiptModal from '@/components/FeeReceiptModal';
+import AcademyUpiPaymentCard from '@/components/AcademyUpiPaymentCard';
 import { ACADEMY_CONFIG } from '@/lib/academyConfig';
 import {
   Award,
@@ -304,6 +305,12 @@ export default function ProfileCertificatesTab() {
                 Status: {feeStatus}
               </span>
             </div>
+
+            <AcademyUpiPaymentCard
+              studentName={displayName}
+              studentCode={currentUser?.studentCode}
+              feeStatus={feeStatus}
+            />
 
             <div className="space-y-3">
               {feeHistory.length === 0 ? (
