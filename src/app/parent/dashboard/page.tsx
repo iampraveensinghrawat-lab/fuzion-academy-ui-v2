@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useAuthStore } from '@/lib/authStore';
 import { useAppStore, FeePaymentRecord } from '@/lib/store';
 import { FEATURE_FLAGS } from '@/lib/featureFlags';
-import { ACADEMY_CONFIG } from '@/lib/academyConfig';
+import { useTenantBranding } from '@/lib/useTenantBranding';
 import FernlyShell, { FernlyCustomNavItem } from '@/components/FernlyShell';
 import ProfilePhotoPicker from '@/components/ProfilePhotoPicker';
 import CertificateModal from '@/components/CertificateModal';
@@ -109,6 +109,7 @@ export default function ParentDashboardPage() {
   const [isLoadingChildren, setIsLoadingChildren] = useState(true);
   const [selectedStudentCode, setSelectedStudentCode] = useState(linkedCodes[0] || '');
   const [newStudentCodeInput, setNewStudentCodeInput] = useState('');
+  const brand = useTenantBranding();
   const [newStudentEmailInput, setNewStudentEmailInput] = useState('');
   const [newStudentMobileInput, setNewStudentMobileInput] = useState('');
   const [linkMessage, setLinkMessage] = useState<{ text: string; success: boolean } | null>(null);
@@ -491,11 +492,12 @@ export default function ParentDashboardPage() {
         hideQuizzesItem
         promoCard={{
           badge: 'Parent Support Desk',
-          description:
-            `Questions about attendance, fees, or progress? Call ${ACADEMY_CONFIG.name} Help Desk.`,
-          ctaLabel: `Call ${ACADEMY_CONFIG.helpline}`,
+          description: `Questions about attendance, fees, or progress? Call ${brand.name} Help Desk.`,
+          ctaLabel: brand.helpline ? `Call ${brand.helpline}` : `Contact ${brand.name}`,
           onCtaClick: () => {
-            if (typeof window !== 'undefined') window.location.href = ACADEMY_CONFIG.helplineTel;
+            if (typeof window !== 'undefined' && brand.helplineTel) {
+              window.location.href = brand.helplineTel;
+            }
           },
         }}
       >
@@ -729,17 +731,19 @@ export default function ParentDashboardPage() {
                             <Receipt className="w-3.5 h-3.5" />
                             <span>View Fees &amp; Receipts</span>
                           </button>
-                          <a
-                            href={ACADEMY_CONFIG.helplineTel}
-                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border text-xs font-semibold hover:opacity-85"
-                            style={{
-                              backgroundColor: 'var(--fernly-surface)',
-                              borderColor: 'var(--fernly-border)',
-                            }}
-                          >
-                            <Phone className="w-3.5 h-3.5" />
-                            <span>{ACADEMY_CONFIG.helpline}</span>
-                          </a>
+                          {brand.helpline && (
+                            <a
+                              href={brand.helplineTel}
+                              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border text-xs font-semibold hover:opacity-85"
+                              style={{
+                                backgroundColor: 'var(--fernly-surface)',
+                                borderColor: 'var(--fernly-border)',
+                              }}
+                            >
+                              <Phone className="w-3.5 h-3.5" />
+                              <span>{brand.helpline}</span>
+                            </a>
+                          )}
                         </div>
                       </div>
                     </div>

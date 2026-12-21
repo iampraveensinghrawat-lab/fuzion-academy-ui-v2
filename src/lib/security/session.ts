@@ -7,6 +7,8 @@ export interface SessionPayload {
   userId: string;
   email: string;
   role: 'student' | 'teacher' | 'admin' | 'parent';
+  academyId?: string;
+  academySlug?: string;
   exp: number;
   sv?: number;
   jti?: string;
@@ -200,6 +202,8 @@ export function signSessionToken(
     userId: payload.userId,
     email: payload.email,
     role: payload.role,
+    ...(payload.academyId ? { academyId: payload.academyId } : {}),
+    ...(payload.academySlug ? { academySlug: payload.academySlug } : {}),
     sv,
     jti: crypto.randomBytes(12).toString('hex'),
     exp: Date.now() + ttlMs,
@@ -281,6 +285,12 @@ export function verifySessionToken(token?: string | null): SessionPayload | null
       userId: parsed.userId,
       email: parsed.email,
       role: parsed.role as SessionPayload['role'],
+      ...(typeof parsed.academyId === 'string' && parsed.academyId
+        ? { academyId: parsed.academyId }
+        : {}),
+      ...(typeof parsed.academySlug === 'string' && parsed.academySlug
+        ? { academySlug: parsed.academySlug }
+        : {}),
       exp: parsed.exp,
       sv: tokenSv,
       jti: typeof parsed.jti === 'string' ? parsed.jti : undefined,

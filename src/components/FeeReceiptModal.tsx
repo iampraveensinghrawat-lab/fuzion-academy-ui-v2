@@ -20,7 +20,7 @@ import {
   Maximize2,
   Minimize2,
 } from 'lucide-react';
-import { ACADEMY_CONFIG } from '@/lib/academyConfig';
+import { getAcademyInitials, useTenantBranding } from '@/lib/useTenantBranding';
 import { FeePaymentRecord } from '@/lib/store';
 import { useModalEscape } from '@/lib/useModalEscape';
 
@@ -51,10 +51,6 @@ export interface FeeReceiptModalProps {
   student: FeeReceiptStudentInfo;
   overallFeeStatus?: 'Paid' | 'Unpaid' | 'Partial';
 }
-
-const ACADEMY_UPI_ID = (process.env.NEXT_PUBLIC_ACADEMY_UPI_ID || 'praveenthedaddy@ybl').trim();
-const ACADEMY_UPI_PAYEE = 'Praveen Singh Rawat';
-const ACADEMY_UPI_QR_PATH = '/upi-qr.jpg';
 
 export function formatReceiptNumber(record: FeeReceiptRecord, studentCode?: string): string {
   if (record.receiptNumber?.trim()) {
@@ -212,6 +208,10 @@ export default function FeeReceiptModal({
   overallFeeStatus,
 }: FeeReceiptModalProps) {
   const [upiCopied, setUpiCopied] = useState(false);
+  const brand = useTenantBranding();
+  const activeUpiId = brand.upiId || '';
+  const activePayee = brand.upiPayee || brand.name;
+  const activeQrUrl = brand.upiQrUrl || '';
   const [qrExpanded, setQrExpanded] = useState(false);
 
   useModalEscape(isOpen, onClose);
@@ -227,10 +227,10 @@ export default function FeeReceiptModal({
   );
 
   const upiHref = useMemo(() => {
-    if (!ACADEMY_UPI_ID || !receipt) return '';
+    if (!activeUpiId || !receipt) return '';
     const params = new URLSearchParams();
-    params.set('pa', ACADEMY_UPI_ID);
-    params.set('pn', ACADEMY_CONFIG.name);
+    params.set('pa', activeUpiId);
+    params.set('pn', activePayee);
     params.set('tn', `${receiptNumber} ${receipt.title}`.slice(0, 50));
     params.set('cu', 'INR');
     const numeric = parseNumericAmount(receipt.amount);
@@ -238,7 +238,7 @@ export default function FeeReceiptModal({
       params.set('am', numeric.toFixed(2).replace(/\.00$/, ''));
     }
     return `upi://pay?${params.toString()}`;
-  }, [receipt, receiptNumber]);
+  }, [activeUpiId, activePayee, receipt, receiptNumber]);
 
   const amountWords = useMemo(
     () => (receipt ? amountToIndianWords(receipt.amount) : null),
@@ -253,9 +253,9 @@ export default function FeeReceiptModal({
   const isPaid = receipt.status === 'Paid';
 
   const handleCopyUpi = () => {
-    if (!ACADEMY_UPI_ID) return;
+    if (!activeUpiId) return;
     navigator.clipboard
-      ?.writeText(ACADEMY_UPI_ID)
+      ?.writeText(activeUpiId)
       .then(() => {
         setUpiCopied(true);
         window.setTimeout(() => setUpiCopied(false), 2000);
@@ -444,27 +444,40 @@ export default function FeeReceiptModal({
               }}
             >
               <div className="flex items-center gap-3.5 min-w-0">
-                <img
-                  src="/fuzion-logo.jpg"
-                  alt={`${ACADEMY_CONFIG.name} logo`}
-                  className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl object-cover border-2 border-white/30 bg-white shrink-0"
-                />
+                {brand.logoUrl ? (
+                  <img
+                    src={brand.logoUrl}
+                    alt={`${brand.name} logo`}
+                    className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl object-cover border-2 border-white/30 bg-white shrink-0"
+                  />
+                ) : (
+                  <span
+                    className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl border-2 border-white/30 text-white font-extrabold text-sm flex items-center justify-center shrink-0"
+                    style={{ backgroundColor: 'rgba(255,255,255,0.16)' }}
+                  >
+                    {getAcademyInitials(brand.name)}
+                  </span>
+                )}
                 <div className="min-w-0">
                   <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-white/75">
                     Official Fee Receipt
                   </p>
                   <h1 className="text-lg sm:text-xl font-extrabold tracking-tight leading-tight">
-                    {ACADEMY_CONFIG.name}
+                    {brand.name}
                   </h1>
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-white/85 mt-1">
-                    <span className="inline-flex items-center gap-1">
-                      <MapPin className="w-3 h-3 shrink-0" />
-                      {ACADEMY_CONFIG.location}
-                    </span>
-                    <span className="inline-flex items-center gap-1">
-                      <Phone className="w-3 h-3 shrink-0" />
-                      {ACADEMY_CONFIG.helpline}
-                    </span>
+                    {brand.location && (
+                      <span className="inline-flex items-center gap-1">
+                        <MapPin className="w-3 h-3 shrink-0" />
+                        {brand.location}
+                      </span>
+                    )}
+                    {brand.helpline && (
+                      <span className="inline-flex items-center gap-1">
+                        <Phone className="w-3 h-3 shrink-0" />
+                        {brand.helpline}
+                      </span>
+                    )}
                   </div>
                 </div>
               </div>
@@ -640,7 +653,7 @@ export default function FeeReceiptModal({
               </div>
 
               {/* Academy UPI Payment Block with PhonePe QR */}
-              {ACADEMY_UPI_ID && (
+              {activeUpiId && (
                 <div
                   className="fr-print-surface rounded-2xl border p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
                   style={{
@@ -649,39 +662,41 @@ export default function FeeReceiptModal({
                   }}
                 >
                   <div className="flex flex-col sm:flex-row sm:items-center gap-4 min-w-0 flex-1">
-                    <button
-                      type="button"
-                      onClick={() => setQrExpanded((prev) => !prev)}
-                      aria-label={qrExpanded ? 'Shrink UPI QR code' : 'Enlarge UPI QR code to scan'}
-                      title={qrExpanded ? 'Click to shrink QR' : 'Click to enlarge QR for scanning'}
-                      className="group relative self-start sm:self-center shrink-0 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xs cursor-pointer transition-all hover:shadow-sm"
-                    >
-                      <Image
-                        src={ACADEMY_UPI_QR_PATH}
-                        alt="Fuzion Academy PhonePe UPI QR Code"
-                        width={qrExpanded ? 260 : 112}
-                        height={qrExpanded ? 310 : 128}
-                        unoptimized
-                        className={`fr-print-qr object-contain rounded-lg transition-all ${
-                          qrExpanded
-                            ? 'w-60 h-72 sm:w-64 sm:h-80'
-                            : 'w-24 h-28 sm:w-28 sm:h-32'
-                        }`}
-                      />
-                      <span className="no-print absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-full bg-slate-900/80 px-2 py-0.5 text-[10px] font-bold text-white shadow-xs opacity-90 group-hover:opacity-100">
-                        {qrExpanded ? (
-                          <>
-                            <Minimize2 className="w-2.5 h-2.5" />
-                            <span>Shrink</span>
-                          </>
-                        ) : (
-                          <>
-                            <Maximize2 className="w-2.5 h-2.5" />
-                            <span>Zoom</span>
-                          </>
-                        )}
-                      </span>
-                    </button>
+                    {activeQrUrl && (
+                      <button
+                        type="button"
+                        onClick={() => setQrExpanded((prev) => !prev)}
+                        aria-label={qrExpanded ? 'Shrink UPI QR code' : 'Enlarge UPI QR code to scan'}
+                        title={qrExpanded ? 'Click to shrink QR' : 'Click to enlarge QR for scanning'}
+                        className="group relative self-start sm:self-center shrink-0 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xs cursor-pointer transition-all hover:shadow-sm"
+                      >
+                        <Image
+                          src={activeQrUrl}
+                          alt={`${brand.name} UPI QR Code`}
+                          width={qrExpanded ? 260 : 112}
+                          height={qrExpanded ? 310 : 128}
+                          unoptimized
+                          className={`fr-print-qr object-contain rounded-lg transition-all ${
+                            qrExpanded
+                              ? 'w-60 h-72 sm:w-64 sm:h-80'
+                              : 'w-24 h-28 sm:w-28 sm:h-32'
+                          }`}
+                        />
+                        <span className="no-print absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-full bg-slate-900/80 px-2 py-0.5 text-[10px] font-bold text-white shadow-xs opacity-90 group-hover:opacity-100">
+                          {qrExpanded ? (
+                            <>
+                              <Minimize2 className="w-2.5 h-2.5" />
+                              <span>Shrink</span>
+                            </>
+                          ) : (
+                            <>
+                              <Maximize2 className="w-2.5 h-2.5" />
+                              <span>Zoom</span>
+                            </>
+                          )}
+                        </span>
+                      </button>
+                    )}
 
                     <div className="min-w-0 text-xs space-y-1">
                       <p className="fr-print-dark font-bold text-sm">
@@ -695,7 +710,7 @@ export default function FeeReceiptModal({
                       >
                         Payee:{' '}
                         <span className="fr-print-dark font-semibold" style={{ color: 'var(--fernly-text)' }}>
-                          {ACADEMY_UPI_PAYEE}
+                          {activePayee}
                         </span>
                       </p>
                       <p
@@ -704,7 +719,7 @@ export default function FeeReceiptModal({
                       >
                         UPI ID:{' '}
                         <span className="fr-print-dark font-mono font-bold break-all" style={{ color: 'var(--fernly-text)' }}>
-                          {ACADEMY_UPI_ID}
+                          {activeUpiId}
                         </span>
                       </p>
                       {!isPaid ? (
@@ -712,7 +727,7 @@ export default function FeeReceiptModal({
                           className="fr-print-muted text-[10px] leading-relaxed"
                           style={{ color: 'var(--fernly-text-muted)' }}
                         >
-                          Scan the QR using PhonePe, Google Pay, or Paytm. Include receipt #{receiptNumber} in your payment note and share confirmation on {ACADEMY_CONFIG.helpline}.
+                          Scan the QR using PhonePe, Google Pay, or Paytm. Include receipt #{receiptNumber} in your payment note{brand.helpline ? ` and share confirmation on ${brand.helpline}` : ''}.
                         </p>
                       ) : (
                         <p
@@ -745,18 +760,20 @@ export default function FeeReceiptModal({
                             </>
                           )}
                         </button>
-                        <a
-                          href={ACADEMY_UPI_QR_PATH}
-                          download="Fuzion-Academy-UPI-QR.jpg"
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-[11px] font-bold hover:opacity-85 cursor-pointer"
-                          style={{
-                            backgroundColor: 'var(--fernly-surface)',
-                            borderColor: 'var(--fernly-border)',
-                          }}
-                        >
-                          <Download className="w-3.5 h-3.5" />
-                          <span>Download QR</span>
-                        </a>
+                        {activeQrUrl && (
+                          <a
+                            href={activeQrUrl}
+                            download={`${brand.slug}-UPI-QR.jpg`}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-[11px] font-bold hover:opacity-85 cursor-pointer"
+                            style={{
+                              backgroundColor: 'var(--fernly-surface)',
+                              borderColor: 'var(--fernly-border)',
+                            }}
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            <span>Download QR</span>
+                          </a>
+                        )}
                         {!isPaid && upiHref && (
                           <a
                             href={upiHref}
@@ -790,13 +807,14 @@ export default function FeeReceiptModal({
                     className="fr-print-muted text-[10px] leading-relaxed max-w-sm"
                     style={{ color: 'var(--fernly-text-muted)' }}
                   >
-                    This is a computer-generated receipt issued by {ACADEMY_CONFIG.name}. For queries, contact our helpline at {ACADEMY_CONFIG.helpline}.
+                    This is a computer-generated receipt issued by {brand.name}
+                    {brand.helpline ? `. For queries, contact our helpline at ${brand.helpline}.` : '.'}
                   </p>
                 </div>
 
                 <div className="sm:text-right shrink-0">
                   <p className="fr-print-dark font-serif italic text-sm font-semibold">
-                    {ACADEMY_CONFIG.founder}
+                    {brand.founderName || brand.name}
                   </p>
                   <div
                     className="w-36 h-px sm:ml-auto my-1"
@@ -807,7 +825,7 @@ export default function FeeReceiptModal({
                     className="fr-print-muted text-[10px]"
                     style={{ color: 'var(--fernly-text-muted)' }}
                   >
-                    Founder &bull; {ACADEMY_CONFIG.name}
+                    {brand.founderName ? `Director • ${brand.name}` : brand.name}
                   </p>
                 </div>
               </div>

@@ -6,6 +6,7 @@ import { useAppStore, StudentRecord, FeePaymentRecord } from '@/lib/store';
 import { useAuthStore } from '@/lib/authStore';
 import { useStudentRealtimeSync } from '@/lib/useStudentRealtimeSync';
 import { useModalEscape } from '@/lib/useModalEscape';
+import { useTenantBranding } from '@/lib/useTenantBranding';
 import { devWarn } from '@/lib/devLog';
 import { GAMES_CATALOG, GAME_CATEGORIES } from '@/lib/gamesData';
 import {
@@ -114,6 +115,7 @@ export default function FacultyPortalTab() {
     { id: 'batch-ielts', name: 'IELTS-Batch', mode: 'online', timing: 'Mon–Sat • 8:00 PM', level: 'IELTS 7.0+ Target' },
   ]);
   const [newBatchName, setNewBatchName] = useState('');
+  const brand = useTenantBranding();
   const [newBatchMode, setNewBatchMode] = useState<'hybrid' | 'online' | 'offline'>('hybrid');
   const [newBatchTiming, setNewBatchTiming] = useState('');
   const [newBatchLevel, setNewBatchLevel] = useState('');
@@ -1271,7 +1273,7 @@ export default function FacultyPortalTab() {
               Faculty Control Panel
             </span>
             <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
-              Fuzion Academy Management Hub
+              {brand.name} Management Hub
             </h1>
             <p className="text-xs sm:text-sm text-white/85 leading-relaxed">
               Manage student records, mark attendance, create online quizzes, assign homework, collect fees, upload HTML games, and generate reports.

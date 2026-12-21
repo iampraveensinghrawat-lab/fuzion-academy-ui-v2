@@ -12,6 +12,11 @@ import {
 } from '@/lib/serverSyncRegistry';
 import { hashPassword } from '@/lib/security/password';
 import {
+  isSameAcademy,
+  resolveAcademyBySlugOrId,
+  resolveSessionAcademyId,
+} from '@/lib/tenantContext';
+import {
   ensureActiveSqlAccount,
   GOOGLE_SIGNUP_COOKIE,
   verifyGoogleSignupToken,
@@ -108,9 +113,11 @@ export async function GET(req: NextRequest) {
       getCloudRegistry(),
     ]);
 
+    const sessionAcademyId = resolveSessionAcademyId(session);
     const deletedSet = new Set(cloud.deletedKeys);
     const cloudStudents = cloud.users
       .filter((u) => u.role === 'student')
+      .filter((u) => isSameAcademy(u.academyId, sessionAcademyId))
       .filter((s) => !deletedSet.has(s.id) && !(s.email && deletedSet.has(s.email.toLowerCase())))
       .map(mapCloudStudent);
 
@@ -118,6 +125,7 @@ export async function GET(req: NextRequest) {
 
     if (!dbRes.error) {
       const mappedDb = (dbRes.data || [])
+        .filter((s: any) => isSameAcademy(s.academy_id, sessionAcademyId))
         .filter(
           (s: any) =>
             !deletedSet.has(s.id) && !(s.email && deletedSet.has(String(s.email).toLowerCase()))
@@ -199,6 +207,8 @@ export async function POST(req: NextRequest) {
     const email = typeof body.email === 'string' ? body.email.trim().toLowerCase().slice(0, 120) : '';
     const isSignup = body.mode === 'signup';
     let postSessionRole: string | null = null;
+    let postSessionAcademyId: string | null = null;
+    let postSessionAcademySlug: string | null = null;
 
     if (!isSignup) {
       const session = getSessionFromRequest(req);
@@ -212,6 +222,8 @@ export async function POST(req: NextRequest) {
         );
       }
       postSessionRole = session.role;
+      postSessionAcademyId = resolveSessionAcademyId(session);
+      postSessionAcademySlug = session.academySlug || 'fuzion-academy';
     }
 
     if (!name || !email) {
@@ -312,6 +324,15 @@ export async function POST(req: NextRequest) {
         ? Math.max(0, Math.min(100_000, Math.round(body.xp)))
         : 200;
 
+    const resolvedAcademy = !isSignup
+      ? {
+          academyId: postSessionAcademyId || resolveSessionAcademyId(null),
+          academySlug: postSessionAcademySlug || 'fuzion-academy',
+        }
+      : await resolveAcademyBySlugOrId({
+          academySlug: typeof body.academySlug === 'string' ? body.academySlug : undefined,
+        });
+
     const record: SyncedUserRecord = {
       id: isSignup ? crypto.randomUUID() : requestedId || crypto.randomUUID(),
       name,
@@ -340,6 +361,8 @@ export async function POST(req: NextRequest) {
           : 'Active',
       studentCode: !isSignup && typeof body.studentCode === 'string' ? body.studentCode : undefined,
       avatar: isSignup ? verifiedGooglePicture : undefined,
+      academyId: resolvedAcademy.academyId,
+      academySlug: resolvedAcademy.academySlug,
       passwordHash: isSignup
         ? typeof body.password === 'string' && body.password.length >= 6 && body.password.length <= 128
           ? hashPassword(body.password)
@@ -392,6 +415,8 @@ export async function POST(req: NextRequest) {
         userId: authoritativeId,
         email: saved.email,
         role: 'student',
+        academyId: saved.academyId,
+        academySlug: saved.academySlug,
         sv: authoritativeSv,
       });
       res.cookies.set(SESSION_COOKIE_NAME, token, {
@@ -448,12 +473,20 @@ export async function PATCH(req: NextRequest) {
       }
     }
 
+    const sessionAcademyId = resolveSessionAcademyId(session);
     const cloud = await getCloudRegistry(true);
     const matchingTargets = cloud.users.filter(
       (u) =>
         (idLower && u.id.toLowerCase() === idLower) ||
         (email && u.email.toLowerCase() === email)
     );
+
+    if (matchingTargets.some((t) => !isSameAcademy(t.academyId, sessionAcademyId))) {
+      return NextResponse.json(
+        { error: 'Forbidden: cross-academy access denied' },
+        { status: 403 }
+      );
+    }
 
     if (session.role === 'teacher') {
       if (matchingTargets.length === 0) {
@@ -597,12 +630,20 @@ export async function DELETE(req: NextRequest) {
       return NextResponse.json({ error: 'Invalid email format' }, { status: 400 });
     }
 
+    const sessionAcademyId = resolveSessionAcademyId(session);
     const cloud = await getCloudRegistry(true);
     const matchingTargets = cloud.users.filter(
       (u) =>
         (idLower && u.id.toLowerCase() === idLower) ||
         (email && u.email.toLowerCase() === email)
     );
+
+    if (matchingTargets.some((t) => !isSameAcademy(t.academyId, sessionAcademyId))) {
+      return NextResponse.json(
+        { error: 'Forbidden: cross-academy access denied' },
+        { status: 403 }
+      );
+    }
 
     if (session.role === 'teacher') {
       if (matchingTargets.length === 0) {

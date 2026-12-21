@@ -12,6 +12,7 @@ import { SESSION_COOKIE_NAME, signSessionToken } from '@/lib/security/session';
 import { getCloudRegistry, sanitizeUserRecord, SyncedUserRecord } from '@/lib/serverSyncRegistry';
 import { verifyPasswordHash } from '@/lib/security/password';
 import { isSupabaseServerConfigured, supabaseServer } from '@/lib/supabaseServer';
+import { DEFAULT_ACADEMY_ID, resolveAcademyBySlugOrId } from '@/lib/tenantContext';
 
 const INVALID_CREDENTIALS_MSG = 'Invalid email/mobile or password.';
 const DUMMY_LOGIN_HASH =
@@ -104,26 +105,35 @@ async function ensureActiveSqlAccountForLogin(user: SyncedUserRecord): Promise<{
       return { userId: existingId, sessionVersion: existingSv };
     }
 
-    const { data: upsertedRows, error: upsertErr } = await supabaseServer
+    const baseUpsertRow = {
+      id: candidateId,
+      full_name: user.name || normalizedEmail.split('@')[0],
+      email: normalizedEmail,
+      mobile: user.mobile || user.phone || null,
+      password_hash: user.passwordHash || '',
+      role: user.role,
+      status: 'active',
+      avatar_url: user.avatar || null,
+      session_version: fallbackSv,
+    };
+
+    let { data: upsertedRows, error: upsertErr } = await supabaseServer
       .from('user_accounts')
-      .upsert(
-        [
-          {
-            id: candidateId,
-            full_name: user.name || normalizedEmail.split('@')[0],
-            email: normalizedEmail,
-            mobile: user.mobile || user.phone || null,
-            password_hash: user.passwordHash || '',
-            role: user.role,
-            status: 'active',
-            avatar_url: user.avatar || null,
-            session_version: fallbackSv,
-          },
-        ],
-        { onConflict: 'email' }
-      )
+      .upsert([{ ...baseUpsertRow, academy_id: user.academyId || DEFAULT_ACADEMY_ID }], {
+        onConflict: 'email',
+      })
       .select('id, session_version')
       .limit(1);
+
+    if (upsertErr && upsertErr.message?.toLowerCase().includes('academy_id')) {
+      const retry = await supabaseServer
+        .from('user_accounts')
+        .upsert([baseUpsertRow], { onConflict: 'email' })
+        .select('id, session_version')
+        .limit(1);
+      upsertedRows = retry.data;
+      upsertErr = retry.error;
+    }
 
     if (!upsertErr && Array.isArray(upsertedRows) && upsertedRows.length > 0) {
       const row = upsertedRows[0];
@@ -151,7 +161,15 @@ async function findUserAccount(
     (u) => u.role === role && matchesIdentifier(u, emailOrMobile)
   );
   if (fromRegistry) {
-    return fromRegistry;
+    const resolved = await resolveAcademyBySlugOrId({
+      academyId: fromRegistry.academyId,
+      academySlug: fromRegistry.academySlug,
+    });
+    return {
+      ...fromRegistry,
+      academyId: resolved.academyId,
+      academySlug: resolved.academySlug,
+    };
   }
 
   if (!isSupabaseServerConfigured) {
@@ -159,14 +177,26 @@ async function findUserAccount(
   }
 
   try {
-    const { data: userAccounts, error: uaError } = await supabaseServer
+    let { data: userAccounts, error: uaError } = await supabaseServer
       .from('user_accounts')
-      .select('id, full_name, email, mobile, role, status, avatar_url, password_hash, session_version')
+      .select('id, full_name, email, mobile, role, status, avatar_url, password_hash, session_version, academy_id')
       .eq('role', role);
+
+    if (uaError && uaError.message?.toLowerCase().includes('academy_id')) {
+      const retry = await supabaseServer
+        .from('user_accounts')
+        .select('id, full_name, email, mobile, role, status, avatar_url, password_hash, session_version')
+        .eq('role', role);
+      userAccounts = retry.data as typeof userAccounts;
+      uaError = retry.error;
+    }
 
     if (!uaError && Array.isArray(userAccounts)) {
       const matched = userAccounts.find((row: any) => matchesIdentifier(row, emailOrMobile));
       if (matched) {
+        const resolved = await resolveAcademyBySlugOrId({
+          academyId: matched.academy_id || null,
+        });
         return {
           id: String(matched.id),
           name: matched.full_name || matched.email,
@@ -177,6 +207,8 @@ async function findUserAccount(
           status: matched.status || 'active',
           avatar: matched.avatar_url ?? undefined,
           passwordHash: matched.password_hash || undefined,
+          academyId: resolved.academyId,
+          academySlug: resolved.academySlug,
           sessionVersion:
             typeof matched.session_version === 'number' && Number.isFinite(matched.session_version)
               ? matched.session_version
@@ -358,6 +390,8 @@ export async function POST(req: Request) {
       userId: authoritativeId,
       email: syncedUser.email,
       role: syncedUser.role,
+      academyId: syncedUser.academyId || '00000000-0000-4000-8000-000000000001',
+      academySlug: syncedUser.academySlug || 'fuzion-academy',
       sv: authoritativeSv,
     });
 

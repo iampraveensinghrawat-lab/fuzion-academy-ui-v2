@@ -4,7 +4,11 @@ import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { motion } from 'framer-motion';
-import { ACADEMY_CONFIG } from '@/lib/academyConfig';
+import {
+  getAcademyInitials,
+  useTenantBranding,
+  withAcademyParam,
+} from '@/lib/useTenantBranding';
 import {
   ArrowLeft,
   ArrowRight,
@@ -40,6 +44,13 @@ const CRM_HIGHLIGHTS = [
 
 export default function CrmLoginPage() {
   const router = useRouter();
+  const brand = useTenantBranding();
+
+  useEffect(() => {
+    if (typeof document !== 'undefined' && !brand.isDefault) {
+      document.title = `AI CRM Login | ${brand.name}`;
+    }
+  }, [brand.isDefault, brand.name]);
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -157,17 +168,28 @@ export default function CrmLoginPage() {
 
         {/* Top Brand Mark */}
         <div className="relative z-10">
-          <Link href="/" className="inline-flex items-center gap-3 group">
-            <div className="w-10 h-10 rounded-xl bg-white/95 p-1 shadow-sm flex items-center justify-center overflow-hidden shrink-0 group-hover:scale-105 transition-transform">
-              <img
-                src="/fuzion-logo.jpg"
-                alt="Fuzion Academy"
-                className="w-full h-full object-contain"
-              />
+          <Link href={brand.isDefault ? '/' : `/c/${encodeURIComponent(brand.slug)}`} className="inline-flex items-center gap-3 group">
+            <div
+              className="w-10 h-10 rounded-xl p-1 shadow-sm flex items-center justify-center overflow-hidden shrink-0 group-hover:scale-105 transition-transform font-extrabold text-xs"
+              style={{
+                backgroundColor: brand.logoUrl ? 'rgba(255,255,255,0.95)' : brand.primaryHex,
+                color: '#FFFFFF',
+                border: brand.logoUrl ? undefined : '1px solid rgba(255,255,255,0.35)',
+              }}
+            >
+              {brand.logoUrl ? (
+                <img
+                  src={brand.logoUrl}
+                  alt={brand.name}
+                  className="w-full h-full object-contain"
+                />
+              ) : (
+                getAcademyInitials(brand.name)
+              )}
             </div>
             <div>
               <span className="text-lg font-bold tracking-tight text-white block leading-tight">
-                Fuzion Academy
+                {brand.name}
               </span>
               <span className="text-[11px] font-medium text-white/80 block">
                 AI CRM &amp; Admissions Command
@@ -219,18 +241,22 @@ export default function CrmLoginPage() {
 
         {/* Bottom Campus & Helpline */}
         <div className="relative z-10 pt-4 border-t border-white/15 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-white/75">
-          <span className="inline-flex items-center gap-1.5">
-            <MapPin className="w-3.5 h-3.5 shrink-0" />
-            {ACADEMY_CONFIG.location}
-          </span>
-          <span className="opacity-40">&bull;</span>
-          <a
-            href={ACADEMY_CONFIG.helplineTel}
-            className="inline-flex items-center gap-1.5 hover:text-white transition-colors font-medium tabular-nums"
-          >
-            <Phone className="w-3.5 h-3.5 shrink-0" />
-            Helpline: {ACADEMY_CONFIG.helpline}
-          </a>
+          {brand.location && (
+            <span className="inline-flex items-center gap-1.5">
+              <MapPin className="w-3.5 h-3.5 shrink-0" />
+              {brand.location}
+            </span>
+          )}
+          {brand.location && brand.helpline && <span className="opacity-40">&bull;</span>}
+          {brand.helpline && (
+            <a
+              href={brand.helplineTel}
+              className="inline-flex items-center gap-1.5 hover:text-white transition-colors font-medium tabular-nums"
+            >
+              <Phone className="w-3.5 h-3.5 shrink-0" />
+              Helpline: {brand.helpline}
+            </a>
+          )}
         </div>
       </aside>
 
@@ -239,7 +265,7 @@ export default function CrmLoginPage() {
         {/* Top Bar with Back Link */}
         <div className="flex items-center justify-between gap-3">
           <Link
-            href="/auth"
+            href={withAcademyParam('/auth', brand.slug)}
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full border text-xs font-semibold shadow-2xs transition-colors"
             style={{
               backgroundColor: 'var(--fernly-surface)',
@@ -283,7 +309,7 @@ export default function CrmLoginPage() {
                 className="text-xs sm:text-sm leading-relaxed"
                 style={{ color: 'var(--fernly-text-muted)' }}
               >
-                Access the Fuzion Academy AI CRM &amp; Admissions Dashboard.
+                Access the {brand.name} AI CRM &amp; Admissions Dashboard.
               </p>
             </div>
 
@@ -396,7 +422,7 @@ export default function CrmLoginPage() {
                       autoComplete="email"
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
-                      placeholder="counselor@fuzion.com"
+                      placeholder={brand.isDefault ? 'counselor@fuzion.com' : `counselor@${brand.slug}.com`}
                       className="w-full pl-10 pr-4 py-2.5 rounded-xl border text-sm focus:outline-none transition-colors"
                       style={{
                         backgroundColor: 'var(--fernly-canvas)',
@@ -480,16 +506,24 @@ export default function CrmLoginPage() {
                   }}
                 >
                   <p>
-                    Demo counselor email:{' '}
-                    <button
-                      type="button"
-                      onClick={() => setEmail('counselor@fuzion.com')}
-                      className="font-semibold underline hover:opacity-80"
-                      style={{ color: 'var(--fernly-accent-text)' }}
-                    >
-                      counselor@fuzion.com
-                    </button>
-                    {' '}&bull; Admins can also sign in with their admin credentials.
+                    {brand.isDefault ? (
+                      <>
+                        Demo counselor email:{' '}
+                        <button
+                          type="button"
+                          onClick={() => setEmail('counselor@fuzion.com')}
+                          className="font-semibold underline hover:opacity-80"
+                          style={{ color: 'var(--fernly-accent-text)' }}
+                        >
+                          counselor@fuzion.com
+                        </button>
+                        {' '}&bull; Admins can also sign in with their admin credentials.
+                      </>
+                    ) : (
+                      <>
+                        Sign in with your assigned {brand.name} counselor or admin credentials.
+                      </>
+                    )}
                   </p>
                 </div>
               </form>
@@ -502,10 +536,15 @@ export default function CrmLoginPage() {
           className="text-[11px] text-center lg:text-left"
           style={{ color: 'var(--fernly-text-muted)' }}
         >
-          {ACADEMY_CONFIG.name} Admissions Command &bull; Need access? Contact{' '}
-          <a href={ACADEMY_CONFIG.helplineTel} className="font-semibold underline tabular-nums">
-            {ACADEMY_CONFIG.helpline}
-          </a>
+          {brand.name} Admissions Command
+          {brand.helpline && (
+            <>
+              {' '}&bull; Need access? Contact{' '}
+              <a href={brand.helplineTel} className="font-semibold underline tabular-nums">
+                {brand.helpline}
+              </a>
+            </>
+          )}
         </p>
       </main>
     </div>

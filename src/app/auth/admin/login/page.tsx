@@ -5,11 +5,13 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import AuthCardLayout from '@/components/auth/AuthCardLayout';
 import { useAuthStore } from '@/lib/authStore';
+import { useTenantBranding, withAcademyParam } from '@/lib/useTenantBranding';
 import { Eye, EyeOff, Lock, Mail, ArrowRight, Loader2, AlertCircle, ShieldAlert, KeyRound } from 'lucide-react';
 
 export default function AdminLoginPage() {
   const router = useRouter();
   const { loginWithSync } = useAuthStore();
+  const brand = useTenantBranding();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -36,11 +38,11 @@ export default function AdminLoginPage() {
   return (
     <AuthCardLayout
       role="admin"
-      badgeText="Super Administrator Portal"
+      badgeText="Academy Owner Portal"
       heroHeadline="Institutional Control &amp; Security Operations"
       heroDescription="Manage students, approve faculty registrations, verify parent-child connections, audit security logs, and control academy-wide AI learning models."
       portalTitle="ADMIN LOGIN"
-      portalSubtitle="Restricted access for authorized Fuzion Academy administrative personnel only."
+      portalSubtitle={`Restricted access for authorized ${brand.name} administrative personnel only.`}
     >
       <form onSubmit={handleSubmit} className="space-y-4">
         {errorMessage && (
@@ -69,7 +71,7 @@ export default function AdminLoginPage() {
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="e.g. admin@fuzion.com"
+              placeholder={brand.isDefault ? 'e.g. admin@fuzion.com' : 'e.g. owner@youracademy.com'}
               className="w-full pl-10 pr-4 py-2.5 rounded-2xl border border-gray-200 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-slate-800 bg-white"
             />
           </div>
@@ -80,7 +82,7 @@ export default function AdminLoginPage() {
           <div className="flex items-center justify-between mb-1">
             <label className="block text-xs font-bold text-gray-700">Master Password</label>
             <Link
-              href="/auth/forgot-password?role=admin"
+              href={withAcademyParam('/auth/forgot-password?role=admin', brand.slug)}
               className="text-[11px] font-bold text-slate-700 hover:text-black"
             >
               Reset Credentials?
@@ -129,7 +131,7 @@ export default function AdminLoginPage() {
         {/* IMPORTANT: No Public Sign-up link */}
         <div className="text-center pt-4 border-t border-gray-100">
           <p className="text-[11px] text-gray-400">
-            Public registration is disabled. Administrator accounts are issued directly by Super Administration.
+            Public registration is disabled. Administrator accounts are issued directly by Academy Administration.
           </p>
         </div>
       </form>

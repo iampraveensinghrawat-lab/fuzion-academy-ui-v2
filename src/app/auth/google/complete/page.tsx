@@ -4,11 +4,13 @@ import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Loader2, AlertCircle } from 'lucide-react';
 import Link from 'next/link';
+import { useTenantBranding, withAcademyParam } from '@/lib/useTenantBranding';
 import { useAuthStore } from '@/lib/authStore';
 import { useAppStore } from '@/lib/store';
 
 export default function GoogleAuthCompletePage() {
   const router = useRouter();
+  const brand = useTenantBranding();
   const [errorMsg, setErrorMsg] = useState('');
 
   useEffect(() => {
@@ -88,7 +90,7 @@ export default function GoogleAuthCompletePage() {
             <AlertCircle className="w-8 h-8 text-rose-600 mx-auto" />
             <p className="text-sm font-bold">{errorMsg}</p>
             <Link
-              href="/auth"
+              href={withAcademyParam('/auth', brand.slug)}
               className="inline-block px-5 py-2 rounded-full text-xs font-bold text-white"
               style={{ backgroundColor: 'var(--accent, #0F5132)' }}
             >
@@ -100,7 +102,7 @@ export default function GoogleAuthCompletePage() {
             <Loader2 className="w-7 h-7 animate-spin mx-auto" style={{ color: 'var(--accent, #0F5132)' }} />
             <p className="text-sm font-bold">Signing you in with Google...</p>
             <p className="text-xs text-[#646D67] dark:text-[#9BA69F]">
-              Loading your verified Fuzion Academy workspace.
+              Loading your verified {brand.name} workspace.
             </p>
           </>
         )}

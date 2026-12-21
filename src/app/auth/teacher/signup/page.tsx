@@ -3,6 +3,11 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import AuthCardLayout from '@/components/auth/AuthCardLayout';
+import {
+  getAcademyInitials,
+  useTenantBranding,
+  withAcademyParam,
+} from '@/lib/useTenantBranding';
 import GoogleSignInButton from '@/components/auth/GoogleSignInButton';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -32,6 +37,7 @@ const SELECT_CLASS =
 const LABEL_CLASS = 'block text-xs font-medium text-[#4A534D] dark:text-[#B0BBB4] mb-1';
 
 export default function TeacherSignUpPage() {
+  const brand = useTenantBranding();
   const [checkingGoogle, setCheckingGoogle] = useState(true);
   const [googleInfo, setGoogleInfo] = useState<PendingGoogleInfo>({
     verified: false,
@@ -167,7 +173,7 @@ export default function TeacherSignUpPage() {
       minimalCard
       badgeText="Faculty Registration"
       heroHeadline="Join Our Renowned Faculty Team."
-      heroDescription="Fuzion Academy values passionate trainers who combine academic rigor with conversational confidence building. Registration requires a verified Google account and an authorized invitation code."
+      heroDescription={`${brand.name} values passionate trainers who combine academic rigor with conversational confidence building. Registration requires a verified Google account and an authorized invitation code.`}
       portalTitle="TEACHER REGISTRATION"
       portalSubtitle="Verify your faculty Google account and submit your profile."
     >
@@ -178,14 +184,23 @@ export default function TeacherSignUpPage() {
       >
         {/* Centered Brand Lockup + Heading */}
         <div className="flex flex-col items-center gap-2 text-center">
-          <Link href="/auth" className="inline-flex items-center gap-2.5">
-            <img
-              src="/fuzion-logo.jpg"
-              alt="Fuzion Academy"
-              className="w-8 h-8 rounded-lg object-contain bg-white border border-[#E5E4DE] dark:border-[#242C27] p-0.5 shrink-0"
-            />
+          <Link href={withAcademyParam('/auth', brand.slug)} className="inline-flex items-center gap-2.5">
+            {brand.logoUrl ? (
+              <img
+                src={brand.logoUrl}
+                alt={brand.name}
+                className="w-8 h-8 rounded-lg object-contain bg-white border border-[#E5E4DE] dark:border-[#242C27] p-0.5 shrink-0"
+              />
+            ) : (
+              <span
+                className="w-8 h-8 rounded-lg text-white font-extrabold text-[11px] flex items-center justify-center shrink-0"
+                style={{ backgroundColor: brand.primaryHex }}
+              >
+                {getAcademyInitials(brand.name)}
+              </span>
+            )}
             <span className="text-base font-semibold tracking-tight text-[#131A15] dark:text-[#E7EEE9]">
-              Fuzion Academy
+              {brand.name}
             </span>
           </Link>
           <h1 className="text-2xl font-semibold tracking-tight text-[#131A15] dark:text-[#E7EEE9] mt-2">

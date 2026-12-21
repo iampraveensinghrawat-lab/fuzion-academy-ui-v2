@@ -4,6 +4,7 @@ import React, { useState, Suspense } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import AuthCardLayout from '@/components/auth/AuthCardLayout';
+import { useTenantBranding, withAcademyParam } from '@/lib/useTenantBranding';
 import { UserRole } from '@/lib/authStore';
 import { Mail, ArrowRight, Loader2, AlertCircle, CheckCircle, KeyRound } from 'lucide-react';
 
@@ -12,6 +13,7 @@ export const dynamic = 'force-dynamic';
 const VALID_ROLES = new Set<UserRole>(['student', 'teacher', 'admin', 'parent']);
 
 function ForgotPasswordContent() {
+  const brand = useTenantBranding();
   const searchParams = useSearchParams();
   const rawRole = (searchParams.get('role') || '').trim().toLowerCase() as UserRole;
   const initialRole: UserRole = VALID_ROLES.has(rawRole) ? rawRole : 'student';
@@ -63,7 +65,7 @@ function ForgotPasswordContent() {
       role={role}
       badgeText="Account Security"
       heroHeadline="Recover Your Account Securely."
-      heroDescription="Enter your verified Fuzion Academy email address. We will generate a cryptographically secure, time-limited single-use reset token."
+      heroDescription={`Enter your verified ${brand.name} email address. We will generate a cryptographically secure, time-limited single-use reset token.`}
       portalTitle="FORGOT PASSWORD"
       portalSubtitle="Enter your registered email address to receive a password reset link."
     >
@@ -83,12 +85,12 @@ function ForgotPasswordContent() {
           </div>
 
           <div className="p-3 bg-white rounded-2xl border border-emerald-200 text-xs text-center text-gray-600">
-            Check your Gmail Inbox, Spam, or Promotions folder for an email from <strong>Fuzion Academy</strong>.
+            Check your Gmail Inbox, Spam, or Promotions folder for an email from <strong>{brand.name}</strong>.
           </div>
 
           <div className="pt-2 text-center">
             <Link
-              href={`/auth/${role}/login`}
+              href={withAcademyParam(`/auth/${role}/login`, brand.slug)}
               className="text-xs font-bold text-indigo-700 hover:underline"
             >
               &larr; Back to {role.toUpperCase()} Login
@@ -165,7 +167,7 @@ function ForgotPasswordContent() {
 
           <div className="text-center pt-4 border-t border-gray-100">
             <Link
-              href={`/auth/${role}/login`}
+              href={withAcademyParam(`/auth/${role}/login`, brand.slug)}
               className="text-xs font-bold text-gray-600 hover:text-indigo-600"
             >
               &larr; Remember your password? Return to login

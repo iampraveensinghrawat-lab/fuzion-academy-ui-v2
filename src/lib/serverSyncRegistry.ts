@@ -53,6 +53,8 @@ export interface SyncedUserRecord {
   linkedStudentCodes?: string[];
   passwordHash?: string;
   sessionVersion?: number;
+  academyId?: string;
+  academySlug?: string;
   createdDate?: string;
 }
 
@@ -360,6 +362,7 @@ interface SqlUserAccountRow {
   status: 'active' | 'pending_approval' | 'suspended' | 'rejected';
   avatar_url: string | null;
   session_version?: number | null;
+  academy_id?: string | null;
   created_at: string;
 }
 
@@ -392,11 +395,19 @@ async function readFromSql(): Promise<
   { status: 'found'; users: SyncedUserRecord[] } | { status: 'empty' } | { status: 'error' }
 > {
   try {
-    const [accountsRes, studentsRes, teachersRes, parentsRes] = await Promise.all([
-      supabaseServer
+    let accountsRes = await supabaseServer
+      .from('user_accounts')
+      .select('id, full_name, email, mobile, password_hash, role, status, avatar_url, session_version, academy_id, created_at')
+      .order('created_at', { ascending: false });
+
+    if (accountsRes.error && accountsRes.error.message?.toLowerCase().includes('academy_id')) {
+      accountsRes = await supabaseServer
         .from('user_accounts')
         .select('id, full_name, email, mobile, password_hash, role, status, avatar_url, session_version, created_at')
-        .order('created_at', { ascending: false }),
+        .order('created_at', { ascending: false }) as typeof accountsRes;
+    }
+
+    const [studentsRes, teachersRes, parentsRes] = await Promise.all([
       supabaseServer
         .from('student_profiles')
         .select('id, student_code, cefr_level, course_selection, batch, xp, level, streak, attendance_rate'),
@@ -442,6 +453,7 @@ async function readFromSql(): Promise<
         avatar: acc.avatar_url ?? undefined,
         passwordHash: acc.password_hash || undefined,
         sessionVersion: typeof acc.session_version === 'number' ? acc.session_version : undefined,
+        academyId: acc.academy_id || undefined,
         createdDate: acc.created_at ? acc.created_at.slice(0, 10) : undefined,
       };
 
@@ -530,11 +542,23 @@ async function writeUsersToSql(users: SyncedUserRecord[], deletedKeys: string[])
       status: toSqlStatus(u.status),
       avatar_url: u.avatar || null,
       session_version: typeof u.sessionVersion === 'number' && u.sessionVersion > 0 ? u.sessionVersion : 1,
+      academy_id: u.academyId || '00000000-0000-4000-8000-000000000001',
     }));
 
-    const { error: accErr } = await supabaseServer
+    let { error: accErr } = await supabaseServer
       .from('user_accounts')
       .upsert(accountRows, { onConflict: 'email' });
+
+    if (accErr && accErr.message?.toLowerCase().includes('academy_id')) {
+      const legacyRows = accountRows.map(({ academy_id: _omit, ...rest }) => {
+        void _omit;
+        return rest;
+      });
+      const fallbackRes = await supabaseServer
+        .from('user_accounts')
+        .upsert(legacyRows, { onConflict: 'email' });
+      accErr = fallbackRes.error;
+    }
 
     if (accErr) {
       console.error('[serverSyncRegistry] user_accounts upsert error:', accErr.message);

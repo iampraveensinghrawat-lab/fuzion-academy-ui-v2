@@ -3,7 +3,11 @@
 import React from 'react';
 import Link from 'next/link';
 import { motion } from 'framer-motion';
-import { ACADEMY_CONFIG } from '@/lib/academyConfig';
+import {
+  getAcademyInitials,
+  useTenantBranding,
+  withAcademyParam,
+} from '@/lib/useTenantBranding';
 import {
   ArrowLeft,
   Phone,
@@ -64,6 +68,13 @@ export default function AuthCardLayout({
   children,
 }: AuthCardLayoutProps) {
   const highlights = ROLE_HIGHLIGHTS[role];
+  const brand = useTenantBranding();
+
+  React.useEffect(() => {
+    if (typeof document !== 'undefined' && !brand.isDefault) {
+      document.title = `${portalTitle} | ${brand.name}`;
+    }
+  }, [brand.isDefault, brand.name, portalTitle]);
 
   return (
     <div className="min-h-screen grid grid-cols-1 lg:grid-cols-12 font-sans antialiased bg-[#F8F7F4] dark:bg-[#0A0E0B] text-[#131A15] dark:text-[#E7EEE9] selection:bg-[#0F5132] selection:text-white">
@@ -92,17 +103,28 @@ export default function AuthCardLayout({
 
         {/* Top Brand Mark */}
         <div className="relative z-10">
-          <Link href="/auth" className="inline-flex items-center gap-3 group">
-            <div className="w-10 h-10 rounded-xl bg-white/95 p-1 shadow-sm flex items-center justify-center overflow-hidden shrink-0 group-hover:scale-105 transition-transform">
-              <img
-                src="/fuzion-logo.jpg"
-                alt="Fuzion Academy"
-                className="w-full h-full object-contain"
-              />
+          <Link href={withAcademyParam('/auth', brand.slug)} className="inline-flex items-center gap-3 group">
+            <div
+              className="w-10 h-10 rounded-xl p-1 shadow-sm flex items-center justify-center overflow-hidden shrink-0 group-hover:scale-105 transition-transform font-extrabold text-xs"
+              style={{
+                backgroundColor: brand.logoUrl ? 'rgba(255,255,255,0.95)' : brand.primaryHex,
+                color: '#FFFFFF',
+                border: brand.logoUrl ? undefined : '1px solid rgba(255,255,255,0.35)',
+              }}
+            >
+              {brand.logoUrl ? (
+                <img
+                  src={brand.logoUrl}
+                  alt={brand.name}
+                  className="w-full h-full object-contain"
+                />
+              ) : (
+                getAcademyInitials(brand.name)
+              )}
             </div>
             <div>
               <span className="text-lg font-bold tracking-tight text-white block leading-tight">
-                Fuzion Academy
+                {brand.name}
               </span>
               <span className="text-[11px] font-medium text-white/80 block">
                 Online Learning ERP &amp; LMS
@@ -148,22 +170,38 @@ export default function AuthCardLayout({
 
         {/* Bottom Campus & Helpline Info */}
         <div className="relative z-10 pt-5 border-t border-white/15 flex flex-wrap items-center justify-between gap-3 text-xs text-white/80">
-          <a
-            href={ACADEMY_CONFIG.googleBusinessUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 hover:text-white hover:underline transition-colors"
-          >
-            <MapPin className="w-3.5 h-3.5 shrink-0" />
-            <span>{ACADEMY_CONFIG.location}</span>
-          </a>
-          <a
-            href={ACADEMY_CONFIG.helplineTel}
-            className="inline-flex items-center gap-1.5 font-semibold text-white hover:underline"
-          >
-            <Phone className="w-3.5 h-3.5 shrink-0" />
-            <span>{ACADEMY_CONFIG.helpline} &bull; Praveen Sir</span>
-          </a>
+          {brand.location ? (
+            brand.googleBusinessUrl ? (
+              <a
+                href={brand.googleBusinessUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 hover:text-white hover:underline transition-colors"
+              >
+                <MapPin className="w-3.5 h-3.5 shrink-0" />
+                <span>{brand.location}</span>
+              </a>
+            ) : (
+              <span className="inline-flex items-center gap-1.5">
+                <MapPin className="w-3.5 h-3.5 shrink-0" />
+                <span>{brand.location}</span>
+              </span>
+            )
+          ) : (
+            <span />
+          )}
+          {brand.helpline && (
+            <a
+              href={brand.helplineTel}
+              className="inline-flex items-center gap-1.5 font-semibold text-white hover:underline"
+            >
+              <Phone className="w-3.5 h-3.5 shrink-0" />
+              <span>
+                {brand.helpline}
+                {brand.founderName ? ` • ${brand.founderName}` : ''}
+              </span>
+            </a>
+          )}
         </div>
       </aside>
 
@@ -172,7 +210,7 @@ export default function AuthCardLayout({
         {/* Top Utility Row */}
         <div className="flex items-center justify-end gap-3">
           <Link
-            href="/auth"
+            href={withAcademyParam('/auth', brand.slug)}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white dark:bg-[#172019] border border-[#E3E7E4] dark:border-[#243029] text-xs font-semibold hover:opacity-85 transition-opacity shadow-2xs"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
@@ -204,10 +242,15 @@ export default function AuthCardLayout({
 
         {/* Subtle Footer Note */}
         <p className="text-[11px] text-[#646D67] dark:text-[#9BA69F] text-center lg:text-left">
-          Founded by {ACADEMY_CONFIG.founder} &bull; Need help signing in? Call{' '}
-          <a href={ACADEMY_CONFIG.helplineTel} className="font-semibold underline">
-            {ACADEMY_CONFIG.helpline}
-          </a>
+          {brand.founderName ? `Directed by ${brand.founderName}` : brand.name}
+          {brand.helpline && (
+            <>
+              {' '}&bull; Need help signing in? Call{' '}
+              <a href={brand.helplineTel} className="font-semibold underline">
+                {brand.helpline}
+              </a>
+            </>
+          )}
         </p>
       </main>
     </div>

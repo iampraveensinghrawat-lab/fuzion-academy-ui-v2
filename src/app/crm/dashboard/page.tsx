@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import FernlyShell, { FernlyCustomNavItem } from '@/components/FernlyShell';
-import { ACADEMY_CONFIG } from '@/lib/academyConfig';
+import { useTenantBranding, type TenantBrand } from '@/lib/useTenantBranding';
 import { useModalEscape } from '@/lib/useModalEscape';
 import {
   LayoutDashboard,
@@ -168,26 +168,32 @@ const CEFR_OPTIONS = [
   'C1 Advanced',
 ];
 
-const INITIAL_TEMPLATES: WhatsAppTemplate[] = [
-  {
-    id: 'welcome',
-    title: 'Welcome & Brochure',
-    tag: 'First Touch',
-    body: `Hello {name}! Greetings from ${ACADEMY_CONFIG.name}, ${ACADEMY_CONFIG.location}. Thank you for your enquiry about our {course} program. Our hybrid & offline batches feature small groups, daily speaking labs, and personal mentoring by {counselor}. Would you like our latest batch schedule & fee brochure? Call ${ACADEMY_CONFIG.helpline} anytime.`,
-  },
-  {
-    id: 'demo',
-    title: 'Free Demo Session',
-    tag: 'Booking',
-    body: `Hi {name}, this is {counselor} from ${ACADEMY_CONFIG.name}! We are hosting a complimentary CEFR level assessment & live {course} demo session this week (Online or at ${ACADEMY_CONFIG.location}). Can I reserve a 30-minute slot for you tomorrow at 5:00 PM or 6:30 PM?`,
-  },
-  {
-    id: 'scholarship',
-    title: 'Early-Bird Scholarship',
-    tag: 'Closing',
-    body: `Hello {name}! Quick update from ${ACADEMY_CONFIG.name}: admissions for our upcoming {course} batch are closing soon. Enroll this week to unlock our Early-Bird Scholarship & complimentary AI Speaking Lab access. Reply YES or call ${ACADEMY_CONFIG.helpline} to lock your seat with {counselor}.`,
-  },
-];
+function buildInitialTemplates(brand: TenantBrand): WhatsAppTemplate[] {
+  const loc = brand.location ? `, ${brand.location}` : '';
+  const callNote = brand.helpline ? ` Call ${brand.helpline} anytime.` : '';
+  const replyCall = brand.helpline ? ` or call ${brand.helpline}` : '';
+  const locationOption = brand.location ? ` (Online or at ${brand.location})` : ' (Online or Hybrid)';
+  return [
+    {
+      id: 'welcome',
+      title: 'Welcome & Brochure',
+      tag: 'First Touch',
+      body: `Hello {name}! Greetings from ${brand.name}${loc}. Thank you for your enquiry about our {course} program. Our hybrid & offline batches feature small groups, daily speaking labs, and personal mentoring by {counselor}. Would you like our latest batch schedule & fee brochure?${callNote}`,
+    },
+    {
+      id: 'demo',
+      title: 'Free Demo Session',
+      tag: 'Booking',
+      body: `Hi {name}, this is {counselor} from ${brand.name}! We are hosting a complimentary CEFR level assessment & live {course} demo session this week${locationOption}. Can I reserve a 30-minute slot for you tomorrow at 5:00 PM or 6:30 PM?`,
+    },
+    {
+      id: 'scholarship',
+      title: 'Early-Bird Scholarship',
+      tag: 'Closing',
+      body: `Hello {name}! Quick update from ${brand.name}: admissions for our upcoming {course} batch are closing soon. Enroll this week to unlock our Early-Bird Scholarship & complimentary AI Speaking Lab access. Reply YES${replyCall} to lock your seat with {counselor}.`,
+    },
+  ];
+}
 
 function normalizePhoneDigits(rawPhone: string): string {
   const digits = (rawPhone || '').replace(/\D/g, '');
@@ -197,9 +203,9 @@ function normalizePhoneDigits(rawPhone: string): string {
   return '';
 }
 
-function buildWhatsAppUrl(rawPhone: string, message?: string): string {
+function buildWhatsAppUrl(rawPhone: string, message?: string, fallbackWaUrl?: string): string {
   const waDigits = normalizePhoneDigits(rawPhone);
-  const base = waDigits ? `https://wa.me/${waDigits}` : ACADEMY_CONFIG.helplineWhatsappUrl;
+  const base = waDigits ? `https://wa.me/${waDigits}` : fallbackWaUrl || 'https://wa.me/';
   if (!message) return base;
   return `${base}?text=${encodeURIComponent(message)}`;
 }
@@ -210,7 +216,7 @@ function csvSafeCell(value: unknown): string {
   return `"${neutralized.replace(/"/g, '""')}"`;
 }
 
-function exportEnquiriesCsv(rows: EnquiryRecord[]) {
+function exportEnquiriesCsv(rows: EnquiryRecord[], brandSlug = 'academy') {
   const headers = [
     'ID',
     'Name',
@@ -258,7 +264,8 @@ function exportEnquiriesCsv(rows: EnquiryRecord[]) {
   const a = document.createElement('a');
   const stamp = new Date().toISOString().slice(0, 10);
   a.href = url;
-  a.download = `fuzion-crm-enquiries-${stamp}.csv`;
+  const safeSlug = brandSlug.replace(/[^a-z0-9-]+/gi, '-').toLowerCase() || 'academy';
+  a.download = `${safeSlug}-crm-enquiries-${stamp}.csv`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
@@ -454,7 +461,10 @@ export default function CrmDashboardPage() {
   const [enrolledStudentIds, setEnrolledStudentIds] = useState<Record<string, boolean>>({});
 
   // WhatsApp Templates & Stage Dispatch Modal
-  const [templates, setTemplates] = useState<WhatsAppTemplate[]>(INITIAL_TEMPLATES);
+  const brand = useTenantBranding();
+  const [templates, setTemplates] = useState<WhatsAppTemplate[]>(() =>
+    buildInitialTemplates(brand)
+  );
   const [previewLeadId, setPreviewLeadId] = useState<string>('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [dispatchModalOpen, setDispatchModalOpen] = useState(false);
@@ -469,10 +479,24 @@ export default function CrmDashboardPage() {
     {
       id: 'bot-welcome',
       sender: 'bot',
-      text: 'Welcome to Fuzion Academy AI Admissions Assistant! Type any prospect message below — if a 10-digit phone number is included, I will automatically score and log it into CRM Enquiries.',
+      text: `Welcome to ${brand.name} AI Admissions Assistant! Type any prospect message below — if a 10-digit phone number is included, I will automatically score and log it into CRM Enquiries.`,
       timestamp: 'Ready',
     },
   ]);
+
+  useEffect(() => {
+    setTemplates(buildInitialTemplates(brand));
+    setBotMessages((prev) =>
+      prev.length === 1 && prev[0].id === 'bot-welcome'
+        ? [
+            {
+              ...prev[0],
+              text: `Welcome to ${brand.name} AI Admissions Assistant! Type any prospect message below — if a 10-digit phone number is included, I will automatically score and log it into CRM Enquiries.`,
+            },
+          ]
+        : prev
+    );
+  }, [brand]);
 
   useModalEscape(
     Boolean(enquiryModalOpen || dispatchModalOpen || botModalOpen || enrollLead),
@@ -802,7 +826,7 @@ export default function CrmDashboardPage() {
     const fallbackEmail =
       lead.email && lead.email.includes('@')
         ? lead.email
-        : `${lead.name.toLowerCase().replace(/[^a-z0-9]+/g, '.')}.${digits.slice(-4)}@fuzion.com`;
+        : `${lead.name.toLowerCase().replace(/[^a-z0-9]+/g, '.')}.${digits.slice(-4)}@${brand.slug}.com`;
     setEnrollLead(lead);
     setEnrollForm({
       name: lead.name,
@@ -840,7 +864,7 @@ export default function CrmDashboardPage() {
       }
       setEnrolledStudentIds((prev) => ({ ...prev, [enrollLead.id]: true }));
       setEnrollLead(null);
-      showToast('success', `${enrollForm.name} enrolled in Fuzion LMS!`);
+      showToast('success', `${enrollForm.name} enrolled in ${brand.name} LMS!`);
     } catch {
       showToast('error', 'Network error enrolling student.');
     } finally {
@@ -930,9 +954,9 @@ export default function CrmDashboardPage() {
         // Fallback bot response even if network call fails
       }
 
-      replyText = `Thank you, ${detectedName}! I have noted your interest in ${detectedCourse} and logged your contact (${mobile10}) with our admissions desk at ${ACADEMY_CONFIG.location}. ${counselor?.name || 'Our counselor'} will reach out shortly with batch timings & a free demo invite. Helpline: ${ACADEMY_CONFIG.helpline}.`;
+      replyText = `Thank you, ${detectedName}! I have noted your interest in ${detectedCourse} and logged your contact (${mobile10}) with our admissions desk${brand.location ? ` at ${brand.location}` : ''}. ${counselor?.name || 'Our counselor'} will reach out shortly with batch timings & a free demo invite.${brand.helpline ? ` Helpline: ${brand.helpline}.` : ''}`;
     } else {
-      replyText = `Thanks for reaching out about ${detectedCourse} at Fuzion Academy! We run small-group Online & Pratap Vihar (Ghaziabad) hybrid batches with AI Speaking Lab access. Please share your 10-digit WhatsApp number so our counselor can send the fee structure and book your free demo class.`;
+      replyText = `Thanks for reaching out about ${detectedCourse} at ${brand.name}! We run small-group Online${brand.location ? ` & ${brand.location}` : ''} hybrid batches with AI Speaking Lab access. Please share your 10-digit WhatsApp number so our counselor can send the fee structure and book your free demo class.`;
     }
 
     const botMsg: BotChatMessage = {
@@ -1067,7 +1091,7 @@ export default function CrmDashboardPage() {
       }
       promoCard={{
         badge: counselor?.name || 'CRM Counselor',
-        description: `${isAdmin ? 'Administrator' : 'Counselor'} • Helpline ${ACADEMY_CONFIG.helpline}`,
+        description: `${isAdmin ? 'Administrator' : 'Counselor'}${brand.helpline ? ` • Helpline ${brand.helpline}` : ''}`,
         ctaLabel: 'New Enquiry',
         onCtaClick: openCreateEnquiryModal,
       }}
@@ -1522,7 +1546,7 @@ export default function CrmDashboardPage() {
                               <a
                                 href={buildWhatsAppUrl(
                                   enq.phone,
-                                  `Hi ${enq.name}, greetings from Fuzion Academy regarding your ${enq.course} enquiry!`
+                                  `Hi ${enq.name}, greetings from ${brand.name} regarding your ${enq.course} enquiry!`
                                 )}
                                 target="_blank"
                                 rel="noopener noreferrer"
@@ -1746,7 +1770,7 @@ export default function CrmDashboardPage() {
                               <a
                                 href={buildWhatsAppUrl(
                                   lead.phone,
-                                  `Hi ${lead.name}, following up from Fuzion Academy on your ${lead.course} enquiry.`
+                                  `Hi ${lead.name}, following up from ${brand.name} on your ${lead.course} enquiry.`
                                 )}
                                 target="_blank"
                                 rel="noopener noreferrer"
@@ -1889,7 +1913,7 @@ export default function CrmDashboardPage() {
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => exportEnquiriesCsv(databaseEnquiries)}
+                  onClick={() => exportEnquiriesCsv(databaseEnquiries, brand.slug)}
                   disabled={databaseEnquiries.length === 0}
                   className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold transition-colors hover:opacity-85 disabled:opacity-50"
                   style={{
@@ -2063,7 +2087,7 @@ export default function CrmDashboardPage() {
                                 <a
                                   href={buildWhatsAppUrl(
                                     enq.phone,
-                                    `Hello ${enq.name}, this is ${counselor?.name || 'Fuzion Academy'} following up on your ${enq.course} enquiry.`
+                                    `Hello ${enq.name}, this is ${counselor?.name || brand.name} following up on your ${enq.course} enquiry.`
                                   )}
                                   target="_blank"
                                   rel="noopener noreferrer"
@@ -2633,7 +2657,7 @@ export default function CrmDashboardPage() {
                       onChange={(e) =>
                         setNewCounselorForm((f) => ({ ...f, email: e.target.value }))
                       }
-                      placeholder="ananya@fuzion.com"
+                      placeholder={`counselor@${brand.slug}.com`}
                       className="w-full px-3.5 py-2.5 rounded-xl border text-xs focus:outline-none"
                       style={{
                         backgroundColor: 'var(--fernly-canvas)',
@@ -3294,7 +3318,7 @@ export default function CrmDashboardPage() {
               </span>
               {[
                 'Hi my name is Kabir Verma, need IELTS Prep classes, call 9811223344',
-                'Looking for Spoken English evening batch in Pratap Vihar, 9876501234',
+                'Looking for Spoken English evening batch, 9876501234',
                 'Do you offer Job Readiness & Interview Prep?',
               ].map((sample) => (
                 <button
@@ -3364,7 +3388,7 @@ export default function CrmDashboardPage() {
                     className="text-[10px] px-1 tabular-nums"
                     style={{ color: 'var(--fernly-text-muted)' }}
                   >
-                    {msg.sender === 'prospect' ? 'Prospect' : 'Fuzion AI Bot'} &bull;{' '}
+                    {msg.sender === 'prospect' ? 'Prospect' : `${brand.name} AI Bot`} &bull;{' '}
                     {msg.timestamp}
                   </span>
                 </div>
@@ -3447,7 +3471,7 @@ export default function CrmDashboardPage() {
                 <div>
                   <h2 className="text-base font-bold">Enroll as LMS Student</h2>
                   <p className="text-[11px]" style={{ color: 'var(--fernly-text-muted)' }}>
-                    Provision student profile in Fuzion Academy LMS
+                    Provision student profile in {brand.name} LMS
                   </p>
                 </div>
               </div>
