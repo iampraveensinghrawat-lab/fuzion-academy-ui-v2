@@ -399,6 +399,13 @@ export async function listAcademies(options?: {
   };
 }
 
+export async function getAcademyById(id: string): Promise<AcademyRecord | null> {
+  const cleanId = id.trim();
+  if (!cleanId) return null;
+  const { academies } = await listAcademies({ includeDeleted: true });
+  return academies.find((a) => a.id === cleanId) ?? null;
+}
+
 export async function getAcademyBySlug(rawSlug: string): Promise<AcademyRecord | null> {
   const slug = normalizeSlug(rawSlug);
   if (!slug) return null;
@@ -707,4 +714,78 @@ export async function updateAcademy(
   }
 
   return { ok: true, academy: updated, storageMode: 'private-storage' };
+}
+
+const DEFAULT_FLAGSHIP_ID = '00000000-0000-4000-8000-000000000001';
+
+export async function softDeleteAcademy(
+  id: string
+): Promise<{ ok: true; academy: AcademyRecord } | { ok: false; status: number; error: string }> {
+  const cleanId = id.trim();
+  if (!cleanId) return { ok: false, status: 400, error: 'Academy id is required.' };
+
+  const { academies, storageMode } = await listAcademies({ includeDeleted: true });
+  const target = academies.find((a) => a.id === cleanId);
+  if (!target) return { ok: false, status: 404, error: 'Academy not found.' };
+  if (target.id === DEFAULT_FLAGSHIP_ID || target.slug === 'fuzion-academy') {
+    return { ok: false, status: 400, error: 'Flagship academy cannot be deleted.' };
+  }
+
+  const now = new Date().toISOString();
+  const updated: AcademyRecord = {
+    ...target,
+    status: 'paused',
+    deletedAt: now,
+    updatedAt: now,
+  };
+
+  if (storageMode === 'postgres' && isSupabaseServerConfigured) {
+    const { error } = await supabaseServer
+      .from('academies')
+      .update({ deleted_at: now, status: 'paused' })
+      .eq('id', cleanId);
+    if (!error) return { ok: true, academy: updated };
+    if (error && !isMissingTableError(error)) {
+      return { ok: false, status: 500, error: error.message };
+    }
+  }
+
+  const next = academies.map((a) => (a.id === cleanId ? updated : a));
+  await writePrivateJson(PRIVATE_STORAGE_PATH, next);
+  return { ok: true, academy: updated };
+}
+
+export async function permanentlyDeleteAcademy(
+  id: string,
+  confirmSlug: string
+): Promise<{ ok: true; slug: string } | { ok: false; status: number; error: string }> {
+  const cleanId = id.trim();
+  if (!cleanId) return { ok: false, status: 400, error: 'Academy id is required.' };
+
+  const { academies, storageMode } = await listAcademies({ includeDeleted: true });
+  const target = academies.find((a) => a.id === cleanId);
+  if (!target) return { ok: false, status: 404, error: 'Academy not found.' };
+  if (target.id === DEFAULT_FLAGSHIP_ID || target.slug === 'fuzion-academy') {
+    return { ok: false, status: 400, error: 'Flagship academy cannot be permanently deleted.' };
+  }
+  if (confirmSlug.trim().toLowerCase() !== target.slug.toLowerCase()) {
+    return {
+      ok: false,
+      status: 400,
+      error: `Confirmation slug mismatch. Type "${target.slug}" to confirm permanent deletion.`,
+    };
+  }
+
+  if (storageMode === 'postgres' && isSupabaseServerConfigured) {
+    await supabaseServer.from('user_accounts').delete().eq('academy_id', cleanId);
+    const { error } = await supabaseServer.from('academies').delete().eq('id', cleanId);
+    if (error) {
+      return { ok: false, status: 500, error: error.message };
+    }
+    return { ok: true, slug: target.slug };
+  }
+
+  const next = academies.filter((a) => a.id !== cleanId);
+  await writePrivateJson(PRIVATE_STORAGE_PATH, next);
+  return { ok: true, slug: target.slug };
 }

@@ -17,6 +17,7 @@ import {
   resolveAcademyBySlugOrId,
   resolveSessionAcademyId,
 } from '@/lib/tenantContext';
+import { checkStudentQuota, checkTeacherQuota } from '@/lib/quotaGuard';
 import { verifyTeacherInvitationCode } from '@/lib/security/teacherInvites';
 import {
   ensureActiveSqlAccount,
@@ -305,6 +306,24 @@ export async function POST(req: NextRequest) {
           ? body.createdDate.trim().slice(0, 40)
           : new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }),
     };
+
+    if (record.role === 'student' || record.role === 'teacher') {
+      const quota =
+        record.role === 'student'
+          ? await checkStudentQuota(record.academyId)
+          : await checkTeacherQuota(record.academyId);
+      if (!quota.allowed) {
+        return NextResponse.json(
+          {
+            error: quota.error,
+            code: quota.code,
+            current: quota.current,
+            limit: quota.limit,
+          },
+          { status: 403 }
+        );
+      }
+    }
 
     let saved: SyncedUserRecord;
     try {

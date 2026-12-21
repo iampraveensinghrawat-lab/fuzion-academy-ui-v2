@@ -25,6 +25,7 @@ import {
   PlayCircle,
   Plus,
   RefreshCw,
+  Trash2,
   Users,
   X,
 } from 'lucide-react';
@@ -149,6 +150,12 @@ export default function SuperAdminPage() {
 
   const [academies, setAcademies] = useState<AcademyRecord[]>([]);
   const [plans, setPlans] = useState<SubscriptionPlanRecord[]>([]);
+  const [usageByAcademy, setUsageByAcademy] = useState<
+    Record<string, { students: number; teachers: number }>
+  >({});
+  const [deleteTarget, setDeleteTarget] = useState<AcademyRecord | null>(null);
+  const [deleteConfirmSlug, setDeleteConfirmSlug] = useState('');
+  const [deletingAcademy, setDeletingAcademy] = useState(false);
   const [summary, setSummary] = useState<SummaryMetrics>({
     totalCenters: 0,
     activeCenters: 0,
@@ -242,6 +249,9 @@ export default function SuperAdminPage() {
       setAcademies(Array.isArray(data.academies) ? data.academies : []);
       if (data.summary) setSummary(data.summary);
       if (data.storageMode) setStorageMode(data.storageMode);
+      if (data.usageByAcademy && typeof data.usageByAcademy === 'object') {
+        setUsageByAcademy(data.usageByAcademy);
+      }
       if (plansRes.ok) {
         const plansData = await plansRes.json().catch(() => null);
         if (Array.isArray(plansData?.plans)) setPlans(plansData.plans);
@@ -318,6 +328,78 @@ export default function SuperAdminPage() {
       setError('Failed to save change.');
     } finally {
       setSavingId(null);
+    }
+  };
+
+  const handleResetOwnerPassword = async (academy: AcademyRecord) => {
+    setSavingId(academy.id);
+    setError(null);
+    try {
+      const res = await fetch(
+        `/api/super-admin/academies/${encodeURIComponent(academy.id)}/reset-owner`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({}),
+        }
+      );
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.ownerAccount) {
+        setError(data?.error || 'Could not reset owner credentials.');
+        return;
+      }
+      setShowTempPassword(false);
+      setProvisionedOwner({
+        academyName: academy.name,
+        slug: academy.slug,
+        created: Boolean(data.ownerAccount.created),
+        alreadyExists: false,
+        email: data.ownerAccount.email,
+        name: data.ownerAccount.name,
+        loginUrl: data.ownerAccount.loginUrl,
+        temporaryPassword: data.ownerAccount.temporaryPassword,
+      });
+      showToast(`Reset Owner Admin password for ${academy.name}`);
+    } catch {
+      setError('Network error resetting owner password.');
+    } finally {
+      setSavingId(null);
+    }
+  };
+
+  const handleDeleteAcademy = async (permanent: boolean) => {
+    if (!deleteTarget) return;
+    setDeletingAcademy(true);
+    setError(null);
+    try {
+      const qs = new URLSearchParams({ id: deleteTarget.id });
+      if (permanent) {
+        qs.set('permanent', 'true');
+        qs.set('confirmSlug', deleteConfirmSlug.trim());
+      }
+      const res = await fetch(`/api/super-admin/academies?${qs.toString()}`, {
+        method: 'DELETE',
+        credentials: 'include',
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(data?.error || 'Could not delete coaching center.');
+        return;
+      }
+      const removedName = deleteTarget.name;
+      setDeleteTarget(null);
+      setDeleteConfirmSlug('');
+      await fetchAcademies();
+      showToast(
+        permanent
+          ? `Permanently deleted ${removedName}`
+          : `Archived ${removedName} (soft deleted)`
+      );
+    } catch {
+      setError('Network error deleting coaching center.');
+    } finally {
+      setDeletingAcademy(false);
     }
   };
 
@@ -1152,16 +1234,46 @@ export default function SuperAdminPage() {
                             </span>
                           </td>
                           <td
-                            className="py-3.5 px-4 whitespace-nowrap tabular-nums font-semibold"
+                            className="py-3.5 px-4 whitespace-nowrap tabular-nums text-[11px]"
                             style={{ color: 'var(--fernly-text)' }}
                           >
-                            <span className="inline-flex items-center gap-1">
-                              <Users
-                                className="w-3.5 h-3.5"
-                                style={{ color: 'var(--fernly-text-muted)' }}
-                              />
-                              {academy.studentLimit}
-                            </span>
+                            {(() => {
+                              const usage = usageByAcademy[academy.id] || { students: 0, teachers: 0 };
+                              const tLimit = academy.teacherLimit ?? 10;
+                              const sPct = (usage.students / Math.max(1, academy.studentLimit)) * 100;
+                              const tPct = (usage.teachers / Math.max(1, tLimit)) * 100;
+                              const sColor =
+                                sPct >= 100
+                                  ? 'text-rose-600 font-bold'
+                                  : sPct >= 80
+                                  ? 'text-amber-600 font-bold'
+                                  : 'font-semibold';
+                              const tColor =
+                                tPct >= 100
+                                  ? 'text-rose-600 font-bold'
+                                  : tPct >= 80
+                                  ? 'text-amber-600 font-bold'
+                                  : '';
+                              return (
+                                <div className="space-y-0.5">
+                                  <div className={`inline-flex items-center gap-1 ${sColor}`}>
+                                    <Users
+                                      className="w-3 h-3"
+                                      style={{ color: 'var(--fernly-text-muted)' }}
+                                    />
+                                    <span>
+                                      {usage.students}/{academy.studentLimit} stu
+                                    </span>
+                                  </div>
+                                  <div
+                                    className={`text-[10px] ${tColor}`}
+                                    style={!tColor ? { color: 'var(--fernly-text-muted)' } : undefined}
+                                  >
+                                    {usage.teachers}/{tLimit} teachers
+                                  </div>
+                                </div>
+                              );
+                            })()}
                           </td>
                           <td className="py-3.5 px-4 whitespace-nowrap">
                             <button
@@ -1226,6 +1338,21 @@ export default function SuperAdminPage() {
                               </button>
                               <button
                                 type="button"
+                                disabled={busy}
+                                onClick={() => handleResetOwnerPassword(academy)}
+                                title="Reset Owner Admin password"
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold border hover:opacity-85 cursor-pointer disabled:opacity-50"
+                                style={{
+                                  backgroundColor: 'var(--fernly-surface)',
+                                  borderColor: 'var(--fernly-border)',
+                                  color: 'var(--fernly-text)',
+                                }}
+                              >
+                                <KeyRound className="w-3.5 h-3.5" />
+                                <span className="hidden xl:inline">Reset Key</span>
+                              </button>
+                              <button
+                                type="button"
                                 onClick={() => openEditDrawer(academy)}
                                 className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold border hover:opacity-85 cursor-pointer"
                                 style={{
@@ -1237,6 +1364,20 @@ export default function SuperAdminPage() {
                                 <Pencil className="w-3.5 h-3.5" />
                                 <span>Edit</span>
                               </button>
+                              {academy.slug !== 'fuzion-academy' && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setDeleteTarget(academy);
+                                    setDeleteConfirmSlug('');
+                                  }}
+                                  title="Archive or delete center"
+                                  aria-label={`Delete ${academy.name}`}
+                                  className="p-1.5 rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50 dark:border-rose-900/60 dark:hover:bg-rose-950/40 cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
                             </div>
                           </td>
                         </tr>
@@ -1713,6 +1854,84 @@ export default function SuperAdminPage() {
           </motion.div>
         )}
       </AnimatePresence>
+
+      {/* Safe Delete / Archive Confirmation Modal */}
+      {deleteTarget && (
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !deletingAcademy) setDeleteTarget(null);
+          }}
+          className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div
+            className="max-w-md w-full rounded-3xl border p-6 shadow-2xl space-y-4 text-xs"
+            style={{
+              backgroundColor: 'var(--fernly-surface)',
+              borderColor: 'var(--fernly-border)',
+              color: 'var(--fernly-text)',
+            }}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-base font-extrabold text-rose-600">
+                  Archive or Delete {deleteTarget.name}
+                </h3>
+                <p className="mt-1" style={{ color: 'var(--fernly-text-muted)' }}>
+                  Archive safely hides and pauses the center while keeping its data intact. Permanent delete removes the center and its login accounts.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                className="p-1.5 rounded-full border cursor-pointer"
+                style={{ borderColor: 'var(--fernly-border)' }}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <button
+              type="button"
+              disabled={deletingAcademy}
+              onClick={() => handleDeleteAcademy(false)}
+              className="w-full py-2.5 px-4 rounded-xl border border-amber-300 bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:border-amber-800/60 dark:text-amber-300 font-bold cursor-pointer disabled:opacity-50"
+            >
+              Archive Center (Soft Delete — Recommended)
+            </button>
+
+            <div className="pt-3 border-t space-y-2.5" style={{ borderColor: 'var(--fernly-border)' }}>
+              <label className="block space-y-1">
+                <span className="font-bold">
+                  Type <code className="font-mono text-rose-600">{deleteTarget.slug}</code> for Permanent Delete
+                </span>
+                <input
+                  type="text"
+                  value={deleteConfirmSlug}
+                  onChange={(e) => setDeleteConfirmSlug(e.target.value)}
+                  placeholder={deleteTarget.slug}
+                  className="w-full rounded-xl border px-3 py-2 font-mono"
+                  style={{
+                    backgroundColor: 'var(--fernly-canvas)',
+                    borderColor: 'var(--fernly-border)',
+                    color: 'var(--fernly-text)',
+                  }}
+                />
+              </label>
+              <button
+                type="button"
+                disabled={
+                  deletingAcademy ||
+                  deleteConfirmSlug.trim().toLowerCase() !== deleteTarget.slug.toLowerCase()
+                }
+                onClick={() => handleDeleteAcademy(true)}
+                className="w-full py-2.5 px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold cursor-pointer disabled:opacity-40"
+              >
+                {deletingAcademy ? 'Deleting...' : 'Permanently Delete Center'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 }

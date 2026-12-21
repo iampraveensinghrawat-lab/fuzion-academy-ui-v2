@@ -16,6 +16,7 @@ import {
   resolveAcademyBySlugOrId,
   resolveSessionAcademyId,
 } from '@/lib/tenantContext';
+import { checkStudentQuota } from '@/lib/quotaGuard';
 import {
   ensureActiveSqlAccount,
   GOOGLE_SIGNUP_COOKIE,
@@ -332,6 +333,19 @@ export async function POST(req: NextRequest) {
       : await resolveAcademyBySlugOrId({
           academySlug: typeof body.academySlug === 'string' ? body.academySlug : undefined,
         });
+
+    const quota = await checkStudentQuota(resolvedAcademy.academyId);
+    if (!quota.allowed) {
+      return NextResponse.json(
+        {
+          error: quota.error,
+          code: quota.code,
+          current: quota.current,
+          limit: quota.limit,
+        },
+        { status: 403 }
+      );
+    }
 
     const record: SyncedUserRecord = {
       id: isSignup ? crypto.randomUUID() : requestedId || crypto.randomUUID(),

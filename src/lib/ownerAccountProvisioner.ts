@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import type { AcademyRecord } from '@/lib/academiesStore';
 import { hashPassword } from '@/lib/security/password';
+import { revokeUserSessions, setUserSessionVersion } from '@/lib/security/session';
 import {
   getCloudRegistry,
   saveCloudRegistry,
@@ -144,6 +145,109 @@ export async function provisionAcademyOwnerAccount(
     alreadyExists: false,
     email,
     name: ownerName,
+    loginUrl,
+    temporaryPassword,
+  };
+}
+
+export async function resetAcademyOwnerCredentials(
+  academy: AcademyRecord,
+  newEmailRaw?: string
+): Promise<OwnerAccountProvisionResult> {
+  const previousEmail = academy.ownerEmail.trim().toLowerCase();
+  const targetEmail = (newEmailRaw || academy.ownerEmail).trim().toLowerCase();
+  const loginUrl = `/auth/admin/login?academy=${encodeURIComponent(academy.slug)}`;
+  const ownerName = academy.founderName?.trim() || `${academy.name} Admin`;
+  const temporaryPassword = generateTemporaryPassword();
+  const passwordHash = hashPassword(temporaryPassword);
+
+  const registry = await getCloudRegistry(true);
+  const existingIdx = registry.users.findIndex(
+    (u) =>
+      u.role === 'admin' &&
+      (u.email.trim().toLowerCase() === previousEmail ||
+        u.email.trim().toLowerCase() === targetEmail)
+  );
+
+  let nextUsers: SyncedUserRecord[];
+  let userId: string;
+  let nextSv: number;
+  let finalName = ownerName;
+
+  if (existingIdx >= 0) {
+    const existing = registry.users[existingIdx];
+    userId = existing.id;
+    finalName = existing.name || ownerName;
+    nextSv = (typeof existing.sessionVersion === 'number' ? existing.sessionVersion : 1) + 1;
+
+    nextUsers = [...registry.users];
+    nextUsers[existingIdx] = {
+      ...existing,
+      email: targetEmail,
+      passwordHash,
+      status: 'active',
+      sessionVersion: nextSv,
+      academyId: academy.id,
+      academySlug: academy.slug,
+    };
+  } else {
+    userId = crypto.randomUUID();
+    nextSv = 1;
+    const newOwner: SyncedUserRecord = {
+      id: userId,
+      name: ownerName,
+      email: targetEmail,
+      mobile: academy.helpline || undefined,
+      phone: academy.helpline || undefined,
+      role: 'admin',
+      status: 'active',
+      passwordHash,
+      sessionVersion: nextSv,
+      academyId: academy.id,
+      academySlug: academy.slug,
+      createdDate: new Date().toISOString().slice(0, 10),
+    };
+    nextUsers = [...registry.users, newOwner];
+  }
+
+  const nextDeleted = registry.deletedKeys.filter(
+    (key) => key.trim().toLowerCase() !== targetEmail && key.trim() !== userId
+  );
+  await saveCloudRegistry(nextUsers, nextDeleted);
+  revokeUserSessions({ userId, email: targetEmail }, nextSv);
+  setUserSessionVersion({ userId, email: targetEmail }, nextSv);
+
+  if (isSupabaseServerConfigured) {
+    try {
+      const baseRow = {
+        id: userId,
+        full_name: finalName,
+        email: targetEmail,
+        mobile: academy.helpline || null,
+        password_hash: passwordHash,
+        role: 'admin',
+        status: 'active',
+        avatar_url: null,
+        session_version: nextSv,
+      };
+      const { error: withAcadErr } = await supabaseServer
+        .from('user_accounts')
+        .upsert([{ ...baseRow, academy_id: academy.id }], { onConflict: 'email' });
+      if (withAcadErr) {
+        await supabaseServer
+          .from('user_accounts')
+          .upsert([baseRow], { onConflict: 'email' });
+      }
+    } catch {
+      // Cloud registry already updated above
+    }
+  }
+
+  return {
+    created: existingIdx < 0,
+    alreadyExists: false,
+    email: targetEmail,
+    name: finalName,
     loginUrl,
     temporaryPassword,
   };

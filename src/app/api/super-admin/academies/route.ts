@@ -4,6 +4,8 @@ import { safeErrorResponse } from '@/lib/security/errorHandler';
 import {
   createAcademy,
   listAcademies,
+  permanentlyDeleteAcademy,
+  softDeleteAcademy,
   updateAcademy,
   type CreateAcademyInput,
   type UpdateAcademyInput,
@@ -12,7 +14,8 @@ import {
   provisionAcademyOwnerAccount,
   type OwnerAccountProvisionResult,
 } from '@/lib/ownerAccountProvisioner';
-import { listSubscriptionPlans } from '@/lib/saasPlatformStore';
+import { listSubscriptionPlans, writeSuperAdminAuditLog } from '@/lib/saasPlatformStore';
+import { getAllAcademiesUsageMap } from '@/lib/quotaGuard';
 
 export const dynamic = 'force-dynamic';
 
@@ -42,9 +45,10 @@ export async function GET(req: NextRequest) {
   if (!auth.ok) return auth.response;
 
   try {
-    const [{ academies, storageMode }, { plans }] = await Promise.all([
+    const [{ academies, storageMode }, { plans }, usageByAcademy] = await Promise.all([
       listAcademies(),
       listSubscriptionPlans(),
+      getAllAcademiesUsageMap().catch(() => ({} as Record<string, { students: number; teachers: number }>)),
     ]);
     const priceByCode = new Map<string, number>();
     for (const p of plans) {
@@ -73,7 +77,7 @@ export async function GET(req: NextRequest) {
       payingCenters: activePaidCenters.length,
     };
 
-    return NextResponse.json({ academies, summary, storageMode });
+    return NextResponse.json({ academies, summary, storageMode, usageByAcademy });
   } catch (err) {
     return safeErrorResponse(err, 'Failed to load academies');
   }
@@ -167,5 +171,47 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ academy: result.academy, storageMode: result.storageMode });
   } catch (err) {
     return safeErrorResponse(err, 'Failed to update academy');
+  }
+}
+
+export async function DELETE(req: NextRequest) {
+  const auth = requireSuperAdmin(req);
+  if (!auth.ok) return auth.response;
+
+  try {
+    const id = req.nextUrl.searchParams.get('id')?.trim() || '';
+    const permanent = req.nextUrl.searchParams.get('permanent') === 'true';
+    const confirmSlug = req.nextUrl.searchParams.get('confirmSlug')?.trim() || '';
+
+    if (!id) {
+      return NextResponse.json({ error: 'Academy id is required.' }, { status: 400 });
+    }
+
+    if (permanent) {
+      const res = await permanentlyDeleteAcademy(id, confirmSlug);
+      if (!res.ok) {
+        return NextResponse.json({ error: res.error }, { status: res.status });
+      }
+      await writeSuperAdminAuditLog({
+        actorEmail: auth.session.email,
+        action: 'PERMANENT_DELETE_CENTER',
+        details: { academyId: id, slug: res.slug },
+      });
+      return NextResponse.json({ ok: true, mode: 'permanent', slug: res.slug });
+    }
+
+    const res = await softDeleteAcademy(id);
+    if (!res.ok) {
+      return NextResponse.json({ error: res.error }, { status: res.status });
+    }
+    await writeSuperAdminAuditLog({
+      actorEmail: auth.session.email,
+      academyId: id,
+      action: 'SOFT_DELETE_CENTER',
+      details: { slug: res.academy.slug, name: res.academy.name },
+    });
+    return NextResponse.json({ ok: true, mode: 'soft', academy: res.academy });
+  } catch (err) {
+    return safeErrorResponse(err, 'Failed to delete academy');
   }
 }
