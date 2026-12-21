@@ -15,6 +15,7 @@ import {
   EyeOff,
   Gamepad2,
   Globe,
+  IndianRupee,
   KeyRound,
   LayoutDashboard,
   Loader2,
@@ -54,7 +55,16 @@ interface SummaryMetrics {
   pausedCenters: number;
   totalStudentCapacity: number;
   gamesEnabledCenters: number;
+  monthlyRevenueInr?: number;
+  payingCenters?: number;
 }
+
+const PLAN_MONTHLY_INR: Record<AcademyPlan, number> = {
+  starter: 1499,
+  pro: 2999,
+  whitelabel: 5999,
+  flagship: 0,
+};
 
 interface AcademyFormState {
   id?: string;
@@ -139,6 +149,8 @@ export default function SuperAdminPage() {
     pausedCenters: 0,
     totalStudentCapacity: 0,
     gamesEnabledCenters: 0,
+    monthlyRevenueInr: 0,
+    payingCenters: 0,
   });
   const [storageMode, setStorageMode] = useState<'postgres' | 'private-storage'>('postgres');
   const [loading, setLoading] = useState(true);
@@ -788,57 +800,76 @@ export default function SuperAdminPage() {
               </div>
             </button>
 
-            {/* KPI Card 3: 200+ Games Enabled */}
-            <button
-              type="button"
-              onClick={() => setActiveSection('games')}
-              className="rounded-3xl border p-5 sm:p-6 text-left flex flex-col justify-between gap-4 shadow-2xs transition-transform hover:-translate-y-0.5 cursor-pointer"
-              style={{
-                backgroundColor: 'var(--fernly-surface)',
-                borderColor: 'var(--fernly-border)',
-              }}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span
-                  className="text-[11px] font-bold uppercase tracking-wider"
-                  style={{ color: 'var(--fernly-text-muted)' }}
-                >
-                  200+ Games Enabled
-                </span>
-                <span
-                  className="w-8 h-8 rounded-full border flex items-center justify-center shrink-0"
+            {/* KPI Card 3: Monthly Revenue (MRR) */}
+            {(() => {
+              const computedPaid = academies.filter(
+                (a) => a.status === 'active' && (PLAN_MONTHLY_INR[a.plan] ?? 0) > 0
+              );
+              const payingCenters =
+                typeof summary.payingCenters === 'number'
+                  ? summary.payingCenters
+                  : computedPaid.length;
+              const monthlyRevenueInr =
+                typeof summary.monthlyRevenueInr === 'number'
+                  ? summary.monthlyRevenueInr
+                  : computedPaid.reduce(
+                      (sum, a) => sum + (PLAN_MONTHLY_INR[a.plan] ?? 0),
+                      0
+                    );
+
+              return (
+                <button
+                  type="button"
+                  onClick={() => setActiveSection('active')}
+                  className="rounded-3xl border p-5 sm:p-6 text-left flex flex-col justify-between gap-4 shadow-2xs transition-transform hover:-translate-y-0.5 cursor-pointer"
                   style={{
+                    backgroundColor: 'var(--fernly-surface)',
                     borderColor: 'var(--fernly-border)',
-                    color: 'var(--fernly-text-muted)',
                   }}
                 >
-                  <ArrowUpRight className="w-4 h-4" />
-                </span>
-              </div>
-              <div className="space-y-1">
-                <div className="flex items-baseline gap-2.5 flex-wrap">
-                  <span
-                    className="text-3xl sm:text-4xl font-extrabold tabular-nums"
-                    style={{ color: 'var(--fernly-text)' }}
-                  >
-                    {summary.gamesEnabledCenters}
-                  </span>
-                  <span
-                    className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold"
-                    style={{
-                      backgroundColor: 'var(--fernly-accent-soft)',
-                      color: 'var(--fernly-accent-text)',
-                    }}
-                  >
-                    <Gamepad2 className="w-3 h-3" />
-                    Interactive
-                  </span>
-                </div>
-                <p className="text-xs" style={{ color: 'var(--fernly-text-muted)' }}>
-                  Centers with shared ESL games hub enabled
-                </p>
-              </div>
-            </button>
+                  <div className="flex items-center justify-between gap-2">
+                    <span
+                      className="text-[11px] font-bold uppercase tracking-wider"
+                      style={{ color: 'var(--fernly-text-muted)' }}
+                    >
+                      Monthly Revenue
+                    </span>
+                    <span
+                      className="w-8 h-8 rounded-full border flex items-center justify-center shrink-0"
+                      style={{
+                        borderColor: 'var(--fernly-border)',
+                        color: 'var(--fernly-text-muted)',
+                      }}
+                    >
+                      <ArrowUpRight className="w-4 h-4" />
+                    </span>
+                  </div>
+                  <div className="space-y-1">
+                    <div className="flex items-baseline gap-2.5 flex-wrap">
+                      <span
+                        className="text-3xl sm:text-4xl font-extrabold tabular-nums"
+                        style={{ color: 'var(--fernly-text)' }}
+                      >
+                        ₹{monthlyRevenueInr.toLocaleString('en-IN')}
+                      </span>
+                      <span
+                        className="inline-flex items-center gap-0.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold"
+                        style={{
+                          backgroundColor: 'var(--fernly-accent-soft)',
+                          color: 'var(--fernly-accent-text)',
+                        }}
+                      >
+                        <IndianRupee className="w-3 h-3" />
+                        {payingCenters > 0 ? `${payingCenters} paid` : 'MRR'}
+                      </span>
+                    </div>
+                    <p className="text-xs" style={{ color: 'var(--fernly-text-muted)' }}>
+                      Est. MRR from active paid plans
+                    </p>
+                  </div>
+                </button>
+              );
+            })()}
 
             {/* KPI Card 4: Paused Centers */}
             <button
@@ -1376,10 +1407,10 @@ export default function SuperAdminPage() {
                         color: 'var(--fernly-text)',
                       }}
                     >
-                      <option value="starter">Starter</option>
-                      <option value="pro">Pro Plan</option>
-                      <option value="whitelabel">White-Label</option>
-                      <option value="flagship">Flagship</option>
+                      <option value="starter">Starter (₹1,499/mo)</option>
+                      <option value="pro">Pro Plan (₹2,999/mo)</option>
+                      <option value="whitelabel">White-Label (₹5,999/mo)</option>
+                      <option value="flagship">Flagship (Owner — ₹0/mo)</option>
                     </select>
                   </label>
 

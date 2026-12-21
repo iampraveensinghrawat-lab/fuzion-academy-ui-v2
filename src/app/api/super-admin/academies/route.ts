@@ -29,18 +29,35 @@ function requireSuperAdmin(req: NextRequest) {
   return { ok: true as const, session };
 }
 
+const PLAN_MONTHLY_INR: Record<string, number> = {
+  starter: 1499,
+  pro: 2999,
+  whitelabel: 5999,
+  flagship: 0,
+};
+
 export async function GET(req: NextRequest) {
   const auth = requireSuperAdmin(req);
   if (!auth.ok) return auth.response;
 
   try {
     const { academies, storageMode } = await listAcademies();
+    const activePaidCenters = academies.filter(
+      (a) => a.status === 'active' && (PLAN_MONTHLY_INR[a.plan] ?? 0) > 0
+    );
+    const monthlyRevenueInr = activePaidCenters.reduce(
+      (sum, a) => sum + (PLAN_MONTHLY_INR[a.plan] ?? 0),
+      0
+    );
+
     const summary = {
       totalCenters: academies.length,
       activeCenters: academies.filter((a) => a.status === 'active').length,
       pausedCenters: academies.filter((a) => a.status === 'paused').length,
       totalStudentCapacity: academies.reduce((sum, a) => sum + a.studentLimit, 0),
       gamesEnabledCenters: academies.filter((a) => a.gamesLibraryEnabled).length,
+      monthlyRevenueInr,
+      payingCenters: activePaidCenters.length,
     };
 
     return NextResponse.json({ academies, summary, storageMode });
