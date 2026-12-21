@@ -22,7 +22,7 @@ const DEFAULT_NOTIFICATIONS: CloudNotificationRecord[] = [
     id: 'notif-online-1',
     title: 'New Online Spoken English & IELTS Batch (B1–B2)',
     message:
-      'Live interactive online classes starting Monday. Includes daily speaking drills, interactive practice & 100+ games access.',
+      'Live interactive online classes starting Monday. Includes daily speaking drills, interactive practice & 200+ games access.',
     mode: 'online',
     timing: 'Mon–Fri • 7:00 PM – 8:00 PM IST',
     createdAt: 'Today',

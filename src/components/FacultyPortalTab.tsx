@@ -230,7 +230,7 @@ export default function FacultyPortalTab() {
   const [cloudHomeworks, setCloudHomeworks] = useState<any[]>([]);
   const [cloudGamesList, setCloudGamesList] = useState<any[]>([]);
   const [gameManageSearch, setGameManageSearch] = useState('');
-  const [gameManageCategory, setGameManageCategory] = useState('All Categories (100+)');
+  const [gameManageCategory, setGameManageCategory] = useState('All Categories (200+)');
 
   // Fetch live cloud quizzes, games, materials, and homework on mount
   useEffect(() => {
@@ -1295,7 +1295,7 @@ export default function FacultyPortalTab() {
               <div className="text-[10px] sm:text-[11px] font-bold text-white/75 uppercase mt-0.5">Batches</div>
             </div>
             <div className="px-2 sm:px-4">
-              <div className="text-2xl sm:text-3xl font-black text-white tabular-nums">100+</div>
+              <div className="text-2xl sm:text-3xl font-black text-white tabular-nums">200+</div>
               <div className="text-[10px] sm:text-[11px] font-bold text-white/75 uppercase mt-0.5">Games</div>
             </div>
           </div>
@@ -2973,7 +2973,7 @@ export default function FacultyPortalTab() {
               </h2>
             </div>
             <p className="text-xs sm:text-sm mt-1.5" style={{ color: 'var(--fernly-text-muted, #646D67)' }}>
-              Upload standalone single-file HTML5 games (e.g. Speaking Arena, Vocabulary Duel). They are instantly sandboxed, awarded XP, and published directly to the 100+ Games Arcade!
+              Upload standalone single-file HTML5 games (e.g. Speaking Arena, Vocabulary Duel). They are instantly sandboxed, awarded XP, and published directly to the 200+ Games Arcade!
             </p>
           </div>
 
@@ -3219,7 +3219,7 @@ export default function FacultyPortalTab() {
                 <div className="flex items-center gap-3 text-emerald-600 dark:text-emerald-400 text-xs font-bold">
                   <CheckCircle className="w-5 h-5 flex-shrink-0" />
                   <span>
-                    Game &ldquo;{lastUploadedGame.title}&rdquo; is now published and live in the 100+ Games Arcade!
+                    Game &ldquo;{lastUploadedGame.title}&rdquo; is now published and live in the 200+ Games Arcade!
                   </span>
                 </div>
                 <div className="flex flex-wrap items-center gap-3 pt-1">
@@ -3242,7 +3242,7 @@ export default function FacultyPortalTab() {
                     }}
                   >
                     <Sparkles className="w-3.5 h-3.5" />
-                    <span>View in 100+ Games Hub</span>
+                    <span>View in 200+ Games Hub</span>
                   </button>
                 </div>
               </div>
@@ -3264,14 +3264,14 @@ export default function FacultyPortalTab() {
                 ) : (
                   <>
                     <Upload className="w-4 h-4" />
-                    <span>Upload &amp; Publish Game to 100+ Games Arcade</span>
+                    <span>Upload &amp; Publish Game to 200+ Games Arcade</span>
                   </>
                 )}
               </button>
             </div>
           </form>
 
-          {/* Manage All Games Catalog (Custom + Built-in 100+ Games) */}
+          {/* Manage All Games Catalog (Custom + Built-in 200+ Games) */}
           {(() => {
             const mergedCustom = [...cloudGamesList, ...(customGames || [])];
             const uniqueOverrides = Array.from(new Map(mergedCustom.map((g) => [g.id, g])).values());
@@ -3283,7 +3283,7 @@ export default function FacultyPortalTab() {
 
             const filteredManagedGames = allManagedGames.filter((g) => {
               const matchesCat =
-                gameManageCategory === 'All Categories (100+)' || g.category === gameManageCategory;
+                gameManageCategory === 'All Categories (200+)' || g.category === gameManageCategory;
               const matchesSearch =
                 !gameManageSearch.trim() ||
                 g.title.toLowerCase().includes(gameManageSearch.toLowerCase()) ||

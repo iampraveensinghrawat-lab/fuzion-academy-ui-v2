@@ -297,7 +297,7 @@ export default function TeacherDashboardPage() {
     ...(FEATURE_FLAGS.ONLINE_CLASSES_ENABLED
       ? [{ id: 'online-classes', label: 'Online Classes', icon: Video, pill: 'Live' }]
       : []),
-    { id: 'games', label: '100+ Games', icon: Gamepad2, pill: `${allGames.length}+` },
+    { id: 'games', label: '200+ Games', icon: Gamepad2, pill: `${allGames.length}+` },
     { id: 'materials', label: 'Study Library', icon: BookOpen, pill: String(allMaterials.length) },
     { id: 'leaderboard', label: 'Leaderboard', icon: Trophy },
     { id: 'crm', label: 'AI CRM & Leads', icon: Briefcase, pill: 'CRM' },

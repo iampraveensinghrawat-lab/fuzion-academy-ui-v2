@@ -18,7 +18,7 @@ const plusJakartaSans = Plus_Jakarta_Sans({
 });
 
 const SITE_TITLE = `${ACADEMY_CONFIG.name} — Spoken English, Soft Skills & AI Learning Hub`;
-const SITE_DESCRIPTION = `Premier English Learning Management System featuring 100+ Games Hub, Study Materials, and Faculty Portal in ${ACADEMY_CONFIG.location}.`;
+const SITE_DESCRIPTION = `Premier English Learning Management System featuring 200+ Games Hub, Study Materials, and Faculty Portal in ${ACADEMY_CONFIG.location}.`;
 
 export const metadata: Metadata = {
   metadataBase: new URL(ACADEMY_CONFIG.siteUrl),

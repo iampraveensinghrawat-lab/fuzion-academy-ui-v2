@@ -70,7 +70,7 @@ const ACADEMY_FAQS = [
     a: 'Record any prompt in the Speaking Lab to receive instant CEFR-aligned scoring across fluency, grammar, vocabulary, and pronunciation, along with actionable corrections.',
   },
   {
-    q: 'How do XP, streaks, and 100+ Games work?',
+    q: 'How do XP, streaks, and 200+ Games work?',
     a: 'Every completed game, speaking session, and homework task awards XP. Maintain your daily streak to climb the Fuzion Academy Leaderboard and unlock certificates.',
   },
   {
@@ -412,7 +412,7 @@ export default function FernlyShell({
     () => [
       { id: 'dashboard' as const, label: 'Dashboard', icon: LayoutDashboard },
       ...(brand.gamesLibraryEnabled
-        ? [{ id: 'games' as const, label: '100+ Games', icon: Gamepad2, pill: '100+' }]
+        ? [{ id: 'games' as const, label: '200+ Games', icon: Gamepad2, pill: '200+' }]
         : []),
       ...(FEATURE_FLAGS.ONLINE_CLASSES_ENABLED
         ? [{ id: 'online-classes' as const, label: 'Online Classes', icon: Video, pill: 'Live' }]
@@ -433,7 +433,7 @@ export default function FernlyShell({
     () => [
       { id: 'dashboard', label: 'Dashboard Overview', category: 'Menu', action: () => navigateToTab('dashboard') },
       ...(brand.gamesLibraryEnabled
-        ? [{ id: 'games', label: '100+ Interactive English Games', category: 'Games', action: () => navigateToTab('games') }]
+        ? [{ id: 'games', label: '200+ Interactive English Games', category: 'Games', action: () => navigateToTab('games') }]
         : []),
       ...(FEATURE_FLAGS.ONLINE_CLASSES_ENABLED
         ? [{ id: 'online-classes', label: 'Online Classes (Google Meet & Zoom)', category: 'Live', action: () => navigateToTab('online-classes') }]

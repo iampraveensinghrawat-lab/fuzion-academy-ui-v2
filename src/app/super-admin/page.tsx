@@ -352,7 +352,7 @@ export default function SuperAdminPage() {
     () => [
       { id: 'all', label: 'All Centers', icon: LayoutDashboard, pill: summary.totalCenters },
       { id: 'active', label: 'Active Centers', icon: Building2, pill: summary.activeCenters },
-      { id: 'games', label: '160+ Games', icon: Gamepad2, pill: summary.gamesEnabledCenters },
+      { id: 'games', label: '200+ Games', icon: Gamepad2, pill: summary.gamesEnabledCenters },
       { id: 'paused', label: 'Paused', icon: PauseCircle, pill: summary.pausedCenters },
       { id: 'onboard', label: 'Onboard Center', icon: Plus, pill: 'New' },
       { id: 'demo', label: 'Tenant #1 Demo', icon: Globe },
@@ -452,7 +452,7 @@ export default function SuperAdminPage() {
                 Multi-Center Control Panel
               </h1>
               <p className="text-xs sm:text-sm" style={{ color: 'var(--fernly-text-muted)' }}>
-                Onboard white-label coaching centers, toggle the 160+ Games library, and pause expired subscriptions.
+                Onboard white-label coaching centers, toggle the 200+ Games library, and pause expired subscriptions.
               </p>
             </div>
 
@@ -788,7 +788,7 @@ export default function SuperAdminPage() {
               </div>
             </button>
 
-            {/* KPI Card 3: 160+ Games Enabled */}
+            {/* KPI Card 3: 200+ Games Enabled */}
             <button
               type="button"
               onClick={() => setActiveSection('games')}
@@ -803,7 +803,7 @@ export default function SuperAdminPage() {
                   className="text-[11px] font-bold uppercase tracking-wider"
                   style={{ color: 'var(--fernly-text-muted)' }}
                 >
-                  160+ Games Enabled
+                  200+ Games Enabled
                 </span>
                 <span
                   className="w-8 h-8 rounded-full border flex items-center justify-center shrink-0"
@@ -987,7 +987,7 @@ export default function SuperAdminPage() {
                     <th className="py-3 px-4">Portal URL</th>
                     <th className="py-3 px-4">Plan &amp; Currency</th>
                     <th className="py-3 px-4">Limit</th>
-                    <th className="py-3 px-4">160+ Games</th>
+                    <th className="py-3 px-4">200+ Games</th>
                     <th className="py-3 px-4">Status</th>
                     <th className="py-3 px-4 text-right">Actions</th>
                   </tr>
@@ -1540,7 +1540,7 @@ export default function SuperAdminPage() {
                     }}
                   >
                     <div>
-                      <p className="font-bold">Unlock 160+ Shared ESL Games</p>
+                      <p className="font-bold">Unlock 200+ Shared ESL Games</p>
                       <p className="text-[11px]" style={{ color: 'var(--fernly-text-muted)' }}>
                         Give this coaching center access to the global interactive games library.
                       </p>

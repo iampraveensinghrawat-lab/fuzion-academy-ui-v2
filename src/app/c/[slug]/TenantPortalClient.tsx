@@ -239,7 +239,7 @@ export default function TenantPortalClient({
             {academy.gamesLibraryEnabled && (
               <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200">
                 <Gamepad2 className="w-3.5 h-3.5" />
-                160+ ESL Games Included
+                200+ ESL Games Included
               </span>
             )}
           </div>
@@ -300,7 +300,7 @@ export default function TenantPortalClient({
             {
               title: 'Student Portal',
               desc: academy.gamesLibraryEnabled
-                ? 'Live classes, 160+ games, PDF packs, certificates & fee receipts.'
+                ? 'Live classes, 200+ games, PDF packs, certificates & fee receipts.'
                 : 'Live classes, PDF packs, certificates & fee receipts.',
               href: `/auth/student/login?academy=${encodeURIComponent(academy.slug)}`,
               Icon: GraduationCap,

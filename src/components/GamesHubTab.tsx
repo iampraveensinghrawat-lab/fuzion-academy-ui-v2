@@ -15,7 +15,7 @@ export default function GamesHubTab() {
   const { openGame, customGames, applyRemoteGameDeletions, deletedGameIds } = useAppStore();
   const { currentUser } = useAuthStore();
   const [cloudGames, setCloudGames] = useState<GameItem[]>([]);
-  const [selectedCategory, setSelectedCategory] = useState<string>('All Categories (100+)');
+  const [selectedCategory, setSelectedCategory] = useState<string>('All Categories (200+)');
   const [searchQuery, setSearchQuery] = useState<string>('');
 
   useEffect(() => {
@@ -49,7 +49,7 @@ export default function GamesHubTab() {
 
   const filteredGames = allGames.filter((game) => {
     const matchesCategory =
-      selectedCategory === 'All Categories (100+)' || game.category === selectedCategory;
+      selectedCategory === 'All Categories (200+)' || game.category === selectedCategory;
     const matchesSearch =
       game.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
       game.description.toLowerCase().includes(searchQuery.toLowerCase());
@@ -64,7 +64,7 @@ export default function GamesHubTab() {
           <div>
             <div className="flex items-center gap-2">
               <h1 className="text-xl sm:text-2xl font-extrabold fy-text-accent tracking-tight">
-                100+ Fuzion Academy English Games Hub
+                200+ Fuzion Academy English Games Hub
               </h1>
               <span className="hidden sm:inline-flex px-2.5 py-0.5 rounded-full fy-badge-accent border text-[10px] font-bold uppercase">
                 Interactive

@@ -36,7 +36,7 @@ interface AuthCardLayoutProps {
 
 const ROLE_HIGHLIGHTS = {
   student: [
-    { icon: Gamepad2, label: '100+ Interactive Learning Games' },
+    { icon: Gamepad2, label: '200+ Interactive Learning Games' },
     { icon: FileText, label: '120+ Study Library PDFs' },
     { icon: TrendingUp, label: 'Live XP, Streaks & Attendance' },
   ],

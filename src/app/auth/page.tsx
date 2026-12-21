@@ -26,7 +26,7 @@ import {
 } from 'lucide-react';
 
 const HIGHLIGHTS = [
-  { icon: Gamepad2, label: '100+ Interactive Games' },
+  { icon: Gamepad2, label: '200+ Interactive Games' },
   { icon: FileText, label: '120+ Study Library PDFs' },
   { icon: TrendingUp, label: 'Real-Time Progress Tracking' },
 ];
@@ -35,7 +35,7 @@ export default function AuthPortalsPage() {
   const brand = useTenantBranding();
   const homeHref = brand.isDefault ? '/' : `/c/${encodeURIComponent(brand.slug)}`;
   const highlights = HIGHLIGHTS.filter(
-    (item) => brand.gamesLibraryEnabled || item.label !== '100+ Interactive Games'
+    (item) => brand.gamesLibraryEnabled || item.label !== '200+ Interactive Games'
   );
 
   return (
@@ -244,7 +244,7 @@ export default function AuthPortalsPage() {
                   </span>
                 </div>
                 <p className="text-xs text-[#646D67] dark:text-[#9BA69F] leading-relaxed">
-                  Access 100+ English games, study PDFs, quizzes, homework, and progress reports.
+                  Access 200+ English games, study PDFs, quizzes, homework, and progress reports.
                 </p>
               </div>
 

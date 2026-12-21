@@ -1172,7 +1172,7 @@ export default function DashboardTab() {
           <button
             type="button"
             onClick={() => setActiveTab('games')}
-            aria-label="Open 100+ Games"
+            aria-label="Open 200+ Games"
             className="w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 hover:opacity-85 transition-opacity cursor-pointer"
             style={{
               backgroundColor: 'var(--fernly-accent-soft, #ECFDF5)',

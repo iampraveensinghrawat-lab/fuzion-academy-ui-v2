@@ -12,7 +12,7 @@ export interface GameItem {
 }
 
 export const GAME_CATEGORIES = [
-  'All Categories (100+)',
+  'All Categories (200+)',
   'Grammar',
   'Vocab',
   'Idioms',

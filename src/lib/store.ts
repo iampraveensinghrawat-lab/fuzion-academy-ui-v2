@@ -270,7 +270,7 @@ export const useAppStore = create<AppState>()(
         {
           id: 'notif-online-1',
           title: 'New Online Spoken English & IELTS Batch (B1–B2)',
-          message: 'Live interactive online classes starting Monday. Includes daily speaking drills, AI evaluation & 100+ games access.',
+          message: 'Live interactive online classes starting Monday. Includes daily speaking drills, AI evaluation & 200+ games access.',
           mode: 'online',
           timing: 'Mon–Fri • 7:00 PM – 8:00 PM IST',
           createdAt: 'Today',

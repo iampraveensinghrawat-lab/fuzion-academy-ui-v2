@@ -58,7 +58,7 @@ export default function StudentLoginPage() {
       minimalCard
       badgeText="Student Portal"
       heroHeadline="Speak Confidently. Unlock Global Opportunities."
-      heroDescription="Access your daily speaking streaks, 100+ interactive arcade games, AI Speaking Lab, and teacher feedback in one unified platform."
+      heroDescription="Access your daily speaking streaks, 200+ interactive arcade games, AI Speaking Lab, and teacher feedback in one unified platform."
       portalTitle="STUDENT LOGIN"
       portalSubtitle="Welcome back, student! Continue your English learning journey."
     >
