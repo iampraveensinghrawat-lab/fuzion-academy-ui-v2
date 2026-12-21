@@ -11,6 +11,7 @@ import {
 import { hashPassword } from '@/lib/security/password';
 import { getSessionFromRequest } from '@/lib/security/session';
 import { safeErrorResponse } from '@/lib/security/errorHandler';
+import { isSameAcademy, resolveSessionAcademyId } from '@/lib/tenantContext';
 
 export const dynamic = 'force-dynamic';
 
@@ -54,8 +55,11 @@ export async function GET(req: NextRequest) {
     }
 
     const counselors = await readCounselors();
+    const scoped = counselors.filter((c) =>
+      isSameAcademy(c.academyId, actor.academyId)
+    );
     return NextResponse.json(
-      { counselors: counselors.map(sanitizeCounselor) },
+      { counselors: scoped.map(sanitizeCounselor) },
       { headers: { 'Cache-Control': 'no-store, max-age=0' } }
     );
   } catch (err) {
@@ -95,6 +99,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const academyId = resolveSessionAcademyId(adminCheck.session);
     const result = await withCounselorsLock(async () => {
       const existing = await readCounselors(true);
       const duplicate = existing.some(
@@ -106,6 +111,7 @@ export async function POST(req: NextRequest) {
 
       const counselor: CounselorRecord = {
         id: `cns-${crypto.randomUUID().slice(0, 8)}`,
+        academyId,
         name,
         email,
         ...(phone ? { phone } : {}),
@@ -123,11 +129,14 @@ export async function POST(req: NextRequest) {
         return { saveError: true as const };
       }
 
+      const scopedUpdated = updated.filter((c) =>
+        isSameAcademy(c.academyId, academyId)
+      );
       return {
         duplicate: false as const,
         saveError: false as const,
         counselor: sanitizeCounselor(counselor),
-        counselors: updated.map(sanitizeCounselor),
+        counselors: scopedUpdated.map(sanitizeCounselor),
       };
     });
 
@@ -172,14 +181,22 @@ export async function DELETE(req: NextRequest) {
       );
     }
 
+    const academyId = resolveSessionAcademyId(adminCheck.session);
     const result = await withCounselorsLock(async () => {
       const existing = await readCounselors(true);
-      if (!existing.some((c) => c.id === id)) {
+      const target = existing.find((c) => c.id === id);
+      if (!target) {
         return { notFound: true as const };
+      }
+      if (!isSameAcademy(target.academyId, academyId)) {
+        return { forbidden: true as const };
       }
 
       const filtered = existing.filter((c) => c.id !== id);
-      if (filtered.length === 0) {
+      const remainingInAcademy = filtered.filter((c) =>
+        isSameAcademy(c.academyId, academyId)
+      );
+      if (remainingInAcademy.length === 0) {
         return { lastCounselorError: true as const };
       }
 
@@ -189,14 +206,21 @@ export async function DELETE(req: NextRequest) {
       }
       return {
         notFound: false as const,
+        forbidden: false as const,
         lastCounselorError: false as const,
         saveError: false as const,
-        counselors: filtered.map(sanitizeCounselor),
+        counselors: remainingInAcademy.map(sanitizeCounselor),
       };
     });
 
     if (result.notFound) {
       return NextResponse.json({ error: 'Counselor not found.' }, { status: 404 });
+    }
+    if ('forbidden' in result && result.forbidden) {
+      return NextResponse.json(
+        { error: 'Forbidden: cross-academy access denied' },
+        { status: 403 }
+      );
     }
     if (result.lastCounselorError) {
       return NextResponse.json(

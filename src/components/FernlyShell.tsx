@@ -150,9 +150,19 @@ export default function FernlyShell({
   const brand = useTenantBranding();
 
   useEffect(() => {
-    if (typeof document !== 'undefined' && !brand.isDefault) {
-      document.title = `${brand.name} — ${brandSubtitle || 'Learning Portal'}`;
-    }
+    if (typeof document === 'undefined' || brand.isDefault) return;
+    const targetTitle = `${brandSubtitle || 'Learning Portal'} | ${brand.name}`;
+    document.title = targetTitle;
+    const rafId = window.requestAnimationFrame(() => {
+      document.title = targetTitle;
+    });
+    const timerId = window.setTimeout(() => {
+      document.title = targetTitle;
+    }, 60);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      window.clearTimeout(timerId);
+    };
   }, [brand.isDefault, brand.name, brandSubtitle]);
 
   const [shellView, setShellView] = useState<ShellView>('tab');
