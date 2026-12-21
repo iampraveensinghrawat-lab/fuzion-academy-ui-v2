@@ -2,11 +2,17 @@ import { NextRequest, NextResponse } from 'next/server';
 import { readPrivateJson, writePrivateJson } from '@/lib/security/privateStorage';
 import { getSessionFromRequest } from '@/lib/security/session';
 import { safeErrorResponse } from '@/lib/security/errorHandler';
+import {
+  DEFAULT_ACADEMY_ID,
+  isSameAcademy,
+  resolveSessionAcademyId,
+} from '@/lib/tenantContext';
 
 export const dynamic = 'force-dynamic';
 
 export interface BatchRecord {
   id: string;
+  academyId?: string;
   name: string;
   mode: 'online' | 'offline' | 'hybrid';
   timing?: string;
@@ -20,6 +26,7 @@ const CACHE_TTL_MS = 10_000;
 const DEFAULT_BATCHES: BatchRecord[] = [
   {
     id: 'batch-b1-evening',
+    academyId: DEFAULT_ACADEMY_ID,
     name: 'B1-Evening',
     mode: 'hybrid',
     timing: 'Mon–Fri • 6:00 PM',
@@ -28,6 +35,7 @@ const DEFAULT_BATCHES: BatchRecord[] = [
   },
   {
     id: 'batch-a2-morning',
+    academyId: DEFAULT_ACADEMY_ID,
     name: 'A2-Morning',
     mode: 'offline',
     timing: 'Mon–Fri • 10:00 AM',
@@ -36,6 +44,7 @@ const DEFAULT_BATCHES: BatchRecord[] = [
   },
   {
     id: 'batch-b2-advanced',
+    academyId: DEFAULT_ACADEMY_ID,
     name: 'B2-Advanced',
     mode: 'hybrid',
     timing: 'Mon–Fri • 7:30 PM',
@@ -44,6 +53,7 @@ const DEFAULT_BATCHES: BatchRecord[] = [
   },
   {
     id: 'batch-ielts',
+    academyId: DEFAULT_ACADEMY_ID,
     name: 'IELTS-Batch',
     mode: 'online',
     timing: 'Mon–Sat • 8:00 PM',
@@ -128,7 +138,9 @@ export async function GET(req: NextRequest) {
     if (!auth.ok) {
       return NextResponse.json({ error: auth.error }, { status: auth.status });
     }
-    const batches = await readBatches();
+    const sessionAcademyId = resolveSessionAcademyId(auth.session);
+    const allBatches = await readBatches();
+    const batches = allBatches.filter((b) => isSameAcademy(b.academyId, sessionAcademyId));
     return NextResponse.json(
       { batches },
       { headers: { 'Cache-Control': 'no-store, max-age=0' } }
@@ -160,10 +172,13 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const sessionAcademyId = resolveSessionAcademyId(auth.session);
     const result = await withLock(async () => {
       const existing = await readBatches(true, true);
       const duplicate = existing.some(
-        (b) => b.name.trim().toLowerCase() === name.toLowerCase()
+        (b) =>
+          isSameAcademy(b.academyId, sessionAcademyId) &&
+          b.name.trim().toLowerCase() === name.toLowerCase()
       );
       if (duplicate) {
         return { duplicate: true as const };
@@ -171,6 +186,7 @@ export async function POST(req: NextRequest) {
 
       const batch: BatchRecord = {
         id: `batch-${Date.now()}`,
+        academyId: sessionAcademyId,
         name,
         mode,
         timing: timing || undefined,
@@ -187,7 +203,12 @@ export async function POST(req: NextRequest) {
       if (!saved) {
         return { duplicate: false as const, saveError: true as const };
       }
-      return { duplicate: false as const, saveError: false as const, batch, batches: updated };
+      return {
+        duplicate: false as const,
+        saveError: false as const,
+        batch,
+        batches: updated.filter((b) => isSameAcademy(b.academyId, sessionAcademyId)),
+      };
     });
 
     if (result.duplicate) {
@@ -226,24 +247,48 @@ export async function DELETE(req: NextRequest) {
       return NextResponse.json({ error: 'Batch id or name is required.' }, { status: 400 });
     }
 
+    const sessionAcademyId = resolveSessionAcademyId(auth.session);
     const result = await withLock(async () => {
       const existing = await readBatches(true, true);
+      const target = existing.find((b) => {
+        if (id && b.id === id) return true;
+        if (name && b.name.trim().toLowerCase() === name) return true;
+        return false;
+      });
+      if (target && !isSameAcademy(target.academyId, sessionAcademyId)) {
+        return { forbidden: true as const, lastBatchError: false as const, saveError: false as const };
+      }
+
       const filtered = existing.filter((b) => {
+        if (!isSameAcademy(b.academyId, sessionAcademyId)) return true;
         if (id && b.id === id) return false;
         if (name && b.name.trim().toLowerCase() === name) return false;
         return true;
       });
 
-      if (filtered.length === 0) {
-        return { lastBatchError: true as const };
+      const academyRemaining = filtered.filter((b) => isSameAcademy(b.academyId, sessionAcademyId));
+      if (academyRemaining.length === 0) {
+        return { forbidden: false as const, lastBatchError: true as const, saveError: false as const };
       }
 
       const saved = await writeBatches(filtered);
       if (!saved) {
-        return { lastBatchError: false as const, saveError: true as const };
+        return { forbidden: false as const, lastBatchError: false as const, saveError: true as const };
       }
-      return { lastBatchError: false as const, saveError: false as const, batches: filtered };
+      return {
+        forbidden: false as const,
+        lastBatchError: false as const,
+        saveError: false as const,
+        batches: academyRemaining,
+      };
     });
+
+    if (result.forbidden) {
+      return NextResponse.json(
+        { error: 'Forbidden: cross-academy access denied' },
+        { status: 403 }
+      );
+    }
 
     if (result.lastBatchError) {
       return NextResponse.json(

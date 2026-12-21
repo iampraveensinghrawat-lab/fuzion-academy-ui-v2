@@ -358,6 +358,8 @@ export async function POST(req: Request) {
       userId: authoritativeId,
       email: syncedUser.email,
       role: syncedUser.role,
+      academyId: syncedUser.academyId || '00000000-0000-4000-8000-000000000001',
+      academySlug: syncedUser.academySlug || 'fuzion-academy',
       sv: authoritativeSv,
     });
 

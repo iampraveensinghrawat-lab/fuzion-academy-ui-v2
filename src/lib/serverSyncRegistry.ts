@@ -53,6 +53,8 @@ export interface SyncedUserRecord {
   linkedStudentCodes?: string[];
   passwordHash?: string;
   sessionVersion?: number;
+  academyId?: string;
+  academySlug?: string;
   createdDate?: string;
 }
 

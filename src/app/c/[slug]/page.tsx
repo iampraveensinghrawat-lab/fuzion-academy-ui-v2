@@ -190,7 +190,7 @@ export default function TenantPortalPage() {
               </a>
             )}
             <Link
-              href="/auth"
+              href={`/auth?academy=${encodeURIComponent(academy.slug)}`}
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-bold text-white"
               style={{ backgroundColor: brand }}
             >
@@ -239,7 +239,7 @@ export default function TenantPortalPage() {
 
           <div className="flex flex-wrap items-center gap-3">
             <Link
-              href="/level-test"
+              href={`/level-test?academy=${encodeURIComponent(academy.slug)}`}
               className="inline-flex items-center gap-2 px-5 py-3 rounded-full text-xs sm:text-sm font-bold text-white"
               style={{ backgroundColor: brand }}
             >
@@ -280,7 +280,7 @@ export default function TenantPortalPage() {
               desc: academy.gamesLibraryEnabled
                 ? 'Live classes, 160+ games, PDF packs, certificates & fee receipts.'
                 : 'Live classes, PDF packs, certificates & fee receipts.',
-              href: '/auth/student/login',
+              href: `/auth/student/login?academy=${encodeURIComponent(academy.slug)}`,
               Icon: GraduationCap,
             },
             {
@@ -288,19 +288,19 @@ export default function TenantPortalPage() {
               desc: academy.whatsappAlertsEnabled
                 ? 'Attendance, test marks, live classes & 1-tap WhatsApp reports.'
                 : 'Attendance, test marks, homework & live class scheduling.',
-              href: '/auth/teacher/login',
+              href: `/auth/teacher/login?academy=${encodeURIComponent(academy.slug)}`,
               Icon: Users,
             },
             {
               title: 'Parent Portal',
               desc: 'Read-only attendance, marks, progress & downloadable PDF fee receipts.',
-              href: '/auth/parent/login',
+              href: `/auth/parent/login?academy=${encodeURIComponent(academy.slug)}`,
               Icon: ShieldCheck,
             },
             {
               title: 'Admin Console',
               desc: `Manage ${academy.name} batches, invites, CRM leads & fees.`,
-              href: '/auth/admin/login',
+              href: `/auth/admin/login?academy=${encodeURIComponent(academy.slug)}`,
               Icon: Sparkles,
             },
           ].map(({ title, desc, href, Icon }) => (

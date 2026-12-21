@@ -36,6 +36,7 @@ export type AllowedCrmCourse = (typeof ALLOWED_CRM_COURSES)[number];
 
 export interface EnquiryRecord {
   id: string;
+  academyId?: string;
   name: string;
   phone: string;
   email?: string;
@@ -57,6 +58,7 @@ export interface CrmSessionPayload {
   email: string;
   phone?: string;
   role: 'counselor';
+  academyId?: string;
   jti: string;
   exp: number;
 }
@@ -64,6 +66,7 @@ export interface CrmSessionPayload {
 export interface CrmActor {
   authenticated: boolean;
   isAdmin: boolean;
+  academyId: string;
   counselor: {
     id: string;
     name: string;
@@ -75,6 +78,7 @@ export interface CrmActor {
 
 export interface CounselorRecord {
   id: string;
+  academyId?: string;
   name: string;
   email: string;
   phone?: string;
@@ -241,6 +245,7 @@ export function getCrmActorFromRequest(req: Request): CrmActor {
     return {
       authenticated: true,
       isAdmin: false,
+      academyId: crmPayload.academyId || '00000000-0000-4000-8000-000000000001',
       counselor: {
         id: crmPayload.id,
         name: crmPayload.name,
@@ -256,6 +261,7 @@ export function getCrmActorFromRequest(req: Request): CrmActor {
     return {
       authenticated: true,
       isAdmin: true,
+      academyId: appSession.academyId || '00000000-0000-4000-8000-000000000001',
       counselor: {
         id: appSession.userId,
         name: 'Academy Admin',
@@ -268,6 +274,7 @@ export function getCrmActorFromRequest(req: Request): CrmActor {
   return {
     authenticated: false,
     isAdmin: false,
+    academyId: '00000000-0000-4000-8000-000000000001',
     counselor: null,
   };
 }
@@ -280,16 +287,30 @@ export async function verifyActiveCrmActor(req: Request): Promise<CrmActor> {
   if (actor.counselor.role === 'counselor') {
     const counselors = await readCounselors(true).catch(() => null);
     if (!counselors) {
-      return { authenticated: false, isAdmin: false, counselor: null };
+      return {
+        authenticated: false,
+        isAdmin: false,
+        academyId: '00000000-0000-4000-8000-000000000001',
+        counselor: null,
+      };
     }
-    const stillExists = counselors.some(
+    const matched = counselors.find(
       (c) =>
         c.id === actor.counselor!.id &&
         c.email.trim().toLowerCase() === actor.counselor!.email.trim().toLowerCase()
     );
-    if (!stillExists) {
-      return { authenticated: false, isAdmin: false, counselor: null };
+    if (!matched) {
+      return {
+        authenticated: false,
+        isAdmin: false,
+        academyId: '00000000-0000-4000-8000-000000000001',
+        counselor: null,
+      };
     }
+    return {
+      ...actor,
+      academyId: matched.academyId || actor.academyId,
+    };
   }
   return actor;
 }

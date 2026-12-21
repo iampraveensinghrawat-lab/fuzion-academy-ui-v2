@@ -109,6 +109,11 @@ export default function EnglishLevelTestPage() {
         .map((s) => `${s.skill}: ${s.percentage}%`)
         .join(', ');
 
+      const academySlug =
+        typeof window !== 'undefined'
+          ? new URLSearchParams(window.location.search).get('academy')?.trim() || undefined
+          : undefined;
+
       const res = await fetch('/api/enquiries', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -118,6 +123,7 @@ export default function EnglishLevelTestPage() {
           email: cleanEmail || undefined,
           course: result.recommendedCourse,
           source: 'English Level Test',
+          ...(academySlug ? { academySlug } : {}),
           background: `CEFR Level Test: ${result.cefrTitle} (${result.rawScore}/${result.totalQuestions}) • Goal: ${selectedGoal.label}`,
           notes: `Recommended Batch: ${result.recommendedBatch} | Weighted Score: ${result.percentage}% | Skills — ${skillSummary}`,
         }),

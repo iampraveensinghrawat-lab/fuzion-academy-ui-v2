@@ -10,6 +10,11 @@ import {
   EnquiryStatus,
   verifyActiveCrmActor,
 } from '@/lib/crmAuth';
+import {
+  DEFAULT_ACADEMY_ID,
+  isSameAcademy,
+  resolveAcademyBySlugOrId,
+} from '@/lib/tenantContext';
 
 export const dynamic = 'force-dynamic';
 
@@ -216,7 +221,8 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
     }
 
-    const enquiries = await readEnquiries();
+    const allEnquiries = await readEnquiries();
+    const enquiries = allEnquiries.filter((e) => isSameAcademy(e.academyId, actor.academyId));
     return NextResponse.json(
       { enquiries },
       { headers: { 'Cache-Control': 'no-store, max-age=0' } }
@@ -312,8 +318,18 @@ export async function POST(req: NextRequest) {
         return { capacityFull: true as const };
       }
 
+      const targetAcademyId = isStaff
+        ? actor.academyId
+        : (
+            await resolveAcademyBySlugOrId({
+              academySlug: typeof body.academySlug === 'string' ? body.academySlug : undefined,
+              academyId: typeof body.academyId === 'string' ? body.academyId : undefined,
+            })
+          ).academyId || DEFAULT_ACADEMY_ID;
+
       const enquiry: EnquiryRecord = {
         id: nextEnquiryId(existing),
+        academyId: targetAcademyId,
         name,
         phone,
         ...(rawEmail ? { email: rawEmail } : {}),
@@ -334,7 +350,12 @@ export async function POST(req: NextRequest) {
       if (!saved) {
         return { saveError: true as const };
       }
-      return { capacityFull: false as const, saveError: false as const, enquiry, enquiries: updated };
+      return {
+        capacityFull: false as const,
+        saveError: false as const,
+        enquiry,
+        enquiries: updated.filter((e) => isSameAcademy(e.academyId, targetAcademyId)),
+      };
     });
 
     if (result.capacityFull) {
@@ -398,6 +419,9 @@ export async function PATCH(req: NextRequest) {
       }
 
       const current = existing[idx];
+      if (!isSameAcademy(current.academyId, actor.academyId)) {
+        return { errorStatus: 403 as const, errorMsg: 'Forbidden: cross-academy access denied.' };
+      }
 
       let nextName = current.name;
       if (body.name !== undefined) {
@@ -516,7 +540,10 @@ export async function PATCH(req: NextRequest) {
         return { errorStatus: 503, errorMsg: 'Unable to persist enquiry update. Please try again.' };
       }
 
-      return { enquiry: updatedEnquiry, enquiries: updated };
+      return {
+        enquiry: updatedEnquiry,
+        enquiries: updated.filter((e) => isSameAcademy(e.academyId, actor.academyId)),
+      };
     });
 
     if ('errorStatus' in result) {
@@ -547,18 +574,33 @@ export async function DELETE(req: NextRequest) {
 
     const result = await withLock(async () => {
       const existing = await readEnquiries(true, true);
-      if (!existing.some((e) => e.id === id)) {
-        return { notFound: true as const };
+      const target = existing.find((e) => e.id === id);
+      if (!target) {
+        return { notFound: true as const, forbidden: false as const };
+      }
+      if (!isSameAcademy(target.academyId, actor.academyId)) {
+        return { notFound: false as const, forbidden: true as const };
       }
 
       const filtered = existing.filter((e) => e.id !== id);
       const saved = await writeEnquiries(filtered);
       if (!saved) {
-        return { notFound: false as const, saveError: true as const };
+        return { notFound: false as const, forbidden: false as const, saveError: true as const };
       }
-      return { notFound: false as const, saveError: false as const, enquiries: filtered };
+      return {
+        notFound: false as const,
+        forbidden: false as const,
+        saveError: false as const,
+        enquiries: filtered.filter((e) => isSameAcademy(e.academyId, actor.academyId)),
+      };
     });
 
+    if (result.forbidden) {
+      return NextResponse.json(
+        { error: 'Forbidden: cross-academy access denied.' },
+        { status: 403 }
+      );
+    }
     if (result.notFound) {
       return NextResponse.json({ error: 'Enquiry not found.' }, { status: 404 });
     }
