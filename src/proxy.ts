@@ -52,6 +52,7 @@ const AUTH_EXEMPT_SESSION_CHECK = [
   '/api/auth/google/',
   '/api/online-classes/webhooks/',
   '/api/super-admin/',
+  '/api/academies/',
 ];
 
 interface EdgeCrmSessionPayload {

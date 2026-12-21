@@ -213,7 +213,7 @@ export function useTenantBranding(explicitSlug?: string | null): TenantBrand {
       if (!active || !loaded) return;
       setBrand(loaded);
       if (typeof document !== 'undefined' && VALID_ACCENTS.has(loaded.accentColor)) {
-        document.documentElement.dataset.accent = loaded.accentColor;
+        document.documentElement.setAttribute('data-accent', loaded.accentColor);
       }
     });
 
@@ -221,6 +221,16 @@ export function useTenantBranding(explicitSlug?: string | null): TenantBrand {
       active = false;
     };
   }, [explicitSlug, userAcademySlug]);
+
+  useEffect(() => {
+    if (
+      typeof document !== 'undefined' &&
+      !brand.isDefault &&
+      VALID_ACCENTS.has(brand.accentColor)
+    ) {
+      document.documentElement.setAttribute('data-accent', brand.accentColor);
+    }
+  }, [brand.isDefault, brand.accentColor]);
 
   return brand;
 }

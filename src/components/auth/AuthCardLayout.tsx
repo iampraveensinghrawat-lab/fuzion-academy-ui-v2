@@ -70,6 +70,12 @@ export default function AuthCardLayout({
   const highlights = ROLE_HIGHLIGHTS[role];
   const brand = useTenantBranding();
 
+  React.useEffect(() => {
+    if (typeof document !== 'undefined' && !brand.isDefault) {
+      document.title = `${portalTitle} | ${brand.name}`;
+    }
+  }, [brand.isDefault, brand.name, portalTitle]);
+
   return (
     <div className="min-h-screen grid grid-cols-1 lg:grid-cols-12 font-sans antialiased bg-[#F8F7F4] dark:bg-[#0A0E0B] text-[#131A15] dark:text-[#E7EEE9] selection:bg-[#0F5132] selection:text-white">
       {/* LEFT PANEL — DEEP BOTANICAL BRAND PANEL (5/12 cols) */}
