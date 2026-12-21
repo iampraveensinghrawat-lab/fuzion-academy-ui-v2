@@ -1,10 +1,11 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
+  ArrowUpRight,
   Building2,
   Check,
   Copy,
@@ -15,17 +16,17 @@ import {
   Gamepad2,
   Globe,
   KeyRound,
+  LayoutDashboard,
   Loader2,
-  LogOut,
   PauseCircle,
   Pencil,
   PlayCircle,
   Plus,
   RefreshCw,
-  ShieldCheck,
   Users,
   X,
 } from 'lucide-react';
+import FernlyShell, { FernlyCustomNavItem } from '@/components/FernlyShell';
 import type {
   AcademyAccent,
   AcademyCurrency,
@@ -33,6 +34,8 @@ import type {
   AcademyRecord,
   AcademyStatus,
 } from '@/lib/academiesStore';
+
+type SuperAdminFilter = 'all' | 'active' | 'games' | 'paused';
 
 interface ProvisionedOwnerInfo {
   academyName: string;
@@ -125,6 +128,9 @@ export default function SuperAdminPage() {
   const router = useRouter();
   const [authChecked, setAuthChecked] = useState(false);
   const [ownerEmail, setOwnerEmail] = useState<string | null>(null);
+
+  const [activeSection, setActiveSection] = useState<SuperAdminFilter>('all');
+  const [searchQuery, setSearchQuery] = useState('');
 
   const [academies, setAcademies] = useState<AcademyRecord[]>([]);
   const [summary, setSummary] = useState<SummaryMetrics>({
@@ -225,12 +231,12 @@ export default function SuperAdminPage() {
     }
   }, [authChecked, fetchAcademies]);
 
-  const openCreateDrawer = () => {
+  const openCreateDrawer = useCallback(() => {
     setForm(DEFAULT_FORM);
     setSlugTouched(false);
     setFormError(null);
     setDrawerOpen(true);
-  };
+  }, []);
 
   const openEditDrawer = (academy: AcademyRecord) => {
     setForm({
@@ -342,473 +348,848 @@ export default function SuperAdminPage() {
     }
   };
 
+  const navItems: FernlyCustomNavItem[] = useMemo(
+    () => [
+      { id: 'all', label: 'All Centers', icon: LayoutDashboard, pill: summary.totalCenters },
+      { id: 'active', label: 'Active Centers', icon: Building2, pill: summary.activeCenters },
+      { id: 'games', label: '160+ Games', icon: Gamepad2, pill: summary.gamesEnabledCenters },
+      { id: 'paused', label: 'Paused', icon: PauseCircle, pill: summary.pausedCenters },
+      { id: 'onboard', label: 'Onboard Center', icon: Plus, pill: 'New' },
+      { id: 'demo', label: 'Tenant #1 Demo', icon: Globe },
+    ],
+    [summary]
+  );
+
+  const handleNavSelect = (id: string) => {
+    if (id === 'onboard') {
+      openCreateDrawer();
+      return;
+    }
+    if (id === 'demo') {
+      window.open('/c/fuzion-academy', '_blank', 'noopener,noreferrer');
+      return;
+    }
+    setActiveSection(id as SuperAdminFilter);
+  };
+
+  const filteredAcademies = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return academies.filter((academy) => {
+      if (activeSection === 'active' && academy.status !== 'active') return false;
+      if (activeSection === 'games' && !academy.gamesLibraryEnabled) return false;
+      if (activeSection === 'paused' && academy.status !== 'paused') return false;
+      if (!q) return true;
+      return (
+        academy.name.toLowerCase().includes(q) ||
+        academy.slug.toLowerCase().includes(q) ||
+        academy.ownerEmail.toLowerCase().includes(q) ||
+        academy.plan.toLowerCase().includes(q) ||
+        (academy.location || '').toLowerCase().includes(q)
+      );
+    });
+  }, [academies, activeSection, searchQuery]);
+
   if (!authChecked) {
     return (
-      <main className="min-h-screen flex items-center justify-center bg-[#F7F6F3] text-[#141816] p-6">
-        <div className="rounded-3xl border border-[#E6E4DD] bg-white px-7 py-6 text-center shadow-sm space-y-2">
+      <main
+        className="min-h-screen flex items-center justify-center p-6"
+        style={{ backgroundColor: 'var(--fernly-canvas)', color: 'var(--fernly-text)' }}
+      >
+        <div
+          className="rounded-3xl border px-7 py-6 text-center shadow-sm space-y-2"
+          style={{
+            backgroundColor: 'var(--fernly-surface)',
+            borderColor: 'var(--fernly-border)',
+          }}
+        >
+          <Loader2
+            className="w-5 h-5 animate-spin mx-auto mb-1"
+            style={{ color: 'var(--fernly-accent-text)' }}
+          />
           <p className="text-sm font-bold">Verifying Platform Owner Session...</p>
-          <p className="text-xs text-[#5C635F]">Redirecting to private owner login if not signed in.</p>
+          <p className="text-xs" style={{ color: 'var(--fernly-text-muted)' }}>
+            Redirecting to private owner login if not signed in.
+          </p>
         </div>
       </main>
     );
   }
 
   return (
-    <div className="min-h-screen bg-[#F7F6F3] text-[#141816] flex flex-col lg:flex-row">
-      {/* Dark Forest Sidebar */}
-      <aside className="lg:w-64 bg-[#082F1E] text-white shrink-0 p-5 flex flex-col justify-between gap-6">
-        <div className="space-y-6">
-          <div className="flex items-center gap-3">
-            <span className="w-10 h-10 rounded-xl bg-[#0F5132] border border-white/15 flex items-center justify-center shrink-0">
-              <ShieldCheck className="w-5 h-5 text-[#A7F3D0]" />
-            </span>
-            <div className="min-w-0">
-              <p className="text-sm font-extrabold tracking-tight truncate">Platform Super Admin</p>
-              <p className="text-[11px] text-[#A7F3D0] truncate">Multi-Center SaaS Control</p>
+    <>
+      <FernlyShell
+        customNavItems={navItems}
+        activeCustomNavId={activeSection}
+        onCustomNavSelect={handleNavSelect}
+        brandSubtitle="Platform Super Admin"
+        menuLabel="SaaS Control"
+        searchPlaceholder="Search coaching centers, slugs, emails, plans..."
+        onSearchChange={(q) => setSearchQuery(q)}
+        hideQuizzesItem
+        customUserBadge={{
+          name: ownerEmail || 'Platform Owner',
+          roleLabel: 'SUPER ADMIN',
+          onLogout: handleSignOut,
+        }}
+        promoCard={{
+          badge: storageMode === 'postgres' ? 'Supabase Postgres' : 'Private Storage',
+          description:
+            storageMode === 'postgres'
+              ? 'RLS Active • Real-time multi-tenant isolation across all coaching centers.'
+              : 'Private Storage fallback active. Run SQL migration to enable Postgres.',
+          ctaLabel: 'Onboard New Center',
+          onCtaClick: openCreateDrawer,
+        }}
+      >
+        <div className="w-full space-y-5 pb-10">
+          {/* Header Row matching Teacher Dashboard */}
+          <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <h1
+                className="text-2xl sm:text-3xl font-extrabold tracking-tight"
+                style={{ color: 'var(--fernly-text)' }}
+              >
+                Multi-Center Control Panel
+              </h1>
+              <p className="text-xs sm:text-sm" style={{ color: 'var(--fernly-text-muted)' }}>
+                Onboard white-label coaching centers, toggle the 160+ Games library, and pause expired subscriptions.
+              </p>
             </div>
-          </div>
 
-          <nav className="space-y-1 text-xs font-semibold">
-            <div className="flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl bg-[#0F5132] text-white">
-              <Building2 className="w-4 h-4 text-[#A7F3D0]" />
-              <span>All Coaching Centers</span>
-            </div>
-            <button
-              type="button"
-              onClick={openCreateDrawer}
-              className="w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-[#D1FAE5] hover:bg-white/10 transition-colors cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Onboard New Center</span>
-            </button>
-            <Link
-              href="/c/fuzion-academy"
-              target="_blank"
-              className="flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-[#D1FAE5] hover:bg-white/10 transition-colors"
-            >
-              <Globe className="w-4 h-4" />
-              <span>View Tenant #1 Demo</span>
-            </Link>
-          </nav>
-        </div>
-
-        <div className="pt-4 border-t border-white/15 space-y-3 text-xs">
-          <div className="rounded-xl bg-white/10 p-3 space-y-1">
-            <div className="flex items-center gap-1.5 text-[#A7F3D0] font-bold">
-              <Database className="w-3.5 h-3.5" />
-              <span>Storage Engine</span>
-            </div>
-            <p className="text-[11px] text-white/90">
-              {storageMode === 'postgres'
-                ? 'Supabase Postgres (RLS Active)'
-                : 'Private Storage Fallback (Run SQL migration for Postgres)'}
-            </p>
-          </div>
-          {ownerEmail && (
-            <p className="text-[11px] text-[#A7F3D0] truncate">
-              Signed in: <span className="font-semibold text-white">{ownerEmail}</span>
-            </p>
-          )}
-          <button
-            type="button"
-            onClick={handleSignOut}
-            className="flex items-center gap-2 text-[#A7F3D0] hover:text-white font-semibold cursor-pointer"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            <span>Sign Out Owner Session</span>
-          </button>
-        </div>
-      </aside>
-
-      {/* Main Content */}
-      <main className="flex-1 min-w-0 p-4 sm:p-6 lg:p-8 space-y-6">
-        <header className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#141816]">
-              Multi-Center Control Panel
-            </h1>
-            <p className="text-xs sm:text-sm text-[#5C635F] mt-0.5">
-              Onboard white-label coaching centers, toggle the 160+ Games library, and pause expired subscriptions.
-            </p>
-          </div>
-
-          <div className="flex items-center gap-2.5">
-            <button
-              type="button"
-              onClick={fetchAcademies}
-              disabled={loading}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-full border border-[#E6E4DD] bg-white text-xs font-bold text-[#141816] hover:border-[#0F5132]/40 cursor-pointer"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-              <span>Refresh</span>
-            </button>
-            <button
-              type="button"
-              onClick={openCreateDrawer}
-              className="inline-flex items-center gap-1.5 px-4 sm:px-5 py-2.5 rounded-full bg-[#0F5132] hover:bg-[#0A3622] text-white text-xs sm:text-sm font-bold shadow-sm cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Create Coaching Center</span>
-            </button>
-          </div>
-        </header>
-
-        {toastMsg && (
-          <div className="rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-800 px-4 py-2.5 text-xs font-bold flex items-center gap-2">
-            <Check className="w-4 h-4" />
-            <span>{toastMsg}</span>
-          </div>
-        )}
-
-        {error && (
-          <div className="rounded-xl border border-rose-200 bg-rose-50 text-rose-700 px-4 py-3 text-xs font-semibold">
-            {error}
-          </div>
-        )}
-
-        {provisionedOwner && (
-          <section className="rounded-2xl border border-emerald-200 bg-emerald-50/80 p-4 sm:p-5 space-y-3">
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <span className="w-9 h-9 rounded-xl bg-[#0F5132] text-white flex items-center justify-center shrink-0">
-                  <KeyRound className="w-4 h-4" />
-                </span>
-                <div>
-                  <h2 className="text-sm font-extrabold text-[#141816]">
-                    Owner Admin Account Ready — {provisionedOwner.academyName}
-                  </h2>
-                  <p className="text-[11px] text-[#3E4C44]">
-                    {provisionedOwner.alreadyExists
-                      ? 'An admin account with this email already exists — existing password was preserved.'
-                      : 'Share these one-time credentials securely with the center owner. The temporary password is not stored in plaintext.'}
-                  </p>
-                </div>
-              </div>
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
               <button
                 type="button"
-                onClick={() => setProvisionedOwner(null)}
-                aria-label="Dismiss owner credentials card"
-                className="p-1.5 rounded-lg text-[#5C635F] hover:bg-white/80 cursor-pointer"
+                onClick={openCreateDrawer}
+                className="inline-flex items-center gap-2 px-4 sm:px-5 py-2.5 rounded-full text-xs sm:text-sm font-bold text-white shadow-sm hover:opacity-95 transition-opacity cursor-pointer"
+                style={{ backgroundColor: 'var(--fernly-accent)' }}
               >
-                <X className="w-4 h-4" />
+                <Plus className="w-4 h-4" />
+                <span>Create Coaching Center</span>
+              </button>
+              <button
+                type="button"
+                onClick={fetchAcademies}
+                disabled={loading}
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full border text-xs sm:text-sm font-bold hover:opacity-85 transition-opacity cursor-pointer disabled:opacity-60"
+                style={{
+                  backgroundColor: 'var(--fernly-surface)',
+                  borderColor: 'var(--fernly-border)',
+                  color: 'var(--fernly-text)',
+                }}
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+                <span>Refresh</span>
               </button>
             </div>
+          </header>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-              <div className="rounded-xl bg-white border border-emerald-200/80 p-3 flex items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <p className="text-[10px] font-bold uppercase tracking-wide text-[#5C635F]">
-                    Owner Email
-                  </p>
-                  <p className="font-mono font-bold text-[#141816] truncate">
-                    {provisionedOwner.email}
-                  </p>
+          {toastMsg && (
+            <div className="rounded-2xl border border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/40 dark:text-emerald-200 px-4 py-2.5 text-xs font-bold flex items-center gap-2">
+              <Check className="w-4 h-4 shrink-0" />
+              <span>{toastMsg}</span>
+            </div>
+          )}
+
+          {error && (
+            <div className="rounded-2xl border border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-800/60 dark:bg-rose-950/40 dark:text-rose-200 px-4 py-3 text-xs font-semibold">
+              {error}
+            </div>
+          )}
+
+          {/* One-time Owner Admin Credentials Card */}
+          {provisionedOwner && (
+            <section className="rounded-2xl border border-emerald-200 bg-emerald-50/90 dark:border-emerald-800/60 dark:bg-emerald-950/35 p-4 sm:p-5 space-y-3">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <span
+                    className="w-9 h-9 rounded-xl text-white flex items-center justify-center shrink-0"
+                    style={{ backgroundColor: 'var(--fernly-accent)' }}
+                  >
+                    <KeyRound className="w-4 h-4" />
+                  </span>
+                  <div>
+                    <h2
+                      className="text-sm font-extrabold"
+                      style={{ color: 'var(--fernly-text)' }}
+                    >
+                      Owner Admin Account Ready — {provisionedOwner.academyName}
+                    </h2>
+                    <p className="text-[11px]" style={{ color: 'var(--fernly-text-muted)' }}>
+                      {provisionedOwner.alreadyExists
+                        ? 'An admin account with this email already exists — existing password was preserved.'
+                        : 'Share these one-time credentials securely with the center owner. The temporary password is not stored in plaintext.'}
+                    </p>
+                  </div>
                 </div>
                 <button
                   type="button"
-                  onClick={() => handleCopyText(provisionedOwner.email, 'email')}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#E6E4DD] bg-[#FBFAF7] text-[11px] font-bold shrink-0 cursor-pointer"
+                  onClick={() => setProvisionedOwner(null)}
+                  aria-label="Dismiss owner credentials card"
+                  className="p-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+                  style={{ color: 'var(--fernly-text-muted)' }}
                 >
-                  {copiedField === 'email' ? (
-                    <Check className="w-3.5 h-3.5 text-emerald-600" />
-                  ) : (
-                    <Copy className="w-3.5 h-3.5" />
-                  )}
-                  <span>{copiedField === 'email' ? 'Copied' : 'Copy'}</span>
+                  <X className="w-4 h-4" />
                 </button>
               </div>
 
-              {provisionedOwner.temporaryPassword && (
-                <div className="rounded-xl bg-white border border-emerald-200/80 p-3 flex items-center justify-between gap-2">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                <div
+                  className="rounded-xl border p-3 flex items-center justify-between gap-2"
+                  style={{
+                    backgroundColor: 'var(--fernly-surface)',
+                    borderColor: 'var(--fernly-border)',
+                  }}
+                >
                   <div className="min-w-0">
-                    <p className="text-[10px] font-bold uppercase tracking-wide text-[#5C635F]">
-                      Temporary Password (Shown Once)
+                    <p
+                      className="text-[10px] font-bold uppercase tracking-wide"
+                      style={{ color: 'var(--fernly-text-muted)' }}
+                    >
+                      Owner Email
                     </p>
-                    <p className="font-mono font-bold text-[#141816] truncate">
-                      {showTempPassword
-                        ? provisionedOwner.temporaryPassword
-                        : '••••-••••-••••-••••'}
+                    <p
+                      className="font-mono font-bold truncate"
+                      style={{ color: 'var(--fernly-text)' }}
+                    >
+                      {provisionedOwner.email}
                     </p>
                   </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => setShowTempPassword((v) => !v)}
-                      aria-label={showTempPassword ? 'Hide password' : 'Show password'}
-                      className="p-1.5 rounded-lg border border-[#E6E4DD] bg-[#FBFAF7] text-[#141816] cursor-pointer"
-                    >
-                      {showTempPassword ? (
-                        <EyeOff className="w-3.5 h-3.5" />
-                      ) : (
-                        <Eye className="w-3.5 h-3.5" />
-                      )}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        handleCopyText(provisionedOwner.temporaryPassword || '', 'password')
-                      }
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#E6E4DD] bg-[#FBFAF7] text-[11px] font-bold cursor-pointer"
-                    >
-                      {copiedField === 'password' ? (
-                        <Check className="w-3.5 h-3.5 text-emerald-600" />
-                      ) : (
-                        <Copy className="w-3.5 h-3.5" />
-                      )}
-                      <span>{copiedField === 'password' ? 'Copied' : 'Copy'}</span>
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleCopyText(provisionedOwner.email, 'email')}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-[11px] font-bold shrink-0 cursor-pointer"
+                    style={{
+                      backgroundColor: 'var(--fernly-canvas)',
+                      borderColor: 'var(--fernly-border)',
+                      color: 'var(--fernly-text)',
+                    }}
+                  >
+                    {copiedField === 'email' ? (
+                      <Check className="w-3.5 h-3.5 text-emerald-600" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5" />
+                    )}
+                    <span>{copiedField === 'email' ? 'Copied' : 'Copy'}</span>
+                  </button>
                 </div>
-              )}
-            </div>
 
-            <div className="flex flex-wrap items-center gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => {
-                  const origin =
-                    typeof window !== 'undefined' ? window.location.origin : '';
-                  const lines = [
-                    `Welcome to ${provisionedOwner.academyName}!`,
-                    `Portal URL: ${origin}/c/${provisionedOwner.slug}`,
-                    `Owner Admin Login: ${origin}${provisionedOwner.loginUrl}`,
-                    `Email: ${provisionedOwner.email}`,
-                  ];
-                  if (provisionedOwner.temporaryPassword) {
-                    lines.push(`Temporary Password: ${provisionedOwner.temporaryPassword}`);
-                    lines.push('Please change your password after first login.');
-                  }
-                  handleCopyText(lines.join('\n'), 'onboarding');
-                }}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#0F5132] text-white text-xs font-bold cursor-pointer"
-              >
-                {copiedField === 'onboarding' ? (
-                  <Check className="w-3.5 h-3.5" />
-                ) : (
-                  <Copy className="w-3.5 h-3.5" />
+                {provisionedOwner.temporaryPassword && (
+                  <div
+                    className="rounded-xl border p-3 flex items-center justify-between gap-2"
+                    style={{
+                      backgroundColor: 'var(--fernly-surface)',
+                      borderColor: 'var(--fernly-border)',
+                    }}
+                  >
+                    <div className="min-w-0">
+                      <p
+                        className="text-[10px] font-bold uppercase tracking-wide"
+                        style={{ color: 'var(--fernly-text-muted)' }}
+                      >
+                        Temporary Password (Shown Once)
+                      </p>
+                      <p
+                        className="font-mono font-bold truncate"
+                        style={{ color: 'var(--fernly-text)' }}
+                      >
+                        {showTempPassword
+                          ? provisionedOwner.temporaryPassword
+                          : '••••-••••-••••-••••'}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setShowTempPassword((v) => !v)}
+                        aria-label={showTempPassword ? 'Hide password' : 'Show password'}
+                        className="p-1.5 rounded-lg border cursor-pointer"
+                        style={{
+                          backgroundColor: 'var(--fernly-canvas)',
+                          borderColor: 'var(--fernly-border)',
+                          color: 'var(--fernly-text)',
+                        }}
+                      >
+                        {showTempPassword ? (
+                          <EyeOff className="w-3.5 h-3.5" />
+                        ) : (
+                          <Eye className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleCopyText(provisionedOwner.temporaryPassword || '', 'password')
+                        }
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-[11px] font-bold cursor-pointer"
+                        style={{
+                          backgroundColor: 'var(--fernly-canvas)',
+                          borderColor: 'var(--fernly-border)',
+                          color: 'var(--fernly-text)',
+                        }}
+                      >
+                        {copiedField === 'password' ? (
+                          <Check className="w-3.5 h-3.5 text-emerald-600" />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5" />
+                        )}
+                        <span>{copiedField === 'password' ? 'Copied' : 'Copy'}</span>
+                      </button>
+                    </div>
+                  </div>
                 )}
-                <span>
-                  {copiedField === 'onboarding'
-                    ? 'Copied Onboarding Details!'
-                    : 'Copy Onboarding Details'}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const origin =
+                      typeof window !== 'undefined' ? window.location.origin : '';
+                    const lines = [
+                      `Welcome to ${provisionedOwner.academyName}!`,
+                      `Portal URL: ${origin}/c/${provisionedOwner.slug}`,
+                      `Owner Admin Login: ${origin}${provisionedOwner.loginUrl}`,
+                      `Email: ${provisionedOwner.email}`,
+                    ];
+                    if (provisionedOwner.temporaryPassword) {
+                      lines.push(`Temporary Password: ${provisionedOwner.temporaryPassword}`);
+                      lines.push('Please change your password after first login.');
+                    }
+                    handleCopyText(lines.join('\n'), 'onboarding');
+                  }}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-white text-xs font-bold cursor-pointer"
+                  style={{ backgroundColor: 'var(--fernly-accent)' }}
+                >
+                  {copiedField === 'onboarding' ? (
+                    <Check className="w-3.5 h-3.5" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" />
+                  )}
+                  <span>
+                    {copiedField === 'onboarding'
+                      ? 'Copied Onboarding Details!'
+                      : 'Copy Onboarding Details'}
+                  </span>
+                </button>
+                <Link
+                  href={provisionedOwner.loginUrl}
+                  target="_blank"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full border text-xs font-bold"
+                  style={{
+                    backgroundColor: 'var(--fernly-surface)',
+                    borderColor: 'var(--fernly-border)',
+                    color: 'var(--fernly-accent-text)',
+                  }}
+                >
+                  <span>Open Owner Login</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </Link>
+                <Link
+                  href={`/c/${provisionedOwner.slug}`}
+                  target="_blank"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full border text-xs font-bold"
+                  style={{
+                    backgroundColor: 'var(--fernly-surface)',
+                    borderColor: 'var(--fernly-border)',
+                    color: 'var(--fernly-text)',
+                  }}
+                >
+                  <span>Open /c/{provisionedOwner.slug}</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </Link>
+              </div>
+            </section>
+          )}
+
+          {/* 4 Bento KPI Cards matching Teacher Dashboard reference */}
+          <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5 sm:gap-4">
+            {/* Hero KPI Card (Dark Botanical Gradient) */}
+            <button
+              type="button"
+              onClick={() => setActiveSection('active')}
+              className="rounded-3xl p-5 sm:p-6 text-left text-white flex flex-col justify-between gap-4 relative overflow-hidden shadow-sm transition-transform hover:-translate-y-0.5 cursor-pointer"
+              style={{
+                background:
+                  'linear-gradient(135deg, var(--accent, #0F5132) 0%, var(--accent-dark, #082F1E) 100%)',
+              }}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-white/85">
+                  Active Centers
                 </span>
-              </button>
-              <Link
-                href={provisionedOwner.loginUrl}
-                target="_blank"
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full border border-emerald-300 bg-white text-xs font-bold text-[#0F5132]"
-              >
-                <span>Open Owner Login</span>
-                <ExternalLink className="w-3.5 h-3.5" />
-              </Link>
-              <Link
-                href={`/c/${provisionedOwner.slug}`}
-                target="_blank"
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full border border-[#E6E4DD] bg-white text-xs font-bold text-[#141816]"
-              >
-                <span>Open /c/{provisionedOwner.slug}</span>
-                <ExternalLink className="w-3.5 h-3.5" />
-              </Link>
-            </div>
+                <span className="w-8 h-8 rounded-full bg-white/15 border border-white/20 flex items-center justify-center shrink-0">
+                  <ArrowUpRight className="w-4 h-4 text-white" />
+                </span>
+              </div>
+              <div className="space-y-1">
+                <div className="flex items-baseline gap-2.5 flex-wrap">
+                  <span className="text-3xl sm:text-4xl font-extrabold tabular-nums">
+                    {summary.activeCenters}
+                  </span>
+                  <span className="px-2.5 py-0.5 rounded-full bg-white/15 text-[11px] font-semibold text-white/95">
+                    of {summary.totalCenters} total
+                  </span>
+                </div>
+                <p className="text-xs text-white/80">
+                  Live white-label portals serving students
+                </p>
+              </div>
+            </button>
+
+            {/* KPI Card 2: Total Student Capacity */}
+            <button
+              type="button"
+              onClick={() => setActiveSection('all')}
+              className="rounded-3xl border p-5 sm:p-6 text-left flex flex-col justify-between gap-4 shadow-2xs transition-transform hover:-translate-y-0.5 cursor-pointer"
+              style={{
+                backgroundColor: 'var(--fernly-surface)',
+                borderColor: 'var(--fernly-border)',
+              }}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span
+                  className="text-[11px] font-bold uppercase tracking-wider"
+                  style={{ color: 'var(--fernly-text-muted)' }}
+                >
+                  Total Student Capacity
+                </span>
+                <span
+                  className="w-8 h-8 rounded-full border flex items-center justify-center shrink-0"
+                  style={{
+                    borderColor: 'var(--fernly-border)',
+                    color: 'var(--fernly-text-muted)',
+                  }}
+                >
+                  <ArrowUpRight className="w-4 h-4" />
+                </span>
+              </div>
+              <div className="space-y-1">
+                <div className="flex items-baseline gap-2.5 flex-wrap">
+                  <span
+                    className="text-3xl sm:text-4xl font-extrabold tabular-nums"
+                    style={{ color: 'var(--fernly-text)' }}
+                  >
+                    {summary.totalStudentCapacity.toLocaleString('en-IN')}
+                  </span>
+                  <span
+                    className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold"
+                    style={{
+                      backgroundColor: 'var(--fernly-accent-soft)',
+                      color: 'var(--fernly-accent-text)',
+                    }}
+                  >
+                    <Users className="w-3 h-3" />
+                    Seats
+                  </span>
+                </div>
+                <p className="text-xs" style={{ color: 'var(--fernly-text-muted)' }}>
+                  Combined capacity across onboarded centers
+                </p>
+              </div>
+            </button>
+
+            {/* KPI Card 3: 160+ Games Enabled */}
+            <button
+              type="button"
+              onClick={() => setActiveSection('games')}
+              className="rounded-3xl border p-5 sm:p-6 text-left flex flex-col justify-between gap-4 shadow-2xs transition-transform hover:-translate-y-0.5 cursor-pointer"
+              style={{
+                backgroundColor: 'var(--fernly-surface)',
+                borderColor: 'var(--fernly-border)',
+              }}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span
+                  className="text-[11px] font-bold uppercase tracking-wider"
+                  style={{ color: 'var(--fernly-text-muted)' }}
+                >
+                  160+ Games Enabled
+                </span>
+                <span
+                  className="w-8 h-8 rounded-full border flex items-center justify-center shrink-0"
+                  style={{
+                    borderColor: 'var(--fernly-border)',
+                    color: 'var(--fernly-text-muted)',
+                  }}
+                >
+                  <ArrowUpRight className="w-4 h-4" />
+                </span>
+              </div>
+              <div className="space-y-1">
+                <div className="flex items-baseline gap-2.5 flex-wrap">
+                  <span
+                    className="text-3xl sm:text-4xl font-extrabold tabular-nums"
+                    style={{ color: 'var(--fernly-text)' }}
+                  >
+                    {summary.gamesEnabledCenters}
+                  </span>
+                  <span
+                    className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold"
+                    style={{
+                      backgroundColor: 'var(--fernly-accent-soft)',
+                      color: 'var(--fernly-accent-text)',
+                    }}
+                  >
+                    <Gamepad2 className="w-3 h-3" />
+                    Interactive
+                  </span>
+                </div>
+                <p className="text-xs" style={{ color: 'var(--fernly-text-muted)' }}>
+                  Centers with shared ESL games hub enabled
+                </p>
+              </div>
+            </button>
+
+            {/* KPI Card 4: Paused Centers */}
+            <button
+              type="button"
+              onClick={() => setActiveSection('paused')}
+              className="rounded-3xl border p-5 sm:p-6 text-left flex flex-col justify-between gap-4 shadow-2xs transition-transform hover:-translate-y-0.5 cursor-pointer"
+              style={{
+                backgroundColor: 'var(--fernly-surface)',
+                borderColor: 'var(--fernly-border)',
+              }}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span
+                  className="text-[11px] font-bold uppercase tracking-wider"
+                  style={{ color: 'var(--fernly-text-muted)' }}
+                >
+                  Paused Centers
+                </span>
+                <span
+                  className="w-8 h-8 rounded-full border flex items-center justify-center shrink-0"
+                  style={{
+                    borderColor: 'var(--fernly-border)',
+                    color: 'var(--fernly-text-muted)',
+                  }}
+                >
+                  <ArrowUpRight className="w-4 h-4" />
+                </span>
+              </div>
+              <div className="space-y-1">
+                <div className="flex items-baseline gap-2.5 flex-wrap">
+                  <span
+                    className="text-3xl sm:text-4xl font-extrabold tabular-nums"
+                    style={{
+                      color: summary.pausedCenters > 0 ? '#D97706' : 'var(--fernly-text)',
+                    }}
+                  >
+                    {summary.pausedCenters}
+                  </span>
+                  <span
+                    className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
+                      summary.pausedCenters > 0
+                        ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300'
+                        : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300'
+                    }`}
+                  >
+                    {summary.pausedCenters === 0 ? 'All Healthy' : 'Paused'}
+                  </span>
+                </div>
+                <p className="text-xs" style={{ color: 'var(--fernly-text-muted)' }}>
+                  Centers temporarily paused for billing or review
+                </p>
+              </div>
+            </button>
           </section>
-        )}
 
-        {/* KPI Tiles */}
-        <section className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-          <div className="rounded-2xl border border-[#E6E4DD] bg-white p-4 sm:p-5 space-y-1">
-            <p className="text-[11px] font-semibold text-[#5C635F]">Active Centers</p>
-            <p className="text-2xl sm:text-3xl font-extrabold tabular-nums text-[#0F5132]">
-              {summary.activeCenters}
-              <span className="text-sm font-medium text-[#5C635F]"> / {summary.totalCenters}</span>
-            </p>
-          </div>
-          <div className="rounded-2xl border border-[#E6E4DD] bg-white p-4 sm:p-5 space-y-1">
-            <p className="text-[11px] font-semibold text-[#5C635F]">Total Student Capacity</p>
-            <p className="text-2xl sm:text-3xl font-extrabold tabular-nums text-[#141816]">
-              {summary.totalStudentCapacity.toLocaleString('en-IN')}
-            </p>
-          </div>
-          <div className="rounded-2xl border border-[#E6E4DD] bg-white p-4 sm:p-5 space-y-1">
-            <p className="text-[11px] font-semibold text-[#5C635F]">160+ Games Enabled</p>
-            <p className="text-2xl sm:text-3xl font-extrabold tabular-nums text-[#141816]">
-              {summary.gamesEnabledCenters}
-            </p>
-          </div>
-          <div className="rounded-2xl border border-[#E6E4DD] bg-white p-4 sm:p-5 space-y-1">
-            <p className="text-[11px] font-semibold text-[#5C635F]">Paused Centers</p>
-            <p className="text-2xl sm:text-3xl font-extrabold tabular-nums text-amber-600">
-              {summary.pausedCenters}
-            </p>
-          </div>
-        </section>
+          {/* Filterable Coaching Centers Table Card */}
+          <section
+            className="rounded-3xl border overflow-hidden shadow-2xs"
+            style={{
+              backgroundColor: 'var(--fernly-surface)',
+              borderColor: 'var(--fernly-border)',
+            }}
+          >
+            <div
+              className="px-5 py-4 border-b flex flex-col lg:flex-row lg:items-center justify-between gap-3"
+              style={{ borderColor: 'var(--fernly-border)' }}
+            >
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h2
+                  className="text-sm sm:text-base font-extrabold"
+                  style={{ color: 'var(--fernly-text)' }}
+                >
+                  Onboarded Coaching Centers
+                </h2>
+                <span
+                  className="px-2.5 py-0.5 rounded-full text-[11px] font-bold tabular-nums"
+                  style={{
+                    backgroundColor: 'var(--fernly-accent-soft)',
+                    color: 'var(--fernly-accent-text)',
+                  }}
+                >
+                  {filteredAcademies.length}
+                </span>
+                <span
+                  className="hidden sm:inline-flex items-center gap-1 text-[11px]"
+                  style={{ color: 'var(--fernly-text-muted)' }}
+                >
+                  <Database className="w-3 h-3" />
+                  {storageMode === 'postgres'
+                    ? 'Supabase Postgres (RLS Active)'
+                    : 'Private Storage Fallback'}
+                </span>
+              </div>
 
-        {/* Coaching Centers Table */}
-        <section className="rounded-3xl border border-[#E6E4DD] bg-white overflow-hidden shadow-2xs">
-          <div className="px-5 py-4 border-b border-[#EFECE6] flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-sm sm:text-base font-extrabold text-[#141816]">
-              Onboarded Coaching Centers
-            </h2>
-            <span className="text-[11px] text-[#5C635F]">
-              Clean white-label portal URL: <code className="font-mono font-bold">/c/[slug]</code>
-            </span>
-          </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {(
+                  [
+                    { id: 'all', label: 'All' },
+                    { id: 'active', label: 'Active' },
+                    { id: 'games', label: 'Games ON' },
+                    { id: 'paused', label: 'Paused' },
+                  ] as Array<{ id: SuperAdminFilter; label: string }>
+                ).map((pill) => {
+                  const isActive = activeSection === pill.id;
+                  return (
+                    <button
+                      key={pill.id}
+                      type="button"
+                      onClick={() => setActiveSection(pill.id)}
+                      className="px-3 py-1 rounded-full text-[11px] font-bold border transition-colors cursor-pointer"
+                      style={{
+                        backgroundColor: isActive
+                          ? 'var(--fernly-accent)'
+                          : 'var(--fernly-canvas)',
+                        borderColor: isActive
+                          ? 'var(--fernly-accent)'
+                          : 'var(--fernly-border)',
+                        color: isActive ? '#FFFFFF' : 'var(--fernly-text-muted)',
+                      }}
+                    >
+                      {pill.label}
+                    </button>
+                  );
+                })}
+                <span
+                  className="hidden xl:inline text-[11px] ml-1"
+                  style={{ color: 'var(--fernly-text-muted)' }}
+                >
+                  Portal URL: <code className="font-mono font-bold">/c/[slug]</code>
+                </span>
+              </div>
+            </div>
 
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs border-collapse">
-              <thead>
-                <tr className="bg-[#FBFAF7] border-b border-[#EFECE6] text-[10px] font-bold uppercase tracking-wider text-[#5C635F]">
-                  <th className="py-3 px-4">Coaching Center</th>
-                  <th className="py-3 px-4">Portal URL</th>
-                  <th className="py-3 px-4">Plan &amp; Currency</th>
-                  <th className="py-3 px-4">Limit</th>
-                  <th className="py-3 px-4">160+ Games</th>
-                  <th className="py-3 px-4">Status</th>
-                  <th className="py-3 px-4 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#F0EFEA]">
-                {loading ? (
-                  <tr>
-                    <td colSpan={7} className="py-12 text-center text-[#5C635F]">
-                      <Loader2 className="w-5 h-5 animate-spin mx-auto mb-2 text-[#0F5132]" />
-                      Loading coaching centers...
-                    </td>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs border-collapse">
+                <thead>
+                  <tr
+                    className="border-b text-[10px] font-bold uppercase tracking-wider"
+                    style={{
+                      backgroundColor: 'var(--fernly-canvas)',
+                      borderColor: 'var(--fernly-border)',
+                      color: 'var(--fernly-text-muted)',
+                    }}
+                  >
+                    <th className="py-3 px-4">Coaching Center</th>
+                    <th className="py-3 px-4">Portal URL</th>
+                    <th className="py-3 px-4">Plan &amp; Currency</th>
+                    <th className="py-3 px-4">Limit</th>
+                    <th className="py-3 px-4">160+ Games</th>
+                    <th className="py-3 px-4">Status</th>
+                    <th className="py-3 px-4 text-right">Actions</th>
                   </tr>
-                ) : academies.length === 0 ? (
-                  <tr>
-                    <td colSpan={7} className="py-12 text-center text-[#5C635F]">
-                      No coaching centers yet. Click &ldquo;Create Coaching Center&rdquo; to launch your first tenant.
-                    </td>
-                  </tr>
-                ) : (
-                  academies.map((academy) => {
-                    const busy = savingId === academy.id;
-                    const isPaused = academy.status === 'paused';
-                    return (
-                      <tr key={academy.id} className="hover:bg-[#FBFAF7]/80 transition-colors">
-                        <td className="py-3.5 px-4">
-                          <div className="flex items-center gap-3 min-w-[200px]">
-                            <span
-                              className="w-9 h-9 rounded-xl text-white text-xs font-extrabold flex items-center justify-center shrink-0"
-                              style={{ backgroundColor: academy.primaryHex }}
-                            >
-                              {academy.name.slice(0, 2).toUpperCase()}
-                            </span>
-                            <div className="min-w-0">
-                              <p className="font-bold text-[#141816] truncate">{academy.name}</p>
-                              <p className="text-[11px] text-[#5C635F] truncate">
-                                {academy.ownerEmail}
-                              </p>
+                </thead>
+                <tbody
+                  className="divide-y"
+                  style={{ borderColor: 'var(--fernly-border)' }}
+                >
+                  {loading ? (
+                    <tr>
+                      <td
+                        colSpan={7}
+                        className="py-12 text-center"
+                        style={{ color: 'var(--fernly-text-muted)' }}
+                      >
+                        <Loader2
+                          className="w-5 h-5 animate-spin mx-auto mb-2"
+                          style={{ color: 'var(--fernly-accent-text)' }}
+                        />
+                        Loading coaching centers...
+                      </td>
+                    </tr>
+                  ) : filteredAcademies.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={7}
+                        className="py-12 text-center"
+                        style={{ color: 'var(--fernly-text-muted)' }}
+                      >
+                        {academies.length === 0
+                          ? 'No coaching centers yet. Click “Create Coaching Center” to launch your first tenant.'
+                          : 'No coaching centers match the current filter or search query.'}
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredAcademies.map((academy) => {
+                      const busy = savingId === academy.id;
+                      const isPaused = academy.status === 'paused';
+                      return (
+                        <tr
+                          key={academy.id}
+                          className="hover:bg-black/[0.02] dark:hover:bg-white/[0.03] transition-colors"
+                          style={{ borderColor: 'var(--fernly-border)' }}
+                        >
+                          <td className="py-3.5 px-4">
+                            <div className="flex items-center gap-3 min-w-[200px]">
+                              <span
+                                className="w-9 h-9 rounded-full text-white text-xs font-extrabold flex items-center justify-center shrink-0"
+                                style={{ backgroundColor: academy.primaryHex }}
+                              >
+                                {academy.name.slice(0, 2).toUpperCase()}
+                              </span>
+                              <div className="min-w-0">
+                                <p
+                                  className="font-bold truncate"
+                                  style={{ color: 'var(--fernly-text)' }}
+                                >
+                                  {academy.name}
+                                </p>
+                                <p
+                                  className="text-[11px] truncate"
+                                  style={{ color: 'var(--fernly-text-muted)' }}
+                                >
+                                  {academy.ownerEmail}
+                                </p>
+                              </div>
                             </div>
-                          </div>
-                        </td>
-                        <td className="py-3.5 px-4 whitespace-nowrap">
-                          <Link
-                            href={`/c/${academy.slug}`}
-                            target="_blank"
-                            className="inline-flex items-center gap-1 font-mono font-bold text-[#0F5132] hover:underline"
+                          </td>
+                          <td className="py-3.5 px-4 whitespace-nowrap">
+                            <Link
+                              href={`/c/${academy.slug}`}
+                              target="_blank"
+                              className="inline-flex items-center gap-1 font-mono font-bold hover:underline"
+                              style={{ color: 'var(--fernly-accent-text)' }}
+                            >
+                              <span>/c/{academy.slug}</span>
+                              <ExternalLink className="w-3 h-3" />
+                            </Link>
+                            {academy.customDomain && (
+                              <p
+                                className="text-[10px]"
+                                style={{ color: 'var(--fernly-text-muted)' }}
+                              >
+                                {academy.customDomain}
+                              </p>
+                            )}
+                          </td>
+                          <td className="py-3.5 px-4 whitespace-nowrap">
+                            <span
+                              className="inline-flex items-center px-2.5 py-0.5 rounded-full font-bold text-[10px]"
+                              style={{
+                                backgroundColor: 'var(--fernly-canvas)',
+                                color: 'var(--fernly-text)',
+                              }}
+                            >
+                              {PLAN_LABELS[academy.plan]}
+                            </span>
+                            <span
+                              className="ml-1.5 text-[10px] font-semibold"
+                              style={{ color: 'var(--fernly-text-muted)' }}
+                            >
+                              {academy.currency}
+                            </span>
+                          </td>
+                          <td
+                            className="py-3.5 px-4 whitespace-nowrap tabular-nums font-semibold"
+                            style={{ color: 'var(--fernly-text)' }}
                           >
-                            <span>/c/{academy.slug}</span>
-                            <ExternalLink className="w-3 h-3" />
-                          </Link>
-                          {academy.customDomain && (
-                            <p className="text-[10px] text-[#5C635F]">{academy.customDomain}</p>
-                          )}
-                        </td>
-                        <td className="py-3.5 px-4 whitespace-nowrap">
-                          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#F0EFEA] text-[#141816] font-bold text-[10px]">
-                            {PLAN_LABELS[academy.plan]}
-                          </span>
-                          <span className="ml-1.5 text-[10px] font-semibold text-[#5C635F]">
-                            {academy.currency}
-                          </span>
-                        </td>
-                        <td className="py-3.5 px-4 whitespace-nowrap tabular-nums font-semibold">
-                          <span className="inline-flex items-center gap-1">
-                            <Users className="w-3.5 h-3.5 text-[#5C635F]" />
-                            {academy.studentLimit}
-                          </span>
-                        </td>
-                        <td className="py-3.5 px-4 whitespace-nowrap">
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() =>
-                              handleToggle(academy, {
-                                gamesLibraryEnabled: !academy.gamesLibraryEnabled,
-                              })
-                            }
-                            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold border transition-colors cursor-pointer disabled:opacity-50 ${
-                              academy.gamesLibraryEnabled
-                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                                : 'bg-slate-100 text-slate-600 border-slate-200'
-                            }`}
-                          >
-                            <Gamepad2 className="w-3.5 h-3.5" />
-                            <span>{academy.gamesLibraryEnabled ? 'ON' : 'OFF'}</span>
-                          </button>
-                        </td>
-                        <td className="py-3.5 px-4 whitespace-nowrap">
-                          <span
-                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold ${
-                              academy.status === 'active'
-                                ? 'bg-emerald-100 text-emerald-800'
-                                : academy.status === 'trial'
-                                ? 'bg-blue-100 text-blue-800'
-                                : 'bg-amber-100 text-amber-800'
-                            }`}
-                          >
-                            {academy.status.toUpperCase()}
-                          </span>
-                        </td>
-                        <td className="py-3.5 px-4 whitespace-nowrap text-right">
-                          <div className="inline-flex items-center gap-1.5">
+                            <span className="inline-flex items-center gap-1">
+                              <Users
+                                className="w-3.5 h-3.5"
+                                style={{ color: 'var(--fernly-text-muted)' }}
+                              />
+                              {academy.studentLimit}
+                            </span>
+                          </td>
+                          <td className="py-3.5 px-4 whitespace-nowrap">
                             <button
                               type="button"
                               disabled={busy}
                               onClick={() =>
                                 handleToggle(academy, {
-                                  status: isPaused ? 'active' : 'paused',
+                                  gamesLibraryEnabled: !academy.gamesLibraryEnabled,
                                 })
                               }
-                              title={isPaused ? 'Activate center' : 'Pause center'}
-                              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold border cursor-pointer disabled:opacity-50 ${
-                                isPaused
-                                  ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
-                                  : 'border-amber-200 bg-amber-50 text-amber-700'
+                              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold border transition-colors cursor-pointer disabled:opacity-50 ${
+                                academy.gamesLibraryEnabled
+                                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800/60'
+                                  : 'bg-slate-100 text-slate-600 border-slate-200 dark:bg-white/5 dark:text-slate-300 dark:border-white/10'
                               }`}
                             >
-                              {isPaused ? (
-                                <>
-                                  <PlayCircle className="w-3.5 h-3.5" />
-                                  <span>Activate</span>
-                                </>
-                              ) : (
-                                <>
-                                  <PauseCircle className="w-3.5 h-3.5" />
-                                  <span>Pause</span>
-                                </>
-                              )}
+                              <Gamepad2 className="w-3.5 h-3.5" />
+                              <span>{academy.gamesLibraryEnabled ? 'ON' : 'OFF'}</span>
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => openEditDrawer(academy)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold border border-[#E6E4DD] bg-white hover:bg-[#F7F6F3] cursor-pointer"
+                          </td>
+                          <td className="py-3.5 px-4 whitespace-nowrap">
+                            <span
+                              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold ${
+                                academy.status === 'active'
+                                  ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300'
+                                  : academy.status === 'trial'
+                                  ? 'bg-blue-100 text-blue-800 dark:bg-blue-950/50 dark:text-blue-300'
+                                  : 'bg-amber-100 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300'
+                              }`}
                             >
-                              <Pencil className="w-3.5 h-3.5" />
-                              <span>Edit</span>
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
-        </section>
-      </main>
+                              {academy.status.toUpperCase()}
+                            </span>
+                          </td>
+                          <td className="py-3.5 px-4 whitespace-nowrap text-right">
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() =>
+                                  handleToggle(academy, {
+                                    status: isPaused ? 'active' : 'paused',
+                                  })
+                                }
+                                title={isPaused ? 'Activate center' : 'Pause center'}
+                                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold border cursor-pointer disabled:opacity-50 ${
+                                  isPaused
+                                    ? 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800/60 dark:bg-emerald-950/40 dark:text-emerald-300'
+                                    : 'border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-800/60 dark:bg-amber-950/40 dark:text-amber-300'
+                                }`}
+                              >
+                                {isPaused ? (
+                                  <>
+                                    <PlayCircle className="w-3.5 h-3.5" />
+                                    <span>Activate</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <PauseCircle className="w-3.5 h-3.5" />
+                                    <span>Pause</span>
+                                  </>
+                                )}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => openEditDrawer(academy)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold border hover:opacity-85 cursor-pointer"
+                                style={{
+                                  backgroundColor: 'var(--fernly-surface)',
+                                  borderColor: 'var(--fernly-border)',
+                                  color: 'var(--fernly-text)',
+                                }}
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                                <span>Edit</span>
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+      </FernlyShell>
 
       {/* Slide-over Onboarding / Edit Drawer */}
       <AnimatePresence>
@@ -828,22 +1209,36 @@ export default function SuperAdminPage() {
               exit={{ x: '100%' }}
               transition={{ type: 'spring', stiffness: 360, damping: 36 }}
               onSubmit={handleSubmitForm}
-              className="w-full max-w-lg h-full bg-white shadow-2xl flex flex-col"
+              className="w-full max-w-lg h-full shadow-2xl flex flex-col"
+              style={{
+                backgroundColor: 'var(--fernly-surface)',
+                color: 'var(--fernly-text)',
+              }}
             >
-              <div className="px-6 py-4 border-b border-[#EFECE6] flex items-center justify-between gap-3">
+              <div
+                className="px-6 py-4 border-b flex items-center justify-between gap-3"
+                style={{ borderColor: 'var(--fernly-border)' }}
+              >
                 <div>
-                  <h2 className="text-base font-extrabold text-[#141816]">
+                  <h2 className="text-base font-extrabold">
                     {form.id ? 'Edit Coaching Center' : 'Create New Coaching Center'}
                   </h2>
-                  <p className="text-[11px] text-[#5C635F]">
-                    Instant white-label portal at <code className="font-mono">/c/{slugifyInput(form.slug || form.name) || 'your-center'}</code>
+                  <p className="text-[11px]" style={{ color: 'var(--fernly-text-muted)' }}>
+                    Instant white-label portal at{' '}
+                    <code className="font-mono">
+                      /c/{slugifyInput(form.slug || form.name) || 'your-center'}
+                    </code>
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => setDrawerOpen(false)}
                   aria-label="Close drawer"
-                  className="p-2 rounded-full border border-[#E6E4DD] hover:bg-[#F7F6F3] cursor-pointer"
+                  className="p-2 rounded-full border hover:opacity-80 cursor-pointer"
+                  style={{
+                    borderColor: 'var(--fernly-border)',
+                    backgroundColor: 'var(--fernly-canvas)',
+                  }}
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -851,14 +1246,14 @@ export default function SuperAdminPage() {
 
               <div className="flex-1 overflow-y-auto px-6 py-5 space-y-4 text-xs">
                 {formError && (
-                  <div className="rounded-xl border border-rose-200 bg-rose-50 text-rose-700 px-3.5 py-2.5 font-semibold">
+                  <div className="rounded-xl border border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-800/60 dark:bg-rose-950/40 dark:text-rose-200 px-3.5 py-2.5 font-semibold">
                     {formError}
                   </div>
                 )}
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <label className="space-y-1 sm:col-span-2">
-                    <span className="font-bold text-[#141816]">Academy Name *</span>
+                    <span className="font-bold">Academy Name *</span>
                     <input
                       type="text"
                       required
@@ -872,12 +1267,17 @@ export default function SuperAdminPage() {
                           slug: slugTouched || prev.id ? prev.slug : slugifyInput(val),
                         }));
                       }}
-                      className="w-full rounded-xl border border-[#E6E4DD] px-3 py-2.5 text-xs focus:outline-none focus:ring-2 focus:ring-[#0F5132]"
+                      className="w-full rounded-xl border px-3 py-2.5 text-xs focus:outline-none focus:ring-2 focus:ring-[var(--fernly-accent)]"
+                      style={{
+                        backgroundColor: 'var(--fernly-canvas)',
+                        borderColor: 'var(--fernly-border)',
+                        color: 'var(--fernly-text)',
+                      }}
                     />
                   </label>
 
                   <label className="space-y-1">
-                    <span className="font-bold text-[#141816]">Portal Slug *</span>
+                    <span className="font-bold">Portal Slug *</span>
                     <input
                       type="text"
                       required
@@ -888,46 +1288,68 @@ export default function SuperAdminPage() {
                         setSlugTouched(true);
                         setForm((prev) => ({ ...prev, slug: slugifyInput(e.target.value) }));
                       }}
-                      className="w-full rounded-xl border border-[#E6E4DD] px-3 py-2.5 font-mono text-xs disabled:bg-[#F7F6F3] focus:outline-none focus:ring-2 focus:ring-[#0F5132]"
+                      className="w-full rounded-xl border px-3 py-2.5 font-mono text-xs disabled:opacity-60 focus:outline-none focus:ring-2 focus:ring-[var(--fernly-accent)]"
+                      style={{
+                        backgroundColor: 'var(--fernly-canvas)',
+                        borderColor: 'var(--fernly-border)',
+                        color: 'var(--fernly-text)',
+                      }}
                     />
                   </label>
 
                   <label className="space-y-1">
-                    <span className="font-bold text-[#141816]">Owner Admin Email *</span>
+                    <span className="font-bold">Owner Admin Email *</span>
                     <input
                       type="email"
                       required
                       placeholder="owner@sunriseenglish.in"
                       value={form.ownerEmail}
                       onChange={(e) => setForm((prev) => ({ ...prev, ownerEmail: e.target.value }))}
-                      className="w-full rounded-xl border border-[#E6E4DD] px-3 py-2.5 text-xs focus:outline-none focus:ring-2 focus:ring-[#0F5132]"
+                      className="w-full rounded-xl border px-3 py-2.5 text-xs focus:outline-none focus:ring-2 focus:ring-[var(--fernly-accent)]"
+                      style={{
+                        backgroundColor: 'var(--fernly-canvas)',
+                        borderColor: 'var(--fernly-border)',
+                        color: 'var(--fernly-text)',
+                      }}
                     />
                   </label>
                 </div>
 
                 <label className="block space-y-1">
-                  <span className="font-bold text-[#141816]">Tagline</span>
+                  <span className="font-bold">Tagline</span>
                   <input
                     type="text"
                     value={form.tagline}
                     onChange={(e) => setForm((prev) => ({ ...prev, tagline: e.target.value }))}
-                    className="w-full rounded-xl border border-[#E6E4DD] px-3 py-2.5 text-xs focus:outline-none focus:ring-2 focus:ring-[#0F5132]"
+                    className="w-full rounded-xl border px-3 py-2.5 text-xs focus:outline-none focus:ring-2 focus:ring-[var(--fernly-accent)]"
+                    style={{
+                      backgroundColor: 'var(--fernly-canvas)',
+                      borderColor: 'var(--fernly-border)',
+                      color: 'var(--fernly-text)',
+                    }}
                   />
                 </label>
 
                 <div className="space-y-1.5">
-                  <span className="font-bold text-[#141816] block">Brand Theme Color</span>
+                  <span className="font-bold block">Brand Theme Color</span>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                     {ACCENT_OPTIONS.map((opt) => (
                       <button
                         key={opt.value}
                         type="button"
                         onClick={() => setForm((prev) => ({ ...prev, accentColor: opt.value }))}
-                        className={`flex items-center gap-2 px-3 py-2 rounded-xl border text-[11px] font-bold cursor-pointer ${
-                          form.accentColor === opt.value
-                            ? 'border-[#141816] bg-[#FBFAF7]'
-                            : 'border-[#E6E4DD] bg-white'
-                        }`}
+                        className="flex items-center gap-2 px-3 py-2 rounded-xl border text-[11px] font-bold cursor-pointer"
+                        style={{
+                          backgroundColor:
+                            form.accentColor === opt.value
+                              ? 'var(--fernly-accent-soft)'
+                              : 'var(--fernly-canvas)',
+                          borderColor:
+                            form.accentColor === opt.value
+                              ? opt.hex
+                              : 'var(--fernly-border)',
+                          color: 'var(--fernly-text)',
+                        }}
                       >
                         <span
                           className="w-4 h-4 rounded-full shrink-0"
@@ -941,13 +1363,18 @@ export default function SuperAdminPage() {
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <label className="space-y-1">
-                    <span className="font-bold text-[#141816]">Plan</span>
+                    <span className="font-bold">Plan</span>
                     <select
                       value={form.plan}
                       onChange={(e) =>
                         setForm((prev) => ({ ...prev, plan: e.target.value as AcademyPlan }))
                       }
-                      className="w-full rounded-xl border border-[#E6E4DD] px-3 py-2.5 text-xs bg-white"
+                      className="w-full rounded-xl border px-3 py-2.5 text-xs"
+                      style={{
+                        backgroundColor: 'var(--fernly-canvas)',
+                        borderColor: 'var(--fernly-border)',
+                        color: 'var(--fernly-text)',
+                      }}
                     >
                       <option value="starter">Starter</option>
                       <option value="pro">Pro Plan</option>
@@ -957,7 +1384,7 @@ export default function SuperAdminPage() {
                   </label>
 
                   <label className="space-y-1">
-                    <span className="font-bold text-[#141816]">Currency</span>
+                    <span className="font-bold">Currency</span>
                     <select
                       value={form.currency}
                       onChange={(e) =>
@@ -966,7 +1393,12 @@ export default function SuperAdminPage() {
                           currency: e.target.value as AcademyCurrency,
                         }))
                       }
-                      className="w-full rounded-xl border border-[#E6E4DD] px-3 py-2.5 text-xs bg-white"
+                      className="w-full rounded-xl border px-3 py-2.5 text-xs"
+                      style={{
+                        backgroundColor: 'var(--fernly-canvas)',
+                        borderColor: 'var(--fernly-border)',
+                        color: 'var(--fernly-text)',
+                      }}
                     >
                       <option value="INR">INR (₹)</option>
                       <option value="USD">USD ($)</option>
@@ -977,7 +1409,7 @@ export default function SuperAdminPage() {
                   </label>
 
                   <label className="space-y-1">
-                    <span className="font-bold text-[#141816]">Student Limit</span>
+                    <span className="font-bold">Student Limit</span>
                     <input
                       type="number"
                       min={10}
@@ -989,69 +1421,99 @@ export default function SuperAdminPage() {
                           studentLimit: Number(e.target.value) || 200,
                         }))
                       }
-                      className="w-full rounded-xl border border-[#E6E4DD] px-3 py-2.5 text-xs tabular-nums"
+                      className="w-full rounded-xl border px-3 py-2.5 text-xs tabular-nums"
+                      style={{
+                        backgroundColor: 'var(--fernly-canvas)',
+                        borderColor: 'var(--fernly-border)',
+                        color: 'var(--fernly-text)',
+                      }}
                     />
                   </label>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <label className="space-y-1">
-                    <span className="font-bold text-[#141816]">Founder / Director</span>
+                    <span className="font-bold">Founder / Director</span>
                     <input
                       type="text"
                       placeholder="e.g., Anita Sharma"
                       value={form.founderName}
                       onChange={(e) => setForm((prev) => ({ ...prev, founderName: e.target.value }))}
-                      className="w-full rounded-xl border border-[#E6E4DD] px-3 py-2.5 text-xs"
+                      className="w-full rounded-xl border px-3 py-2.5 text-xs"
+                      style={{
+                        backgroundColor: 'var(--fernly-canvas)',
+                        borderColor: 'var(--fernly-border)',
+                        color: 'var(--fernly-text)',
+                      }}
                     />
                   </label>
 
                   <label className="space-y-1">
-                    <span className="font-bold text-[#141816]">Helpline Phone</span>
+                    <span className="font-bold">Helpline Phone</span>
                     <input
                       type="text"
                       placeholder="e.g., 9876543210"
                       value={form.helpline}
                       onChange={(e) => setForm((prev) => ({ ...prev, helpline: e.target.value }))}
-                      className="w-full rounded-xl border border-[#E6E4DD] px-3 py-2.5 text-xs"
+                      className="w-full rounded-xl border px-3 py-2.5 text-xs"
+                      style={{
+                        backgroundColor: 'var(--fernly-canvas)',
+                        borderColor: 'var(--fernly-border)',
+                        color: 'var(--fernly-text)',
+                      }}
                     />
                   </label>
 
                   <label className="space-y-1 sm:col-span-2">
-                    <span className="font-bold text-[#141816]">Campus Address / City</span>
+                    <span className="font-bold">Campus Address / City</span>
                     <input
                       type="text"
                       placeholder="e.g., Sector-18, Noida"
                       value={form.location}
                       onChange={(e) => setForm((prev) => ({ ...prev, location: e.target.value }))}
-                      className="w-full rounded-xl border border-[#E6E4DD] px-3 py-2.5 text-xs"
+                      className="w-full rounded-xl border px-3 py-2.5 text-xs"
+                      style={{
+                        backgroundColor: 'var(--fernly-canvas)',
+                        borderColor: 'var(--fernly-border)',
+                        color: 'var(--fernly-text)',
+                      }}
                     />
                   </label>
 
                   <label className="space-y-1">
-                    <span className="font-bold text-[#141816]">Center UPI ID (optional)</span>
+                    <span className="font-bold">Center UPI ID (optional)</span>
                     <input
                       type="text"
                       placeholder="center@ybl"
                       value={form.upiId}
                       onChange={(e) => setForm((prev) => ({ ...prev, upiId: e.target.value }))}
-                      className="w-full rounded-xl border border-[#E6E4DD] px-3 py-2.5 font-mono text-xs"
+                      className="w-full rounded-xl border px-3 py-2.5 font-mono text-xs"
+                      style={{
+                        backgroundColor: 'var(--fernly-canvas)',
+                        borderColor: 'var(--fernly-border)',
+                        color: 'var(--fernly-text)',
+                      }}
                     />
                   </label>
 
                   <label className="space-y-1">
-                    <span className="font-bold text-[#141816]">UPI Payee Name</span>
+                    <span className="font-bold">UPI Payee Name</span>
                     <input
                       type="text"
                       placeholder="Account holder name"
                       value={form.upiPayee}
                       onChange={(e) => setForm((prev) => ({ ...prev, upiPayee: e.target.value }))}
-                      className="w-full rounded-xl border border-[#E6E4DD] px-3 py-2.5 text-xs"
+                      className="w-full rounded-xl border px-3 py-2.5 text-xs"
+                      style={{
+                        backgroundColor: 'var(--fernly-canvas)',
+                        borderColor: 'var(--fernly-border)',
+                        color: 'var(--fernly-text)',
+                      }}
                     />
                   </label>
 
                   <label className="space-y-1 sm:col-span-2">
-                    <span className="font-bold text-[#141816]">Custom Domain (White-Label optional)</span>
+                    <span className="font-bold">Custom Domain (White-Label optional)</span>
                     <input
                       type="text"
                       placeholder="portal.sunriseenglish.in"
@@ -1059,16 +1521,27 @@ export default function SuperAdminPage() {
                       onChange={(e) =>
                         setForm((prev) => ({ ...prev, customDomain: e.target.value }))
                       }
-                      className="w-full rounded-xl border border-[#E6E4DD] px-3 py-2.5 font-mono text-xs"
+                      className="w-full rounded-xl border px-3 py-2.5 font-mono text-xs"
+                      style={{
+                        backgroundColor: 'var(--fernly-canvas)',
+                        borderColor: 'var(--fernly-border)',
+                        color: 'var(--fernly-text)',
+                      }}
                     />
                   </label>
                 </div>
 
                 <div className="pt-2 space-y-2.5">
-                  <label className="flex items-center justify-between gap-3 rounded-xl border border-[#E6E4DD] bg-[#FBFAF7] p-3 cursor-pointer">
+                  <label
+                    className="flex items-center justify-between gap-3 rounded-xl border p-3 cursor-pointer"
+                    style={{
+                      backgroundColor: 'var(--fernly-canvas)',
+                      borderColor: 'var(--fernly-border)',
+                    }}
+                  >
                     <div>
-                      <p className="font-bold text-[#141816]">Unlock 160+ Shared ESL Games</p>
-                      <p className="text-[11px] text-[#5C635F]">
+                      <p className="font-bold">Unlock 160+ Shared ESL Games</p>
+                      <p className="text-[11px]" style={{ color: 'var(--fernly-text-muted)' }}>
                         Give this coaching center access to the global interactive games library.
                       </p>
                     </div>
@@ -1082,10 +1555,16 @@ export default function SuperAdminPage() {
                     />
                   </label>
 
-                  <label className="flex items-center justify-between gap-3 rounded-xl border border-[#E6E4DD] bg-[#FBFAF7] p-3 cursor-pointer">
+                  <label
+                    className="flex items-center justify-between gap-3 rounded-xl border p-3 cursor-pointer"
+                    style={{
+                      backgroundColor: 'var(--fernly-canvas)',
+                      borderColor: 'var(--fernly-border)',
+                    }}
+                  >
                     <div>
-                      <p className="font-bold text-[#141816]">Enable 1-Tap WhatsApp Alerts</p>
-                      <p className="text-[11px] text-[#5C635F]">
+                      <p className="font-bold">Enable 1-Tap WhatsApp Alerts</p>
+                      <p className="text-[11px]" style={{ color: 'var(--fernly-text-muted)' }}>
                         Allow faculty to send branded absent, progress &amp; fee reminders.
                       </p>
                     </div>
@@ -1101,18 +1580,26 @@ export default function SuperAdminPage() {
                 </div>
               </div>
 
-              <div className="px-6 py-4 border-t border-[#EFECE6] bg-[#FBFAF7] flex items-center justify-end gap-2.5">
+              <div
+                className="px-6 py-4 border-t flex items-center justify-end gap-2.5"
+                style={{
+                  borderColor: 'var(--fernly-border)',
+                  backgroundColor: 'var(--fernly-canvas)',
+                }}
+              >
                 <button
                   type="button"
                   onClick={() => setDrawerOpen(false)}
-                  className="px-4 py-2.5 rounded-full text-xs font-bold text-[#5C635F] hover:text-[#141816] cursor-pointer"
+                  className="px-4 py-2.5 rounded-full text-xs font-bold hover:opacity-80 cursor-pointer"
+                  style={{ color: 'var(--fernly-text-muted)' }}
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#0F5132] hover:bg-[#0A3622] text-white text-xs font-bold cursor-pointer disabled:opacity-60"
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full text-white text-xs font-bold hover:opacity-95 cursor-pointer disabled:opacity-60"
+                  style={{ backgroundColor: 'var(--fernly-accent)' }}
                 >
                   {submitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                   <span>{form.id ? 'Save Changes' : 'Launch Center Now'}</span>
@@ -1122,6 +1609,6 @@ export default function SuperAdminPage() {
           </motion.div>
         )}
       </AnimatePresence>
-    </div>
+    </>
   );
 }
