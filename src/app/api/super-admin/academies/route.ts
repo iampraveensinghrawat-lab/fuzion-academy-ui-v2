@@ -14,7 +14,12 @@ import {
   provisionAcademyOwnerAccount,
   type OwnerAccountProvisionResult,
 } from '@/lib/ownerAccountProvisioner';
-import { listSubscriptionPlans, writeSuperAdminAuditLog } from '@/lib/saasPlatformStore';
+import {
+  listSubscriptionPlans,
+  upsertAcademyFeatureFlags,
+  writeSuperAdminAuditLog,
+  type PlanFeatureDefaults,
+} from '@/lib/saasPlatformStore';
 import { getAllAcademiesUsageMap } from '@/lib/quotaGuard';
 
 export const dynamic = 'force-dynamic';
@@ -88,7 +93,9 @@ export async function POST(req: NextRequest) {
   if (!auth.ok) return auth.response;
 
   try {
-    const body = (await req.json()) as Partial<CreateAcademyInput>;
+    const body = (await req.json()) as Partial<CreateAcademyInput> & {
+      features?: Partial<PlanFeatureDefaults>;
+    };
     if (!body?.name || !body?.ownerEmail) {
       return NextResponse.json(
         { error: 'Academy name and owner email are required.' },
@@ -105,6 +112,11 @@ export async function POST(req: NextRequest) {
       customDomain: typeof body.customDomain === 'string' ? body.customDomain : null,
       logoUrl: typeof body.logoUrl === 'string' ? body.logoUrl : null,
       accentColor: body.accentColor,
+      primaryHex: typeof body.primaryHex === 'string' ? body.primaryHex : undefined,
+      secondaryHex: typeof body.secondaryHex === 'string' ? body.secondaryHex : undefined,
+      textHex: typeof body.textHex === 'string' ? body.textHex : undefined,
+      canEditBranding:
+        typeof body.canEditBranding === 'boolean' ? body.canEditBranding : false,
       location: typeof body.location === 'string' ? body.location : undefined,
       helpline: typeof body.helpline === 'string' ? body.helpline : undefined,
       whatsappNumber: typeof body.whatsappNumber === 'string' ? body.whatsappNumber : undefined,
@@ -124,13 +136,30 @@ export async function POST(req: NextRequest) {
         typeof body.teacherLimit === 'number' ? body.teacherLimit : Number(body.teacherLimit) || 10,
       planId: typeof body.planId === 'string' ? body.planId : null,
       gamesLibraryEnabled:
-        typeof body.gamesLibraryEnabled === 'boolean' ? body.gamesLibraryEnabled : true,
+        typeof body.features?.games_library_enabled === 'boolean'
+          ? body.features.games_library_enabled
+          : typeof body.gamesLibraryEnabled === 'boolean'
+            ? body.gamesLibraryEnabled
+            : true,
       whatsappAlertsEnabled:
-        typeof body.whatsappAlertsEnabled === 'boolean' ? body.whatsappAlertsEnabled : true,
+        typeof body.features?.whatsapp_alerts_enabled === 'boolean'
+          ? body.features.whatsapp_alerts_enabled
+          : typeof body.whatsappAlertsEnabled === 'boolean'
+            ? body.whatsappAlertsEnabled
+            : true,
     });
 
     if (!result.ok) {
       return NextResponse.json({ error: result.error }, { status: result.status });
+    }
+
+    if (body.features && typeof body.features === 'object') {
+      await upsertAcademyFeatureFlags(result.academy.id, body.features).catch(() => {});
+    } else {
+      await upsertAcademyFeatureFlags(result.academy.id, {
+        games_library_enabled: result.academy.gamesLibraryEnabled,
+        whatsapp_alerts_enabled: result.academy.whatsappAlertsEnabled,
+      }).catch(() => {});
     }
 
     let ownerAccount: OwnerAccountProvisionResult | null = null;
@@ -154,18 +183,49 @@ export async function PATCH(req: NextRequest) {
   if (!auth.ok) return auth.response;
 
   try {
-    const body = (await req.json()) as Partial<UpdateAcademyInput>;
+    const body = (await req.json()) as Partial<UpdateAcademyInput> & {
+      features?: Partial<PlanFeatureDefaults>;
+    };
     if (!body?.id || typeof body.id !== 'string') {
       return NextResponse.json({ error: 'Academy id is required.' }, { status: 400 });
     }
 
+    const { features: featurePatch, ...academyPatch } = body;
     const result = await updateAcademy({
-      ...(body as UpdateAcademyInput),
+      ...(academyPatch as UpdateAcademyInput),
       id: body.id,
+      ...(typeof featurePatch?.games_library_enabled === 'boolean'
+        ? { gamesLibraryEnabled: featurePatch.games_library_enabled }
+        : {}),
+      ...(typeof featurePatch?.whatsapp_alerts_enabled === 'boolean'
+        ? { whatsappAlertsEnabled: featurePatch.whatsapp_alerts_enabled }
+        : {}),
     });
 
     if (!result.ok) {
       return NextResponse.json({ error: result.error }, { status: result.status });
+    }
+
+    if (featurePatch && typeof featurePatch === 'object') {
+      await upsertAcademyFeatureFlags(result.academy.id, featurePatch).catch(() => {});
+      await writeSuperAdminAuditLog({
+        actorEmail: auth.session.email,
+        academyId: result.academy.id,
+        action: 'UPDATE_FEATURE_FLAGS',
+        details: { slug: result.academy.slug, patch: featurePatch },
+      });
+    } else if (
+      typeof body.gamesLibraryEnabled === 'boolean' ||
+      typeof body.whatsappAlertsEnabled === 'boolean'
+    ) {
+      await upsertAcademyFeatureFlags(result.academy.id, {
+        ...(typeof body.gamesLibraryEnabled === 'boolean'
+          ? { games_library_enabled: body.gamesLibraryEnabled }
+          : {}),
+        ...(typeof body.whatsappAlertsEnabled === 'boolean'
+          ? { whatsapp_alerts_enabled: body.whatsappAlertsEnabled }
+          : {}),
+      }).catch(() => {});
     }
 
     return NextResponse.json({ academy: result.academy, storageMode: result.storageMode });

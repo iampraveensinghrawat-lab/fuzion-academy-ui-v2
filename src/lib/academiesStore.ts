@@ -123,6 +123,18 @@ export const ACCENT_HEX_MAP: Record<AcademyAccent, string> = {
   ember: '#9A3412',
 };
 
+const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+
+export function isValidHex(raw: unknown): raw is string {
+  return typeof raw === 'string' && HEX_COLOR_RE.test(raw.trim());
+}
+
+export function normalizeHex(raw: unknown, fallback: string): string {
+  if (typeof raw !== 'string') return fallback;
+  const trimmed = raw.trim();
+  return HEX_COLOR_RE.test(trimmed) ? trimmed.toUpperCase() : fallback;
+}
+
 const RESERVED_SLUGS = new Set([
   'admin',
   'api',
@@ -482,7 +494,7 @@ export async function createAcademy(
     ownerEmail,
     logoUrl: input.logoUrl?.trim() || null,
     accentColor,
-    primaryHex: ACCENT_HEX_MAP[accentColor],
+    primaryHex: normalizeHex(input.primaryHex, ACCENT_HEX_MAP[accentColor]),
     location: input.location?.trim() || '',
     helpline,
     whatsappNumber,
@@ -503,8 +515,8 @@ export async function createAcademy(
       typeof input.teacherLimit === 'number' && Number.isFinite(input.teacherLimit) && input.teacherLimit > 0
         ? Math.round(input.teacherLimit)
         : 10,
-    secondaryHex: input.secondaryHex?.trim() || '#082F1E',
-    textHex: input.textHex?.trim() || '#141816',
+    secondaryHex: normalizeHex(input.secondaryHex, '#082F1E'),
+    textHex: normalizeHex(input.textHex, '#141816'),
     canEditBranding: Boolean(input.canEditBranding),
     subscriptionEndsAt: input.subscriptionEndsAt ?? null,
     gracePeriodDays:
@@ -612,7 +624,12 @@ export async function updateAcademy(
       input.customDomain !== undefined ? input.customDomain?.trim().toLowerCase() || null : current.customDomain,
     logoUrl: input.logoUrl !== undefined ? input.logoUrl?.trim() || null : current.logoUrl,
     accentColor: nextAccent,
-    primaryHex: ACCENT_HEX_MAP[nextAccent],
+    primaryHex:
+      input.primaryHex !== undefined && isValidHex(input.primaryHex)
+        ? normalizeHex(input.primaryHex, ACCENT_HEX_MAP[nextAccent])
+        : input.accentColor && input.accentColor !== current.accentColor
+          ? ACCENT_HEX_MAP[nextAccent]
+          : current.primaryHex || ACCENT_HEX_MAP[nextAccent],
     location: input.location !== undefined ? input.location.trim() : current.location,
     helpline: input.helpline !== undefined ? input.helpline.trim() : current.helpline,
     whatsappNumber:
@@ -641,8 +658,14 @@ export async function updateAcademy(
       typeof input.teacherLimit === 'number' && Number.isFinite(input.teacherLimit) && input.teacherLimit > 0
         ? Math.round(input.teacherLimit)
         : current.teacherLimit ?? 10,
-    secondaryHex: input.secondaryHex !== undefined ? input.secondaryHex.trim() || '#082F1E' : current.secondaryHex ?? '#082F1E',
-    textHex: input.textHex !== undefined ? input.textHex.trim() || '#141816' : current.textHex ?? '#141816',
+    secondaryHex:
+      input.secondaryHex !== undefined
+        ? normalizeHex(input.secondaryHex, current.secondaryHex ?? '#082F1E')
+        : current.secondaryHex ?? '#082F1E',
+    textHex:
+      input.textHex !== undefined
+        ? normalizeHex(input.textHex, current.textHex ?? '#141816')
+        : current.textHex ?? '#141816',
     canEditBranding:
       typeof input.canEditBranding === 'boolean' ? input.canEditBranding : Boolean(current.canEditBranding),
     subscriptionEndsAt:

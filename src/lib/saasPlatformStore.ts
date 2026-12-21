@@ -81,6 +81,7 @@ const PLANS_JSON_PATH = 'system/saas-plans.json';
 const SETTINGS_JSON_PATH = 'system/saas-platform-settings.json';
 const PAYMENTS_JSON_PATH = 'system/saas-payments.json';
 const AUDIT_JSON_PATH = 'system/saas-audit-logs.json';
+const FEATURE_FLAGS_JSON_PATH = 'system/saas-feature-flags.json';
 
 function isMissingRelation(error: { code?: string; message?: string } | null | undefined): boolean {
   if (!error) return false;
@@ -726,4 +727,133 @@ export async function listSuperAdminAuditLogs(
   }
   const res = await readPrivateJson<SuperAdminAuditLogRecord[]>(AUDIT_JSON_PATH);
   return res.ok && Array.isArray(res.data) ? res.data.slice(0, limit) : [];
+}
+
+function mapFeatureFlagsRow(row: Record<string, unknown>): PlanFeatureDefaults {
+  return {
+    portal_access_enabled: row.portal_access_enabled !== false,
+    ai_speaking_coach_enabled: row.ai_speaking_coach_enabled !== false,
+    games_library_enabled: row.games_library_enabled !== false,
+    parent_portal_enabled: row.parent_portal_enabled !== false,
+    online_classes_enabled: row.online_classes_enabled !== false,
+    admissions_test_enabled: row.admissions_test_enabled !== false,
+    whatsapp_alerts_enabled: row.whatsapp_alerts_enabled !== false,
+    ai_crm_enabled: row.ai_crm_enabled !== false,
+  };
+}
+
+export async function getAcademyFeatureFlags(
+  academyId: string
+): Promise<PlanFeatureDefaults> {
+  const cleanId = academyId.trim();
+  if (!cleanId) return { ...DEFAULT_FEATURES };
+
+  if (isSupabaseServerConfigured) {
+    const { data, error } = await supabaseServer
+      .from('academy_feature_flags')
+      .select('*')
+      .eq('academy_id', cleanId)
+      .maybeSingle();
+
+    if (!error && data) {
+      return mapFeatureFlagsRow(data as Record<string, unknown>);
+    }
+
+    if (!error && !data) {
+      const { data: acad } = await supabaseServer
+        .from('academies')
+        .select('games_library_enabled, whatsapp_alerts_enabled')
+        .eq('id', cleanId)
+        .maybeSingle();
+      if (acad) {
+        return {
+          ...DEFAULT_FEATURES,
+          games_library_enabled: acad.games_library_enabled !== false,
+          whatsapp_alerts_enabled: acad.whatsapp_alerts_enabled !== false,
+        };
+      }
+    }
+
+    if (error && !isMissingRelation(error)) {
+      console.error('[saasPlatformStore] getAcademyFeatureFlags error:', error.message);
+    }
+  }
+
+  const res = await readPrivateJson<Record<string, Partial<PlanFeatureDefaults>>>(
+    FEATURE_FLAGS_JSON_PATH
+  );
+  if (res.ok && res.data && res.data[cleanId]) {
+    return { ...DEFAULT_FEATURES, ...res.data[cleanId] };
+  }
+  return { ...DEFAULT_FEATURES };
+}
+
+export async function upsertAcademyFeatureFlags(
+  academyId: string,
+  patch: Partial<PlanFeatureDefaults>
+): Promise<PlanFeatureDefaults> {
+  const cleanId = academyId.trim();
+  const current = await getAcademyFeatureFlags(cleanId);
+  const next: PlanFeatureDefaults = {
+    portal_access_enabled:
+      typeof patch.portal_access_enabled === 'boolean'
+        ? patch.portal_access_enabled
+        : current.portal_access_enabled,
+    ai_speaking_coach_enabled:
+      typeof patch.ai_speaking_coach_enabled === 'boolean'
+        ? patch.ai_speaking_coach_enabled
+        : current.ai_speaking_coach_enabled,
+    games_library_enabled:
+      typeof patch.games_library_enabled === 'boolean'
+        ? patch.games_library_enabled
+        : current.games_library_enabled,
+    parent_portal_enabled:
+      typeof patch.parent_portal_enabled === 'boolean'
+        ? patch.parent_portal_enabled
+        : current.parent_portal_enabled,
+    online_classes_enabled:
+      typeof patch.online_classes_enabled === 'boolean'
+        ? patch.online_classes_enabled
+        : current.online_classes_enabled,
+    admissions_test_enabled:
+      typeof patch.admissions_test_enabled === 'boolean'
+        ? patch.admissions_test_enabled
+        : current.admissions_test_enabled,
+    whatsapp_alerts_enabled:
+      typeof patch.whatsapp_alerts_enabled === 'boolean'
+        ? patch.whatsapp_alerts_enabled
+        : current.whatsapp_alerts_enabled,
+    ai_crm_enabled:
+      typeof patch.ai_crm_enabled === 'boolean'
+        ? patch.ai_crm_enabled
+        : current.ai_crm_enabled,
+  };
+
+  if (isSupabaseServerConfigured) {
+    const { error } = await supabaseServer.from('academy_feature_flags').upsert({
+      academy_id: cleanId,
+      ...next,
+    });
+
+    await supabaseServer
+      .from('academies')
+      .update({
+        games_library_enabled: next.games_library_enabled,
+        whatsapp_alerts_enabled: next.whatsapp_alerts_enabled,
+      })
+      .eq('id', cleanId);
+
+    if (!error) return next;
+    if (!isMissingRelation(error)) {
+      console.error('[saasPlatformStore] upsertAcademyFeatureFlags error:', error.message);
+    }
+  }
+
+  const res = await readPrivateJson<Record<string, PlanFeatureDefaults>>(
+    FEATURE_FLAGS_JSON_PATH
+  );
+  const map = res.ok && res.data && typeof res.data === 'object' ? res.data : {};
+  map[cleanId] = next;
+  await writePrivateJson(FEATURE_FLAGS_JSON_PATH, map).catch(() => {});
+  return next;
 }

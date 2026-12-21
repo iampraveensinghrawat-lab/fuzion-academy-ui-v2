@@ -22,19 +22,40 @@ import {
   Users,
 } from 'lucide-react';
 import type { PublicAcademyProfile } from '@/lib/academiesStore';
+import type { PlanFeatureDefaults } from '@/lib/saasPlatformStore';
+
+const FALLBACK_FEATURES: PlanFeatureDefaults = {
+  portal_access_enabled: true,
+  ai_speaking_coach_enabled: true,
+  games_library_enabled: true,
+  parent_portal_enabled: true,
+  online_classes_enabled: true,
+  admissions_test_enabled: true,
+  whatsapp_alerts_enabled: true,
+  ai_crm_enabled: true,
+};
 
 interface TenantPortalClientProps {
   slug: string;
   initialAcademy?: PublicAcademyProfile | null;
+  initialFeatures?: PlanFeatureDefaults | null;
 }
 
 export default function TenantPortalClient({
   slug,
   initialAcademy,
+  initialFeatures,
 }: TenantPortalClientProps) {
   const hasInitial = initialAcademy !== undefined;
   const [academy, setAcademy] = useState<PublicAcademyProfile | null>(
     initialAcademy ?? null
+  );
+  const [features, setFeatures] = useState<PlanFeatureDefaults>(
+    initialFeatures ?? {
+      ...FALLBACK_FEATURES,
+      games_library_enabled: initialAcademy?.gamesLibraryEnabled !== false,
+      whatsapp_alerts_enabled: initialAcademy?.whatsappAlertsEnabled !== false,
+    }
   );
   const [loading, setLoading] = useState(!hasInitial);
   const [notFound, setNotFound] = useState(hasInitial && initialAcademy === null);
@@ -65,6 +86,9 @@ export default function TenantPortalClient({
         const data = await res.json();
         if (data?.academy) {
           setAcademy(data.academy as PublicAcademyProfile);
+          if (data.features && typeof data.features === 'object') {
+            setFeatures({ ...FALLBACK_FEATURES, ...data.features });
+          }
           try {
             window.sessionStorage.setItem('fa_active_academy_slug', data.academy.slug);
           } catch {
@@ -87,9 +111,20 @@ export default function TenantPortalClient({
   }, [slug, hasInitial]);
 
   useEffect(() => {
-    if (!academy?.accentColor) return;
-    document.documentElement.dataset.accent = academy.accentColor;
-  }, [academy?.accentColor]);
+    if (!academy) return;
+    if (academy.accentColor) {
+      document.documentElement.dataset.accent = academy.accentColor;
+    }
+    if (academy.primaryHex) {
+      document.documentElement.style.setProperty('--brand-primary', academy.primaryHex);
+    }
+    if (academy.secondaryHex) {
+      document.documentElement.style.setProperty('--brand-secondary', academy.secondaryHex);
+    }
+    if (academy.textHex) {
+      document.documentElement.style.setProperty('--brand-text', academy.textHex);
+    }
+  }, [academy]);
 
   if (loading) {
     return (
@@ -121,14 +156,20 @@ export default function TenantPortalClient({
     );
   }
 
-  if (academy.status === 'paused') {
+  if (academy.status === 'paused' || !features.portal_access_enabled) {
     return (
       <main className="min-h-screen flex items-center justify-center bg-[#F7F6F3] text-[#141816] p-6">
         <div className="max-w-md w-full rounded-3xl border border-amber-200 bg-white p-8 text-center space-y-4 shadow-sm">
           <PauseCircle className="w-10 h-10 text-amber-600 mx-auto" />
-          <h1 className="text-xl font-extrabold">{academy.name}</h1>
+          <h1 className="text-xl font-extrabold">
+            {!features.portal_access_enabled
+              ? 'Portal Temporarily Disabled'
+              : academy.name}
+          </h1>
           <p className="text-xs text-[#5C635F] leading-relaxed">
-            This portal is temporarily paused by the platform administrator. Please contact the academy office directly for assistance.
+            {!features.portal_access_enabled
+              ? `${academy.name}'s student portal is temporarily disabled by the platform administrator. Please contact the academy office for assistance.`
+              : 'This portal is temporarily paused by the platform administrator. Please contact the academy office directly for assistance.'}
           </p>
           {academy.helpline && (
             <a
@@ -145,6 +186,10 @@ export default function TenantPortalClient({
   }
 
   const brand = academy.primaryHex || '#0F5132';
+  const brandText = academy.textHex || '#141816';
+  const gamesEnabled = features.games_library_enabled && academy.gamesLibraryEnabled;
+  const whatsappAlertsEnabled =
+    features.whatsapp_alerts_enabled && academy.whatsappAlertsEnabled;
   const whatsappUrl = academy.whatsappNumber
     ? `https://wa.me/${academy.whatsappNumber.replace(/\D/g, '')}`
     : '';
@@ -169,7 +214,7 @@ export default function TenantPortalClient({
   };
 
   return (
-    <div className="min-h-screen bg-[#F7F6F3] text-[#141816]">
+    <div className="min-h-screen bg-[#F7F6F3]" style={{ color: brandText }}>
       {/* White-Label Top Header */}
       <header className="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-[#E6E4DD]">
         <div className="mx-auto max-w-6xl px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
@@ -236,7 +281,7 @@ export default function TenantPortalClient({
             <span className="px-3 py-1 rounded-full bg-[#F0EFEA] text-[#141816]">
               Currency: {academy.currency}
             </span>
-            {academy.gamesLibraryEnabled && (
+            {gamesEnabled && (
               <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200">
                 <Gamepad2 className="w-3.5 h-3.5" />
                 200+ ESL Games Included
@@ -260,14 +305,16 @@ export default function TenantPortalClient({
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
-            <Link
-              href={`/level-test?academy=${encodeURIComponent(academy.slug)}`}
-              className="inline-flex items-center gap-2 px-5 py-3 rounded-full text-xs sm:text-sm font-bold text-white"
-              style={{ backgroundColor: brand }}
-            >
-              <Sparkles className="w-4 h-4" />
-              <span>Take Free English Level Test</span>
-            </Link>
+            {features.admissions_test_enabled && (
+              <Link
+                href={`/level-test?academy=${encodeURIComponent(academy.slug)}`}
+                className="inline-flex items-center gap-2 px-5 py-3 rounded-full text-xs sm:text-sm font-bold text-white"
+                style={{ backgroundColor: brand }}
+              >
+                <Sparkles className="w-4 h-4" />
+                <span>Take Free English Level Test</span>
+              </Link>
+            )}
             {whatsappUrl && (
               <a
                 href={whatsappUrl}
@@ -294,12 +341,16 @@ export default function TenantPortalClient({
           </div>
         </section>
 
-        {/* 4 Branded Portals */}
-        <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        {/* Branded Portals */}
+        <section
+          className={`grid grid-cols-1 sm:grid-cols-2 ${
+            features.parent_portal_enabled ? 'lg:grid-cols-4' : 'lg:grid-cols-3'
+          } gap-4`}
+        >
           {[
             {
               title: 'Student Portal',
-              desc: academy.gamesLibraryEnabled
+              desc: gamesEnabled
                 ? 'Live classes, 200+ games, PDF packs, certificates & fee receipts.'
                 : 'Live classes, PDF packs, certificates & fee receipts.',
               href: `/auth/student/login?academy=${encodeURIComponent(academy.slug)}`,
@@ -307,18 +358,22 @@ export default function TenantPortalClient({
             },
             {
               title: 'Teacher Portal',
-              desc: academy.whatsappAlertsEnabled
+              desc: whatsappAlertsEnabled
                 ? 'Attendance, test marks, live classes & 1-tap WhatsApp reports.'
                 : 'Attendance, test marks, homework & live class scheduling.',
               href: `/auth/teacher/login?academy=${encodeURIComponent(academy.slug)}`,
               Icon: Users,
             },
-            {
-              title: 'Parent Portal',
-              desc: 'Read-only attendance, marks, progress & downloadable PDF fee receipts.',
-              href: `/auth/parent/login?academy=${encodeURIComponent(academy.slug)}`,
-              Icon: ShieldCheck,
-            },
+            ...(features.parent_portal_enabled
+              ? [
+                  {
+                    title: 'Parent Portal',
+                    desc: 'Read-only attendance, marks, progress & downloadable PDF fee receipts.',
+                    href: `/auth/parent/login?academy=${encodeURIComponent(academy.slug)}`,
+                    Icon: ShieldCheck,
+                  },
+                ]
+              : []),
             {
               title: 'Admin Console',
               desc: `Manage ${academy.name} batches, invites, CRM leads & fees.`,

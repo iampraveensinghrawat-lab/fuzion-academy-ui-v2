@@ -411,13 +411,13 @@ export default function FernlyShell({
   const menuItems = useMemo(
     () => [
       { id: 'dashboard' as const, label: 'Dashboard', icon: LayoutDashboard },
-      ...(brand.gamesLibraryEnabled
+      ...(brand.features.gamesLibrary
         ? [{ id: 'games' as const, label: '200+ Games', icon: Gamepad2, pill: '200+' }]
         : []),
-      ...(FEATURE_FLAGS.ONLINE_CLASSES_ENABLED
+      ...(FEATURE_FLAGS.ONLINE_CLASSES_ENABLED && brand.features.onlineClasses
         ? [{ id: 'online-classes' as const, label: 'Online Classes', icon: Video, pill: 'Live' }]
         : []),
-      ...(FEATURE_FLAGS.SPEAKING_LAB_ENABLED
+      ...(FEATURE_FLAGS.SPEAKING_LAB_ENABLED && brand.features.aiSpeakingCoach
         ? [{ id: 'speaking' as const, label: 'Speaking Lab', icon: Mic }]
         : []),
       { id: 'materials' as const, label: 'Study Library', icon: BookOpen },
@@ -426,20 +426,25 @@ export default function FernlyShell({
         ? [{ id: 'faculty' as const, label: 'Faculty Portal', icon: ShieldCheck }]
         : []),
     ],
-    [showFacultyPortal, brand.gamesLibraryEnabled]
+    [
+      showFacultyPortal,
+      brand.features.gamesLibrary,
+      brand.features.onlineClasses,
+      brand.features.aiSpeakingCoach,
+    ]
   );
 
   const quickJumpItems: QuickJumpItem[] = useMemo(
     () => [
       { id: 'dashboard', label: 'Dashboard Overview', category: 'Menu', action: () => navigateToTab('dashboard') },
-      ...(brand.gamesLibraryEnabled
+      ...(brand.features.gamesLibrary
         ? [{ id: 'games', label: '200+ Interactive English Games', category: 'Games', action: () => navigateToTab('games') }]
         : []),
-      ...(FEATURE_FLAGS.ONLINE_CLASSES_ENABLED
+      ...(FEATURE_FLAGS.ONLINE_CLASSES_ENABLED && brand.features.onlineClasses
         ? [{ id: 'online-classes', label: 'Online Classes (Google Meet & Zoom)', category: 'Live', action: () => navigateToTab('online-classes') }]
         : []),
       { id: 'quizzes', label: 'Batch Quizzes & Mastery Tests', category: 'Quizzes', action: () => openShellView('quizzes') },
-      ...(FEATURE_FLAGS.SPEAKING_LAB_ENABLED
+      ...(FEATURE_FLAGS.SPEAKING_LAB_ENABLED && brand.features.aiSpeakingCoach
         ? [{ id: 'speaking', label: 'AI Speaking Lab & Pronunciation', category: 'Practice', action: () => navigateToTab('speaking') }]
         : []),
       { id: 'materials', label: 'Study Library (120+ PDFs & Lessons)', category: 'PDFs', action: () => navigateToTab('materials') },
@@ -451,7 +456,14 @@ export default function FernlyShell({
       { id: 'settings', label: 'Settings & Theme Appearance', category: 'General', action: () => openShellView('settings', 'appearance') },
       { id: 'help', label: 'Help & Academy Helpline', category: 'General', action: () => openShellView('help') },
     ],
-    [showFacultyPortal, brand.gamesLibraryEnabled, navigateToTab, openShellView]
+    [
+      showFacultyPortal,
+      brand.features.gamesLibrary,
+      brand.features.onlineClasses,
+      brand.features.aiSpeakingCoach,
+      navigateToTab,
+      openShellView,
+    ]
   );
 
   const filteredQuickJumps = useMemo(() => {
@@ -1399,7 +1411,7 @@ export default function FernlyShell({
                         title: 'Live Hybrid Batch Updates',
                         desc: 'Schedule updates for Pratap Vihar offline & online batches.',
                       },
-                      ...(FEATURE_FLAGS.SPEAKING_LAB_ENABLED
+                      ...(FEATURE_FLAGS.SPEAKING_LAB_ENABLED && brand.features.aiSpeakingCoach
                         ? [
                             {
                               key: 'speakingFeedback' as const,
@@ -1709,7 +1721,7 @@ export default function FernlyShell({
                 <Trophy className="w-4 h-4" />
                 <span>Leaderboard</span>
               </button>
-              {FEATURE_FLAGS.ONLINE_CLASSES_ENABLED && (
+              {FEATURE_FLAGS.ONLINE_CLASSES_ENABLED && brand.features.onlineClasses && (
                 <button
                   type="button"
                   onClick={() => navigateToTab('online-classes')}
@@ -1828,10 +1840,10 @@ export default function FernlyShell({
               }))
             : [
                 { id: 'dashboard' as const, label: 'Home', icon: LayoutDashboard },
-                ...(brand.gamesLibraryEnabled
+                ...(brand.features.gamesLibrary
                   ? [{ id: 'games' as const, label: 'Games', icon: Gamepad2 }]
                   : []),
-                ...(FEATURE_FLAGS.SPEAKING_LAB_ENABLED
+                ...(FEATURE_FLAGS.SPEAKING_LAB_ENABLED && brand.features.aiSpeakingCoach
                   ? [{ id: 'speaking' as const, label: 'Speaking', icon: Mic }]
                   : [{ id: 'leaderboard' as const, label: 'Ranks', icon: Trophy }]),
                 { id: 'materials' as const, label: 'Library', icon: BookOpen },

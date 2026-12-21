@@ -12,6 +12,7 @@ import { FEATURE_FLAGS } from '@/lib/featureFlags';
 import FernlyShell, { FernlyCustomNavItem } from '@/components/FernlyShell';
 import FacultyPortalTab from '@/components/FacultyPortalTab';
 import QuotaAndBroadcastBanner from '@/components/admin/QuotaAndBroadcastBanner';
+import AdminBrandingCard from '@/components/admin/AdminBrandingCard';
 import {
   LayoutDashboard,
   ShieldCheck,
@@ -788,6 +789,7 @@ export default function AdminDashboardPage() {
     >
       <div className="w-full space-y-6">
         <QuotaAndBroadcastBanner />
+        <AdminBrandingCard />
         {/* Control Room Header */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="space-y-1">
