@@ -32,6 +32,9 @@ export interface UserAccount {
   // Parent specific
   relationship?: 'Father' | 'Mother' | 'Guardian' | 'Other authorised guardian';
   linkedStudentCodes?: string[];
+  // Multi-tenant scope
+  academyId?: string;
+  academySlug?: string;
 }
 
 export interface AuditLog {

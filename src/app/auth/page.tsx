@@ -3,7 +3,11 @@
 import React from 'react';
 import Link from 'next/link';
 import { motion } from 'framer-motion';
-import { ACADEMY_CONFIG } from '@/lib/academyConfig';
+import {
+  getAcademyInitials,
+  useTenantBranding,
+  withAcademyParam,
+} from '@/lib/useTenantBranding';
 import {
   GraduationCap,
   BookOpen,
@@ -28,6 +32,12 @@ const HIGHLIGHTS = [
 ];
 
 export default function AuthPortalsPage() {
+  const brand = useTenantBranding();
+  const homeHref = brand.isDefault ? '/' : `/c/${encodeURIComponent(brand.slug)}`;
+  const highlights = HIGHLIGHTS.filter(
+    (item) => brand.gamesLibraryEnabled || item.label !== '100+ Interactive Games'
+  );
+
   return (
     <div className="min-h-screen grid grid-cols-1 lg:grid-cols-12 font-sans antialiased bg-[#F8F7F4] dark:bg-[#0A0E0B] text-[#131A15] dark:text-[#E7EEE9] selection:bg-[#0F5132] selection:text-white">
       {/* LEFT PANEL — DEEP BOTANICAL BRAND PANEL (5/12 cols) */}
@@ -55,17 +65,28 @@ export default function AuthPortalsPage() {
 
         {/* Top Brand Mark */}
         <div className="relative z-10">
-          <Link href="/" className="inline-flex items-center gap-3 group">
-            <div className="w-10 h-10 rounded-xl bg-white/95 p-1 shadow-sm flex items-center justify-center overflow-hidden shrink-0 group-hover:scale-105 transition-transform">
-              <img
-                src="/fuzion-logo.jpg"
-                alt="Fuzion Academy"
-                className="w-full h-full object-contain"
-              />
+          <Link href={homeHref} className="inline-flex items-center gap-3 group">
+            <div
+              className="w-10 h-10 rounded-xl p-1 shadow-sm flex items-center justify-center overflow-hidden shrink-0 group-hover:scale-105 transition-transform font-extrabold text-xs"
+              style={{
+                backgroundColor: brand.logoUrl ? 'rgba(255,255,255,0.95)' : brand.primaryHex,
+                color: '#FFFFFF',
+                border: brand.logoUrl ? undefined : '1px solid rgba(255,255,255,0.35)',
+              }}
+            >
+              {brand.logoUrl ? (
+                <img
+                  src={brand.logoUrl}
+                  alt={brand.name}
+                  className="w-full h-full object-contain"
+                />
+              ) : (
+                getAcademyInitials(brand.name)
+              )}
             </div>
             <div>
               <span className="text-lg font-bold tracking-tight text-white block leading-tight">
-                Fuzion Academy
+                {brand.name}
               </span>
               <span className="text-[11px] font-medium text-white/80 block">
                 Online Learning ERP &amp; LMS
@@ -85,15 +106,15 @@ export default function AuthPortalsPage() {
             <h1 className="text-3xl sm:text-4xl xl:text-[42px] font-bold tracking-tight leading-[1.12] text-white">
               Welcome to
               <br />
-              Fuzion Academy
+              {brand.name}
             </h1>
             <p className="text-sm sm:text-base text-white/80 font-normal max-w-md leading-relaxed">
-              Your Journey Towards Confident English Starts Here
+              {brand.tagline}
             </p>
           </div>
 
           <div className="space-y-2.5 max-w-sm">
-            {HIGHLIGHTS.map((item, idx) => {
+            {highlights.map((item, idx) => {
               const Icon = item.icon;
               return (
                 <motion.div
@@ -113,33 +134,47 @@ export default function AuthPortalsPage() {
 
         {/* Bottom Campus, Helpline & Google Reviews */}
         <div className="relative z-10 pt-4 border-t border-white/15 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-white/75">
-          <a
-            href={ACADEMY_CONFIG.googleBusinessUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 hover:text-white hover:underline transition-colors"
-          >
-            <MapPin className="w-3.5 h-3.5 shrink-0" />
-            {ACADEMY_CONFIG.location}
-          </a>
-          <span className="opacity-40">&bull;</span>
-          <a
-            href={ACADEMY_CONFIG.helplineTel}
-            className="inline-flex items-center gap-1.5 hover:text-white transition-colors font-medium"
-          >
-            <Phone className="w-3.5 h-3.5 shrink-0" />
-            Helpline: {ACADEMY_CONFIG.helpline}
-          </a>
-          <span className="opacity-40">&bull;</span>
-          <a
-            href={ACADEMY_CONFIG.googleReviewUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 hover:text-white hover:underline transition-colors font-medium"
-          >
-            <Star className="w-3.5 h-3.5 shrink-0 fill-amber-300 text-amber-300" />
-            Google Reviews
-          </a>
+          {brand.location &&
+            (brand.googleBusinessUrl ? (
+              <a
+                href={brand.googleBusinessUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 hover:text-white hover:underline transition-colors"
+              >
+                <MapPin className="w-3.5 h-3.5 shrink-0" />
+                {brand.location}
+              </a>
+            ) : (
+              <span className="inline-flex items-center gap-1.5">
+                <MapPin className="w-3.5 h-3.5 shrink-0" />
+                {brand.location}
+              </span>
+            ))}
+          {brand.location && brand.helpline && <span className="opacity-40">&bull;</span>}
+          {brand.helpline && (
+            <a
+              href={brand.helplineTel}
+              className="inline-flex items-center gap-1.5 hover:text-white transition-colors font-medium"
+            >
+              <Phone className="w-3.5 h-3.5 shrink-0" />
+              Helpline: {brand.helpline}
+            </a>
+          )}
+          {brand.googleReviewUrl && (
+            <>
+              <span className="opacity-40">&bull;</span>
+              <a
+                href={brand.googleReviewUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 hover:text-white hover:underline transition-colors font-medium"
+              >
+                <Star className="w-3.5 h-3.5 shrink-0 fill-amber-300 text-amber-300" />
+                Google Reviews
+              </a>
+            </>
+          )}
         </div>
       </aside>
 
@@ -148,7 +183,7 @@ export default function AuthPortalsPage() {
         {/* Top Bar with Free Level Test & Back Home Pills */}
         <div className="flex flex-wrap items-center justify-end gap-2.5">
           <Link
-            href="/level-test"
+            href={withAcademyParam('/level-test', brand.slug)}
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold text-white shadow-2xs transition-opacity hover:opacity-95"
             style={{ backgroundColor: 'var(--accent, #0F5132)' }}
           >
@@ -156,11 +191,11 @@ export default function AuthPortalsPage() {
             <span>Free English Level Test</span>
           </Link>
           <Link
-            href="/"
+            href={homeHref}
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-white dark:bg-[#172019] border border-[#E3E7E4] dark:border-[#243029] text-xs font-semibold text-[#131A15] dark:text-[#E7EEE9] hover:border-[#0F5132] dark:hover:border-emerald-500/40 shadow-2xs transition-colors"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Back to Academy Home</span>
+            <span>Back to {brand.isDefault ? 'Academy Home' : brand.name}</span>
           </Link>
         </div>
 
@@ -215,7 +250,7 @@ export default function AuthPortalsPage() {
 
               <div className="space-y-2.5">
                 <Link
-                  href="/auth/student/login"
+                  href={withAcademyParam('/auth/student/login', brand.slug)}
                   style={{
                     background:
                       'linear-gradient(135deg, var(--accent, #0F5132) 0%, var(--accent-dark, #082F1E) 100%)',
@@ -226,7 +261,7 @@ export default function AuthPortalsPage() {
                   <ArrowRight className="w-4 h-4" />
                 </Link>
                 <Link
-                  href="/auth/student/signup"
+                  href={withAcademyParam('/auth/student/signup', brand.slug)}
                   className="w-full py-2 px-4 rounded-xl text-xs font-semibold text-center block transition-colors hover:bg-black/5 dark:hover:bg-white/5"
                   style={{ color: 'var(--accent, #0F5132)' }}
                 >
@@ -262,14 +297,14 @@ export default function AuthPortalsPage() {
 
               <div className="space-y-2.5">
                 <Link
-                  href="/auth/teacher/login"
+                  href={withAcademyParam('/auth/teacher/login', brand.slug)}
                   className="w-full py-2.5 px-4 rounded-xl bg-[#131A15] hover:bg-black dark:bg-white dark:text-[#131A15] dark:hover:bg-slate-200 text-white text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 shadow-xs transition-colors"
                 >
                   <span>Teacher Login</span>
                   <ArrowRight className="w-4 h-4" />
                 </Link>
                 <Link
-                  href="/auth/teacher/signup"
+                  href={withAcademyParam('/auth/teacher/signup', brand.slug)}
                   className="w-full py-2 px-4 rounded-xl text-xs font-semibold text-center block text-[#131A15] dark:text-[#E7EEE9] hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
                 >
                   Teacher Registration
@@ -316,14 +351,14 @@ export default function AuthPortalsPage() {
 
               <div className="space-y-2.5">
                 <Link
-                  href="/auth/parent/login"
+                  href={withAcademyParam('/auth/parent/login', brand.slug)}
                   className="w-full py-2.5 px-4 rounded-xl border-[1.5px] border-[#0F5132] dark:border-emerald-500/60 text-[#0F5132] dark:text-emerald-300 hover:bg-[#ECFDF5] dark:hover:bg-emerald-950/30 text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 transition-colors"
                 >
                   <span>Parent Login</span>
                   <ArrowRight className="w-4 h-4" />
                 </Link>
                 <Link
-                  href="/auth/parent/signup"
+                  href={withAcademyParam('/auth/parent/signup', brand.slug)}
                   className="w-full py-2 px-4 rounded-xl text-xs font-semibold text-center block transition-colors hover:bg-black/5 dark:hover:bg-white/5"
                   style={{ color: 'var(--accent, #0F5132)' }}
                 >
@@ -362,7 +397,7 @@ export default function AuthPortalsPage() {
 
               <div className="space-y-2.5">
                 <Link
-                  href="/auth/admin/login"
+                  href={withAcademyParam('/auth/admin/login', brand.slug)}
                   className="w-full py-2.5 px-4 rounded-xl bg-[#131A15] hover:bg-black dark:bg-white dark:text-[#131A15] dark:hover:bg-slate-200 text-white text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 shadow-xs transition-colors"
                 >
                   <span>Admin Login</span>
@@ -413,7 +448,7 @@ export default function AuthPortalsPage() {
 
               <div className="shrink-0">
                 <Link
-                  href="/auth/crm/login"
+                  href={withAcademyParam('/auth/crm/login', brand.slug)}
                   className="w-full sm:w-auto py-2.5 px-5 rounded-xl border-[1.5px] border-[#0F5132] dark:border-emerald-500/60 text-[#0F5132] dark:text-emerald-300 hover:bg-[#ECFDF5] dark:hover:bg-emerald-950/30 text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
                 >
                   <span>Counselor / CRM Login</span>
@@ -426,10 +461,15 @@ export default function AuthPortalsPage() {
 
         {/* Bottom Subtle Note */}
         <p className="text-[11px] text-[#646D67] dark:text-[#9BA69F] text-center lg:text-left">
-          Founded by Praveen Singh Rawat &bull; Need help signing in? Call{' '}
-          <a href="tel:9582774387" className="font-semibold underline">
-            9582774387
-          </a>
+          {brand.founderName ? `Directed by ${brand.founderName}` : brand.name}
+          {brand.helpline && (
+            <>
+              {' '}&bull; Need help signing in? Call{' '}
+              <a href={brand.helplineTel} className="font-semibold underline">
+                {brand.helpline}
+              </a>
+            </>
+          )}
         </p>
       </main>
     </div>

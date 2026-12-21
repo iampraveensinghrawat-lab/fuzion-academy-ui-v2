@@ -9,7 +9,10 @@ import NotificationBell from '@/components/NotificationBell';
 import ProfilePhotoPicker from '@/components/ProfilePhotoPicker';
 import PwaInstallPrompt from '@/components/PwaInstallPrompt';
 import { FEATURE_FLAGS } from '@/lib/featureFlags';
-import { ACADEMY_CONFIG } from '@/lib/academyConfig';
+import {
+  getAcademyInitials,
+  useTenantBranding,
+} from '@/lib/useTenantBranding';
 import { animateThemeChange } from '@/lib/themeTransition';
 import {
   LayoutDashboard,
@@ -75,8 +78,8 @@ const ACADEMY_FAQS = [
     a: 'Open Study Library from the left menu to browse 120+ curated grammar sheets, IELTS cue cards, and vocabulary packs filtered by your CEFR level.',
   },
   {
-    q: 'How do I join Live Hybrid Batches in Ghaziabad or online?',
-    a: `Call our academic helpline on ${ACADEMY_CONFIG.helpline} or click Book Free Demo in the sidebar to schedule a free assessment at ${ACADEMY_CONFIG.location} or online.`,
+    q: 'How do I join Live Hybrid Batches?',
+    a: 'Call your academy helpline or click Book Free Demo in the sidebar to schedule a free assessment online or on campus.',
   },
 ];
 
@@ -144,6 +147,13 @@ export default function FernlyShell({
     studentStreak,
   } = useAppStore();
   const { currentUser, logout } = useAuthStore();
+  const brand = useTenantBranding();
+
+  useEffect(() => {
+    if (typeof document !== 'undefined' && !brand.isDefault) {
+      document.title = `${brand.name} — ${brandSubtitle || 'Learning Portal'}`;
+    }
+  }, [brand.isDefault, brand.name, brandSubtitle]);
 
   const [shellView, setShellView] = useState<ShellView>('tab');
   const [settingsSubTab, setSettingsSubTab] = useState<SettingsSubTab>('appearance');
@@ -380,7 +390,9 @@ export default function FernlyShell({
   const menuItems = useMemo(
     () => [
       { id: 'dashboard' as const, label: 'Dashboard', icon: LayoutDashboard },
-      { id: 'games' as const, label: '100+ Games', icon: Gamepad2, pill: '100+' },
+      ...(brand.gamesLibraryEnabled
+        ? [{ id: 'games' as const, label: '100+ Games', icon: Gamepad2, pill: '100+' }]
+        : []),
       ...(FEATURE_FLAGS.ONLINE_CLASSES_ENABLED
         ? [{ id: 'online-classes' as const, label: 'Online Classes', icon: Video, pill: 'Live' }]
         : []),
@@ -393,13 +405,15 @@ export default function FernlyShell({
         ? [{ id: 'faculty' as const, label: 'Faculty Portal', icon: ShieldCheck }]
         : []),
     ],
-    [showFacultyPortal]
+    [showFacultyPortal, brand.gamesLibraryEnabled]
   );
 
   const quickJumpItems: QuickJumpItem[] = useMemo(
     () => [
       { id: 'dashboard', label: 'Dashboard Overview', category: 'Menu', action: () => navigateToTab('dashboard') },
-      { id: 'games', label: '100+ Interactive English Games', category: 'Games', action: () => navigateToTab('games') },
+      ...(brand.gamesLibraryEnabled
+        ? [{ id: 'games', label: '100+ Interactive English Games', category: 'Games', action: () => navigateToTab('games') }]
+        : []),
       ...(FEATURE_FLAGS.ONLINE_CLASSES_ENABLED
         ? [{ id: 'online-classes', label: 'Online Classes (Google Meet & Zoom)', category: 'Live', action: () => navigateToTab('online-classes') }]
         : []),
@@ -416,7 +430,7 @@ export default function FernlyShell({
       { id: 'settings', label: 'Settings & Theme Appearance', category: 'General', action: () => openShellView('settings', 'appearance') },
       { id: 'help', label: 'Help & Academy Helpline', category: 'General', action: () => openShellView('help') },
     ],
-    [showFacultyPortal, navigateToTab, openShellView]
+    [showFacultyPortal, brand.gamesLibraryEnabled, navigateToTab, openShellView]
   );
 
   const filteredQuickJumps = useMemo(() => {
@@ -477,21 +491,26 @@ export default function FernlyShell({
             className="w-full flex items-center gap-2.5 px-1.5 py-1 text-left group"
           >
             <div
-              className="w-9 h-9 rounded-xl border p-1 flex items-center justify-center shrink-0 overflow-hidden shadow-sm group-hover:scale-105 transition-transform"
+              className="w-9 h-9 rounded-xl border p-1 flex items-center justify-center shrink-0 overflow-hidden shadow-sm group-hover:scale-105 transition-transform font-extrabold text-xs"
               style={{
-                backgroundColor: 'var(--fernly-surface-muted)',
+                backgroundColor: brand.logoUrl ? 'var(--fernly-surface-muted)' : brand.primaryHex,
                 borderColor: 'var(--fernly-border)',
+                color: brand.logoUrl ? undefined : '#FFFFFF',
               }}
             >
-              <img
-                src="/fuzion-logo.jpg"
-                alt="Fuzion Academy"
-                className="w-full h-full object-contain mix-blend-multiply dark:invert dark:mix-blend-screen"
-              />
+              {brand.logoUrl ? (
+                <img
+                  src={brand.logoUrl}
+                  alt={brand.name}
+                  className="w-full h-full object-contain mix-blend-multiply dark:invert dark:mix-blend-screen"
+                />
+              ) : (
+                getAcademyInitials(brand.name)
+              )}
             </div>
             <div className="min-w-0">
-              <p className="text-[15px] font-semibold tracking-tight whitespace-nowrap">
-                Fuzion Academy
+              <p className="text-[15px] font-semibold tracking-tight truncate">
+                {brand.name}
               </p>
               <p
                 className="text-[10px] font-semibold truncate"
@@ -714,7 +733,7 @@ export default function FernlyShell({
                 </button>
               ) : (
                 <a
-                  href={ACADEMY_CONFIG.helplineTel}
+                  href={brand.helplineTel || '#'}
                   className="w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-sm font-medium text-white transition-opacity hover:opacity-95"
                   style={{ backgroundColor: 'var(--fernly-accent)' }}
                 >
@@ -745,20 +764,25 @@ export default function FernlyShell({
             type="button"
             onClick={() => navigateToTab('dashboard')}
             className="flex lg:hidden items-center gap-2 shrink-0"
-            aria-label="Fuzion Academy Home"
+            aria-label={`${brand.name} Home`}
           >
             <div
-              className="w-8 h-8 rounded-lg border p-0.5 overflow-hidden"
+              className="w-8 h-8 rounded-lg border p-0.5 overflow-hidden flex items-center justify-center font-extrabold text-[10px]"
               style={{
-                backgroundColor: 'var(--fernly-surface-muted)',
+                backgroundColor: brand.logoUrl ? 'var(--fernly-surface-muted)' : brand.primaryHex,
                 borderColor: 'var(--fernly-border)',
+                color: brand.logoUrl ? undefined : '#FFFFFF',
               }}
             >
-              <img
-                src="/fuzion-logo.jpg"
-                alt="Fuzion Academy"
-                className="w-full h-full object-contain mix-blend-multiply dark:invert dark:mix-blend-screen"
-              />
+              {brand.logoUrl ? (
+                <img
+                  src={brand.logoUrl}
+                  alt={brand.name}
+                  className="w-full h-full object-contain mix-blend-multiply dark:invert dark:mix-blend-screen"
+                />
+              ) : (
+                getAcademyInitials(brand.name)
+              )}
             </div>
           </button>
 
@@ -1534,7 +1558,7 @@ export default function FernlyShell({
                 <div>
                   <h1 className="text-2xl font-extrabold tracking-tight">Help &amp; Support</h1>
                   <p className="text-xs mt-0.5" style={{ color: 'var(--fernly-text-muted)' }}>
-                    Fuzion Academy FAQ and direct academic helpline.
+                    {brand.name} FAQ and direct academic helpline.
                   </p>
                 </div>
                 <button
@@ -1555,7 +1579,7 @@ export default function FernlyShell({
                 <div className="fernly-stripes absolute inset-0 opacity-30 pointer-events-none" />
                 <div className="relative z-10 space-y-1.5">
                   <p className="text-xs font-bold uppercase tracking-wider text-emerald-300">
-                    Fuzion Academy Helpline
+                    {brand.name} Helpline
                   </p>
                   <h2 className="text-lg font-extrabold">
                     Need batch guidance or demo scheduling?
@@ -1563,18 +1587,21 @@ export default function FernlyShell({
                   <p className="text-xs text-zinc-300 flex items-center gap-1.5">
                     <MapPin className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                     <span>
-                      {ACADEMY_CONFIG.location} • Founder: {ACADEMY_CONFIG.founder}
+                      {brand.location || brand.name}
+                      {brand.founderName ? ` • Directed by ${brand.founderName}` : ''}
                     </span>
                   </p>
                 </div>
-                <a
-                  href={ACADEMY_CONFIG.helplineTel}
-                  className="relative z-10 inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl text-xs font-extrabold text-white shrink-0 shadow-sm hover:opacity-95"
-                  style={{ backgroundColor: 'var(--fernly-accent)' }}
-                >
-                  <Phone className="w-4 h-4" />
-                  <span>Call {ACADEMY_CONFIG.helpline}</span>
-                </a>
+                {brand.helpline && (
+                  <a
+                    href={brand.helplineTel}
+                    className="relative z-10 inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl text-xs font-extrabold text-white shrink-0 shadow-sm hover:opacity-95"
+                    style={{ backgroundColor: 'var(--fernly-accent)' }}
+                  >
+                    <Phone className="w-4 h-4" />
+                    <span>Call {brand.helpline}</span>
+                  </a>
+                )}
               </div>
 
               {/* FAQ Accordion */}
@@ -1746,7 +1773,7 @@ export default function FernlyShell({
               </button>
             ) : (
               <a
-                href={ACADEMY_CONFIG.helplineTel}
+                href={brand.helplineTel || '#'}
                 className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl bg-[#111614] text-white text-xs font-bold"
               >
                 <span className="flex items-center gap-1.5">
@@ -1780,7 +1807,9 @@ export default function FernlyShell({
               }))
             : [
                 { id: 'dashboard' as const, label: 'Home', icon: LayoutDashboard },
-                { id: 'games' as const, label: 'Games', icon: Gamepad2 },
+                ...(brand.gamesLibraryEnabled
+                  ? [{ id: 'games' as const, label: 'Games', icon: Gamepad2 }]
+                  : []),
                 ...(FEATURE_FLAGS.SPEAKING_LAB_ENABLED
                   ? [{ id: 'speaking' as const, label: 'Speaking', icon: Mic }]
                   : [{ id: 'leaderboard' as const, label: 'Ranks', icon: Trophy }]),

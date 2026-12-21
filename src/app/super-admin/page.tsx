@@ -7,10 +7,14 @@ import { AnimatePresence, motion } from 'framer-motion';
 import {
   Building2,
   Check,
+  Copy,
   Database,
   ExternalLink,
+  Eye,
+  EyeOff,
   Gamepad2,
   Globe,
+  KeyRound,
   Loader2,
   LogOut,
   PauseCircle,
@@ -29,6 +33,17 @@ import type {
   AcademyRecord,
   AcademyStatus,
 } from '@/lib/academiesStore';
+
+interface ProvisionedOwnerInfo {
+  academyName: string;
+  slug: string;
+  created: boolean;
+  alreadyExists: boolean;
+  email: string;
+  name: string;
+  loginUrl: string;
+  temporaryPassword?: string;
+}
 
 interface SummaryMetrics {
   totalCenters: number;
@@ -130,6 +145,19 @@ export default function SuperAdminPage() {
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [provisionedOwner, setProvisionedOwner] = useState<ProvisionedOwnerInfo | null>(null);
+  const [showTempPassword, setShowTempPassword] = useState(false);
+  const [copiedField, setCopiedField] = useState<string | null>(null);
+
+  const handleCopyText = (text: string, field: string) => {
+    navigator.clipboard
+      ?.writeText(text)
+      .then(() => {
+        setCopiedField(field);
+        window.setTimeout(() => setCopiedField(null), 1800);
+      })
+      .catch(() => {});
+  };
 
   useEffect(() => {
     let active = true;
@@ -289,6 +317,19 @@ export default function SuperAdminPage() {
       }
       setDrawerOpen(false);
       await fetchAcademies();
+      if (!isEditing && data.ownerAccount && data.academy) {
+        setShowTempPassword(false);
+        setProvisionedOwner({
+          academyName: data.academy.name,
+          slug: data.academy.slug,
+          created: Boolean(data.ownerAccount.created),
+          alreadyExists: Boolean(data.ownerAccount.alreadyExists),
+          email: data.ownerAccount.email,
+          name: data.ownerAccount.name,
+          loginUrl: data.ownerAccount.loginUrl,
+          temporaryPassword: data.ownerAccount.temporaryPassword,
+        });
+      }
       showToast(
         isEditing
           ? `Saved changes for ${data.academy?.name || form.name}`
@@ -423,6 +464,153 @@ export default function SuperAdminPage() {
           <div className="rounded-xl border border-rose-200 bg-rose-50 text-rose-700 px-4 py-3 text-xs font-semibold">
             {error}
           </div>
+        )}
+
+        {provisionedOwner && (
+          <section className="rounded-2xl border border-emerald-200 bg-emerald-50/80 p-4 sm:p-5 space-y-3">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <span className="w-9 h-9 rounded-xl bg-[#0F5132] text-white flex items-center justify-center shrink-0">
+                  <KeyRound className="w-4 h-4" />
+                </span>
+                <div>
+                  <h2 className="text-sm font-extrabold text-[#141816]">
+                    Owner Admin Account Ready — {provisionedOwner.academyName}
+                  </h2>
+                  <p className="text-[11px] text-[#3E4C44]">
+                    {provisionedOwner.alreadyExists
+                      ? 'An admin account with this email already exists — existing password was preserved.'
+                      : 'Share these one-time credentials securely with the center owner. The temporary password is not stored in plaintext.'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setProvisionedOwner(null)}
+                aria-label="Dismiss owner credentials card"
+                className="p-1.5 rounded-lg text-[#5C635F] hover:bg-white/80 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+              <div className="rounded-xl bg-white border border-emerald-200/80 p-3 flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-[10px] font-bold uppercase tracking-wide text-[#5C635F]">
+                    Owner Email
+                  </p>
+                  <p className="font-mono font-bold text-[#141816] truncate">
+                    {provisionedOwner.email}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleCopyText(provisionedOwner.email, 'email')}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#E6E4DD] bg-[#FBFAF7] text-[11px] font-bold shrink-0 cursor-pointer"
+                >
+                  {copiedField === 'email' ? (
+                    <Check className="w-3.5 h-3.5 text-emerald-600" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" />
+                  )}
+                  <span>{copiedField === 'email' ? 'Copied' : 'Copy'}</span>
+                </button>
+              </div>
+
+              {provisionedOwner.temporaryPassword && (
+                <div className="rounded-xl bg-white border border-emerald-200/80 p-3 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-[10px] font-bold uppercase tracking-wide text-[#5C635F]">
+                      Temporary Password (Shown Once)
+                    </p>
+                    <p className="font-mono font-bold text-[#141816] truncate">
+                      {showTempPassword
+                        ? provisionedOwner.temporaryPassword
+                        : '••••-••••-••••-••••'}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setShowTempPassword((v) => !v)}
+                      aria-label={showTempPassword ? 'Hide password' : 'Show password'}
+                      className="p-1.5 rounded-lg border border-[#E6E4DD] bg-[#FBFAF7] text-[#141816] cursor-pointer"
+                    >
+                      {showTempPassword ? (
+                        <EyeOff className="w-3.5 h-3.5" />
+                      ) : (
+                        <Eye className="w-3.5 h-3.5" />
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleCopyText(provisionedOwner.temporaryPassword || '', 'password')
+                      }
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#E6E4DD] bg-[#FBFAF7] text-[11px] font-bold cursor-pointer"
+                    >
+                      {copiedField === 'password' ? (
+                        <Check className="w-3.5 h-3.5 text-emerald-600" />
+                      ) : (
+                        <Copy className="w-3.5 h-3.5" />
+                      )}
+                      <span>{copiedField === 'password' ? 'Copied' : 'Copy'}</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  const origin =
+                    typeof window !== 'undefined' ? window.location.origin : '';
+                  const lines = [
+                    `Welcome to ${provisionedOwner.academyName}!`,
+                    `Portal URL: ${origin}/c/${provisionedOwner.slug}`,
+                    `Owner Admin Login: ${origin}${provisionedOwner.loginUrl}`,
+                    `Email: ${provisionedOwner.email}`,
+                  ];
+                  if (provisionedOwner.temporaryPassword) {
+                    lines.push(`Temporary Password: ${provisionedOwner.temporaryPassword}`);
+                    lines.push('Please change your password after first login.');
+                  }
+                  handleCopyText(lines.join('\n'), 'onboarding');
+                }}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#0F5132] text-white text-xs font-bold cursor-pointer"
+              >
+                {copiedField === 'onboarding' ? (
+                  <Check className="w-3.5 h-3.5" />
+                ) : (
+                  <Copy className="w-3.5 h-3.5" />
+                )}
+                <span>
+                  {copiedField === 'onboarding'
+                    ? 'Copied Onboarding Details!'
+                    : 'Copy Onboarding Details'}
+                </span>
+              </button>
+              <Link
+                href={provisionedOwner.loginUrl}
+                target="_blank"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full border border-emerald-300 bg-white text-xs font-bold text-[#0F5132]"
+              >
+                <span>Open Owner Login</span>
+                <ExternalLink className="w-3.5 h-3.5" />
+              </Link>
+              <Link
+                href={`/c/${provisionedOwner.slug}`}
+                target="_blank"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full border border-[#E6E4DD] bg-white text-xs font-bold text-[#141816]"
+              >
+                <span>Open /c/{provisionedOwner.slug}</span>
+                <ExternalLink className="w-3.5 h-3.5" />
+              </Link>
+            </div>
+          </section>
         )}
 
         {/* KPI Tiles */}

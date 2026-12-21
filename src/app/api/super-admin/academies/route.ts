@@ -8,6 +8,10 @@ import {
   type CreateAcademyInput,
   type UpdateAcademyInput,
 } from '@/lib/academiesStore';
+import {
+  provisionAcademyOwnerAccount,
+  type OwnerAccountProvisionResult,
+} from '@/lib/ownerAccountProvisioner';
 
 export const dynamic = 'force-dynamic';
 
@@ -92,8 +96,15 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: result.error }, { status: result.status });
     }
 
+    let ownerAccount: OwnerAccountProvisionResult | null = null;
+    try {
+      ownerAccount = await provisionAcademyOwnerAccount(result.academy);
+    } catch (provErr) {
+      console.error('[super-admin/academies] Owner provisioning notice:', provErr);
+    }
+
     return NextResponse.json(
-      { academy: result.academy, storageMode: result.storageMode },
+      { academy: result.academy, storageMode: result.storageMode, ownerAccount },
       { status: 201 }
     );
   } catch (err) {
