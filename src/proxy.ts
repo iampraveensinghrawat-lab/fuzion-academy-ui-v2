@@ -12,6 +12,7 @@ export const config = {
   matcher: [
     '/api/:path*',
     '/admin/:path*',
+    '/super-admin/:path*',
     '/teacher/:path*',
     '/student/:path*',
     '/parent/:path*',
@@ -458,6 +459,7 @@ export async function proxy(req: NextRequest) {
 
   if (
     pathname.startsWith('/admin') ||
+    pathname.startsWith('/super-admin') ||
     pathname.startsWith('/teacher') ||
     pathname.startsWith('/student') ||
     pathname.startsWith('/parent') ||
@@ -467,7 +469,7 @@ export async function proxy(req: NextRequest) {
     const sessionCheck = await verifySessionTokenEdge(token);
     const session = sessionCheck.status === 'invalid' ? null : sessionCheck.payload;
 
-    if (pathname.startsWith('/admin')) {
+    if (pathname.startsWith('/admin') || pathname.startsWith('/super-admin')) {
       if (!session || session.role !== 'admin') {
         return NextResponse.redirect(new URL('/auth/admin/login', req.url));
       }

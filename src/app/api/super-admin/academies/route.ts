@@ -1,0 +1,133 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { getSessionFromRequest } from '@/lib/security/session';
+import { safeErrorResponse } from '@/lib/security/errorHandler';
+import {
+  createAcademy,
+  isSuperAdminEmail,
+  listAcademies,
+  updateAcademy,
+  type CreateAcademyInput,
+  type UpdateAcademyInput,
+} from '@/lib/academiesStore';
+
+export const dynamic = 'force-dynamic';
+
+function requireSuperAdmin(req: NextRequest) {
+  const session = getSessionFromRequest(req);
+  if (!session) {
+    return {
+      ok: false as const,
+      response: NextResponse.json({ error: 'Authentication required' }, { status: 401 }),
+    };
+  }
+  if (session.role !== 'admin' || !isSuperAdminEmail(session.email)) {
+    return {
+      ok: false as const,
+      response: NextResponse.json(
+        { error: 'Forbidden: Super Admin access required' },
+        { status: 403 }
+      ),
+    };
+  }
+  return { ok: true as const, session };
+}
+
+export async function GET(req: NextRequest) {
+  const auth = requireSuperAdmin(req);
+  if (!auth.ok) return auth.response;
+
+  try {
+    const { academies, storageMode } = await listAcademies();
+    const summary = {
+      totalCenters: academies.length,
+      activeCenters: academies.filter((a) => a.status === 'active').length,
+      pausedCenters: academies.filter((a) => a.status === 'paused').length,
+      totalStudentCapacity: academies.reduce((sum, a) => sum + a.studentLimit, 0),
+      gamesEnabledCenters: academies.filter((a) => a.gamesLibraryEnabled).length,
+    };
+
+    return NextResponse.json({ academies, summary, storageMode });
+  } catch (err) {
+    return safeErrorResponse(err, 'Failed to load academies');
+  }
+}
+
+export async function POST(req: NextRequest) {
+  const auth = requireSuperAdmin(req);
+  if (!auth.ok) return auth.response;
+
+  try {
+    const body = (await req.json()) as Partial<CreateAcademyInput>;
+    if (!body?.name || !body?.ownerEmail) {
+      return NextResponse.json(
+        { error: 'Academy name and owner email are required.' },
+        { status: 400 }
+      );
+    }
+
+    const result = await createAcademy({
+      slug: String(body.slug || body.name),
+      name: String(body.name),
+      tagline: typeof body.tagline === 'string' ? body.tagline : undefined,
+      founderName: typeof body.founderName === 'string' ? body.founderName : undefined,
+      ownerEmail: String(body.ownerEmail),
+      customDomain: typeof body.customDomain === 'string' ? body.customDomain : null,
+      logoUrl: typeof body.logoUrl === 'string' ? body.logoUrl : null,
+      accentColor: body.accentColor,
+      location: typeof body.location === 'string' ? body.location : undefined,
+      helpline: typeof body.helpline === 'string' ? body.helpline : undefined,
+      whatsappNumber: typeof body.whatsappNumber === 'string' ? body.whatsappNumber : undefined,
+      upiId: typeof body.upiId === 'string' ? body.upiId : null,
+      upiPayee: typeof body.upiPayee === 'string' ? body.upiPayee : null,
+      upiQrUrl: typeof body.upiQrUrl === 'string' ? body.upiQrUrl : null,
+      googleBusinessUrl:
+        typeof body.googleBusinessUrl === 'string' ? body.googleBusinessUrl : null,
+      googleReviewUrl: typeof body.googleReviewUrl === 'string' ? body.googleReviewUrl : null,
+      currency: body.currency,
+      timezone: typeof body.timezone === 'string' ? body.timezone : undefined,
+      plan: body.plan,
+      status: body.status,
+      studentLimit: typeof body.studentLimit === 'number' ? body.studentLimit : Number(body.studentLimit),
+      gamesLibraryEnabled:
+        typeof body.gamesLibraryEnabled === 'boolean' ? body.gamesLibraryEnabled : true,
+      whatsappAlertsEnabled:
+        typeof body.whatsappAlertsEnabled === 'boolean' ? body.whatsappAlertsEnabled : true,
+    });
+
+    if (!result.ok) {
+      return NextResponse.json({ error: result.error }, { status: result.status });
+    }
+
+    return NextResponse.json(
+      { academy: result.academy, storageMode: result.storageMode },
+      { status: 201 }
+    );
+  } catch (err) {
+    return safeErrorResponse(err, 'Failed to create academy');
+  }
+}
+
+export async function PATCH(req: NextRequest) {
+  const auth = requireSuperAdmin(req);
+  if (!auth.ok) return auth.response;
+
+  try {
+    const body = (await req.json()) as Partial<UpdateAcademyInput>;
+    if (!body?.id || typeof body.id !== 'string') {
+      return NextResponse.json({ error: 'Academy id is required.' }, { status: 400 });
+    }
+
+    const result = await updateAcademy({
+      ...(body as UpdateAcademyInput),
+      id: body.id,
+    });
+
+    if (!result.ok) {
+      return NextResponse.json({ error: result.error }, { status: result.status });
+    }
+
+    return NextResponse.json({ academy: result.academy, storageMode: result.storageMode });
+  } catch (err) {
+    return safeErrorResponse(err, 'Failed to update academy');
+  }
+}
