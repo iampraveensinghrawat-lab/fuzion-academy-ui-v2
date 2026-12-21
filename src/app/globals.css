@@ -470,3 +470,171 @@ html {
     animation: none;
   }
 }
+
+/* Editorial Orbit Hero typography & motion */
+.font-editorial {
+  font-family: var(--font-newsreader), Georgia, 'Times New Roman', serif;
+  font-variation-settings: 'opsz' 72;
+}
+
+@keyframes oh-rise {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 26px, 0);
+    filter: blur(10px);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+    filter: blur(0);
+  }
+}
+
+@keyframes oh-head {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 56px, 0) scale(0.96);
+    filter: blur(14px);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: blur(0);
+  }
+}
+
+@keyframes oh-float-a {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotate(-6deg);
+  }
+  50% {
+    transform: translate3d(0, -10px, 0) rotate(-4.5deg);
+  }
+}
+
+@keyframes oh-float-b {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotate(7deg);
+  }
+  50% {
+    transform: translate3d(0, -9px, 0) rotate(8.5deg);
+  }
+}
+
+@keyframes oh-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes oh-eq {
+  0%, 100% {
+    transform: scaleY(0.35);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+@keyframes oh-twinkle {
+  0%, 100% {
+    transform: scale(0.9) rotate(0deg);
+    opacity: 0.75;
+  }
+  50% {
+    transform: scale(1.14) rotate(12deg);
+    opacity: 1;
+  }
+}
+
+@keyframes oh-draw {
+  0% {
+    stroke-dashoffset: 320;
+    opacity: 0;
+  }
+  15% {
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+
+@keyframes oh-pulse-dash {
+  0% {
+    stroke-dashoffset: 320;
+    opacity: 0;
+  }
+  20% {
+    opacity: 1;
+  }
+  80% {
+    opacity: 0.9;
+  }
+  100% {
+    stroke-dashoffset: -120;
+    opacity: 0;
+  }
+}
+
+.oh-rise {
+  animation: oh-rise 0.85s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.oh-head {
+  animation: oh-head 1.25s cubic-bezier(0.22, 1, 0.36, 1) 0.25s both;
+}
+
+.oh-float-a {
+  animation: oh-float-a 6s ease-in-out infinite;
+}
+
+.oh-float-b {
+  animation: oh-float-b 6.8s ease-in-out infinite;
+}
+
+.oh-spin-slow {
+  animation: oh-spin 22s linear infinite;
+}
+
+.oh-twinkle {
+  animation: oh-twinkle 4s ease-in-out infinite;
+}
+
+.oh-eq-bar {
+  transform-origin: center;
+  animation: oh-eq 1.15s ease-in-out infinite;
+}
+
+.oh-draw-path {
+  stroke-dasharray: 320;
+  stroke-dashoffset: 320;
+  animation: oh-draw 1.4s cubic-bezier(0.22, 1, 0.36, 1) 1.05s forwards;
+}
+
+.oh-pulse-path {
+  stroke-dasharray: 28 320;
+  animation: oh-pulse-dash 4.8s linear 2.2s infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .oh-rise,
+  .oh-head,
+  .oh-float-a,
+  .oh-float-b,
+  .oh-spin-slow,
+  .oh-twinkle,
+  .oh-eq-bar,
+  .oh-draw-path,
+  .oh-pulse-path {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+    filter: none !important;
+    stroke-dashoffset: 0 !important;
+  }
+}
