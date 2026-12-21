@@ -1,9 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getSessionFromRequest } from '@/lib/security/session';
+import { getSuperAdminSessionFromRequest } from '@/lib/security/superAdminSession';
 import { safeErrorResponse } from '@/lib/security/errorHandler';
 import {
   createAcademy,
-  isSuperAdminEmail,
   listAcademies,
   updateAcademy,
   type CreateAcademyInput,
@@ -13,19 +12,13 @@ import {
 export const dynamic = 'force-dynamic';
 
 function requireSuperAdmin(req: NextRequest) {
-  const session = getSessionFromRequest(req);
+  const session = getSuperAdminSessionFromRequest(req);
   if (!session) {
     return {
       ok: false as const,
-      response: NextResponse.json({ error: 'Authentication required' }, { status: 401 }),
-    };
-  }
-  if (session.role !== 'admin' || !isSuperAdminEmail(session.email)) {
-    return {
-      ok: false as const,
       response: NextResponse.json(
-        { error: 'Forbidden: Super Admin access required' },
-        { status: 403 }
+        { error: 'Super Admin authentication required' },
+        { status: 401 }
       ),
     };
   }
@@ -87,7 +80,8 @@ export async function POST(req: NextRequest) {
       timezone: typeof body.timezone === 'string' ? body.timezone : undefined,
       plan: body.plan,
       status: body.status,
-      studentLimit: typeof body.studentLimit === 'number' ? body.studentLimit : Number(body.studentLimit),
+      studentLimit:
+        typeof body.studentLimit === 'number' ? body.studentLimit : Number(body.studentLimit),
       gamesLibraryEnabled:
         typeof body.gamesLibraryEnabled === 'boolean' ? body.gamesLibraryEnabled : true,
       whatsappAlertsEnabled:

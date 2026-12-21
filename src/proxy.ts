@@ -22,6 +22,7 @@ export const config = {
 
 const SESSION_COOKIE_NAME = 'fa_session';
 const CRM_SESSION_COOKIE_NAME = 'fa_crm_session';
+const SUPER_ADMIN_COOKIE_NAME = 'fa_super_admin_session';
 const VALID_ROLES = new Set(['student', 'teacher', 'admin', 'parent']);
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
@@ -35,6 +36,13 @@ interface EdgeSessionPayload {
   jti?: string;
 }
 
+interface EdgeSuperAdminPayload {
+  email: string;
+  role: 'super_admin';
+  jti: string;
+  exp: number;
+}
+
 const AUTH_EXEMPT_SESSION_CHECK = [
   '/api/auth/login',
   '/api/auth/logout',
@@ -43,6 +51,7 @@ const AUTH_EXEMPT_SESSION_CHECK = [
   '/api/auth/signup',
   '/api/auth/google/',
   '/api/online-classes/webhooks/',
+  '/api/super-admin/',
 ];
 
 interface EdgeCrmSessionPayload {
@@ -340,7 +349,8 @@ function isAllowedMutationOrigin(req: NextRequest): boolean {
 
   const hasSessionCookie =
     Boolean(req.cookies.get(SESSION_COOKIE_NAME)?.value) ||
-    Boolean(req.cookies.get(CRM_SESSION_COOKIE_NAME)?.value);
+    Boolean(req.cookies.get(CRM_SESSION_COOKIE_NAME)?.value) ||
+    Boolean(req.cookies.get(SUPER_ADMIN_COOKIE_NAME)?.value);
 
   if (hasSessionCookie) {
     if (fetchSite === 'same-origin') {
@@ -442,6 +452,75 @@ async function verifyCrmSessionTokenEdge(
   return { status: 'valid', payload };
 }
 
+async function verifySuperAdminTokenEdge(
+  token?: string
+): Promise<EdgeVerifyResult<EdgeSuperAdminPayload>> {
+  const secretOverride = process.env.SUPER_ADMIN_SESSION_SECRET?.trim();
+  const parsed = await (async () => {
+    if (!token || !secretOverride) {
+      return verifyHmacJsonTokenEdge<Partial<EdgeSuperAdminPayload>>(token);
+    }
+    const parts = token.split('.');
+    if (parts.length !== 2 || !parts[0] || !parts[1]) return null;
+    const sigBytes = base64UrlToUint8Array(parts[1]);
+    const payloadBytes = base64UrlToUint8Array(parts[0]);
+    if (!sigBytes || !payloadBytes) return null;
+    try {
+      const encoder = new TextEncoder();
+      const key = await crypto.subtle.importKey(
+        'raw',
+        encoder.encode(secretOverride),
+        { name: 'HMAC', hash: 'SHA-256' },
+        false,
+        ['verify']
+      );
+      const valid = await crypto.subtle.verify(
+        'HMAC',
+        key,
+        sigBytes.buffer as ArrayBuffer,
+        encoder.encode(parts[0])
+      );
+      if (!valid) return null;
+      return JSON.parse(new TextDecoder().decode(payloadBytes)) as Partial<EdgeSuperAdminPayload>;
+    } catch {
+      return null;
+    }
+  })();
+
+  if (
+    !parsed ||
+    typeof parsed !== 'object' ||
+    parsed.role !== 'super_admin' ||
+    typeof parsed.email !== 'string' ||
+    !parsed.email ||
+    typeof parsed.jti !== 'string' ||
+    parsed.jti.length < 8 ||
+    typeof parsed.exp !== 'number' ||
+    !Number.isFinite(parsed.exp) ||
+    parsed.exp <= Date.now()
+  ) {
+    return { status: 'invalid' };
+  }
+
+  const payload = parsed as EdgeSuperAdminPayload;
+  const cacheKey = `sa:${parsed.jti}:${parsed.email}`;
+  const cached = getEdgeCacheEntry(cacheKey);
+  if (cached === true) {
+    return { status: 'valid', payload };
+  }
+
+  const revokedCheck = await checkTokenRevokedEdge(parsed.jti);
+  if (revokedCheck === 'revoked') {
+    return { status: 'invalid' };
+  }
+  if (revokedCheck === 'error') {
+    return { status: 'error', payload };
+  }
+
+  setEdgeCacheEntry(cacheKey, true);
+  return { status: 'valid', payload };
+}
+
 export async function proxy(req: NextRequest) {
   const pathname = req.nextUrl.pathname;
   const methodUpper = req.method.toUpperCase();
@@ -449,6 +528,7 @@ export async function proxy(req: NextRequest) {
   if (
     pathname.startsWith('/api/auth/logout') ||
     pathname.startsWith('/api/auth/reset-password') ||
+    pathname.startsWith('/api/super-admin/auth') ||
     (MUTATING_METHODS.has(methodUpper) &&
       (pathname.startsWith('/api/users') ||
         pathname.startsWith('/api/crm/auth') ||
@@ -457,9 +537,21 @@ export async function proxy(req: NextRequest) {
     clearEdgeSessionCache();
   }
 
+  // Dedicated isolated Super Admin (SaaS Owner) portal — never shares Academy Admin cookie
+  if (pathname.startsWith('/super-admin')) {
+    if (pathname === '/super-admin/login' || pathname.startsWith('/super-admin/login/')) {
+      return NextResponse.next();
+    }
+    const saToken = req.cookies.get(SUPER_ADMIN_COOKIE_NAME)?.value;
+    const saCheck = await verifySuperAdminTokenEdge(saToken);
+    if (saCheck.status === 'invalid') {
+      return NextResponse.redirect(new URL('/super-admin/login', req.url));
+    }
+    return NextResponse.next();
+  }
+
   if (
     pathname.startsWith('/admin') ||
-    pathname.startsWith('/super-admin') ||
     pathname.startsWith('/teacher') ||
     pathname.startsWith('/student') ||
     pathname.startsWith('/parent') ||
@@ -469,13 +561,7 @@ export async function proxy(req: NextRequest) {
     const sessionCheck = await verifySessionTokenEdge(token);
     const session = sessionCheck.status === 'invalid' ? null : sessionCheck.payload;
 
-    if (pathname.startsWith('/super-admin')) {
-      if (!session || session.role !== 'admin') {
-        const loginUrl = new URL('/auth/admin/login', req.url);
-        loginUrl.searchParams.set('next', pathname);
-        return NextResponse.redirect(loginUrl);
-      }
-    } else if (pathname.startsWith('/admin')) {
+    if (pathname.startsWith('/admin')) {
       if (!session || session.role !== 'admin') {
         return NextResponse.redirect(new URL('/auth/admin/login', req.url));
       }
@@ -585,6 +671,7 @@ export async function proxy(req: NextRequest) {
   if (
     pathname.startsWith('/api/auth/') ||
     pathname.startsWith('/api/crm/auth') ||
+    pathname.startsWith('/api/super-admin/auth') ||
     (methodUpper === 'POST' &&
       !hasAppSessionCookie &&
       (pathname === '/api/users' || pathname === '/api/students'))

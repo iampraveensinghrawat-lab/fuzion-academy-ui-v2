@@ -749,7 +749,6 @@ export default function AdminDashboardPage() {
       ? [{ id: 'online-classes', label: 'Online Classes', icon: Video, pill: 'Live' }]
       : []),
     { id: 'crm', label: 'AI CRM & Leads', icon: Briefcase, pill: 'CRM' },
-    { id: 'super-admin', label: 'Super Admin SaaS', icon: ShieldCheck, pill: 'SaaS' },
     {
       id: 'notifications',
       label: 'Notifications',
@@ -766,10 +765,6 @@ export default function AdminDashboardPage() {
       onCustomNavSelect={(id) => {
         if (id === 'crm') {
           router.push('/crm/dashboard');
-          return;
-        }
-        if (id === 'super-admin') {
-          router.push('/super-admin');
           return;
         }
         setActiveTab(id as AdminSection);
@@ -824,13 +819,6 @@ export default function AdminDashboardPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <Link
-              href="/super-admin"
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full text-xs sm:text-sm font-bold fy-btn-accent transition-opacity hover:opacity-90"
-            >
-              <ShieldCheck className="w-3.5 h-3.5" />
-              <span>Super Admin Portal</span>
-            </Link>
             <Link
               href="/crm/dashboard"
               className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full border text-xs sm:text-sm font-semibold transition-colors hover:opacity-90"

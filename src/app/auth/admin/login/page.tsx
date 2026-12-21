@@ -27,15 +27,7 @@ export default function AdminLoginPage() {
     setIsLoading(false);
 
     if (res.success) {
-      const nextParam =
-        typeof window !== 'undefined'
-          ? new URLSearchParams(window.location.search).get('next')
-          : null;
-      const safeNext =
-        nextParam && nextParam.startsWith('/') && !nextParam.startsWith('//')
-          ? nextParam
-          : '/admin/dashboard';
-      router.push(safeNext);
+      router.push('/admin/dashboard');
     } else {
       setErrorMessage(res.message);
     }
@@ -44,7 +36,7 @@ export default function AdminLoginPage() {
   return (
     <AuthCardLayout
       role="admin"
-      badgeText="Super Administrator Portal"
+      badgeText="Academy Owner Portal"
       heroHeadline="Institutional Control &amp; Security Operations"
       heroDescription="Manage students, approve faculty registrations, verify parent-child connections, audit security logs, and control academy-wide AI learning models."
       portalTitle="ADMIN LOGIN"
@@ -137,7 +129,7 @@ export default function AdminLoginPage() {
         {/* IMPORTANT: No Public Sign-up link */}
         <div className="text-center pt-4 border-t border-gray-100">
           <p className="text-[11px] text-gray-400">
-            Public registration is disabled. Administrator accounts are issued directly by Super Administration.
+            Public registration is disabled. Administrator accounts are issued directly by Academy Administration.
           </p>
         </div>
       </form>

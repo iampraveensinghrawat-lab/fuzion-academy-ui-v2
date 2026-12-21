@@ -5,7 +5,6 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
-  ArrowLeft,
   Building2,
   Check,
   Database,
@@ -13,6 +12,7 @@ import {
   Gamepad2,
   Globe,
   Loader2,
+  LogOut,
   PauseCircle,
   Pencil,
   PlayCircle,
@@ -22,7 +22,6 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { useAuthStore } from '@/lib/authStore';
 import type {
   AcademyAccent,
   AcademyCurrency,
@@ -109,8 +108,8 @@ function slugifyInput(raw: string): string {
 
 export default function SuperAdminPage() {
   const router = useRouter();
-  const { currentUser } = useAuthStore();
   const [authChecked, setAuthChecked] = useState(false);
+  const [ownerEmail, setOwnerEmail] = useState<string | null>(null);
 
   const [academies, setAcademies] = useState<AcademyRecord[]>([]);
   const [summary, setSummary] = useState<SummaryMetrics>({
@@ -133,15 +132,36 @@ export default function SuperAdminPage() {
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   useEffect(() => {
-    setAuthChecked(true);
-  }, []);
+    let active = true;
+    fetch(`/api/super-admin/auth?t=${Date.now()}`, {
+      credentials: 'include',
+      cache: 'no-store',
+    })
+      .then(async (res) => {
+        if (!active) return;
+        if (!res.ok) {
+          router.replace('/super-admin/login');
+          return;
+        }
+        const data = await res.json();
+        setOwnerEmail(typeof data?.email === 'string' ? data.email : null);
+        setAuthChecked(true);
+      })
+      .catch(() => {
+        if (active) router.replace('/super-admin/login');
+      });
+    return () => {
+      active = false;
+    };
+  }, [router]);
 
-  useEffect(() => {
-    if (!authChecked) return;
-    if (!currentUser || currentUser.role !== 'admin') {
-      router.replace('/auth/admin/login');
-    }
-  }, [authChecked, currentUser, router]);
+  const handleSignOut = async () => {
+    await fetch('/api/super-admin/auth', {
+      method: 'DELETE',
+      credentials: 'include',
+    }).catch(() => {});
+    router.replace('/super-admin/login');
+  };
 
   const showToast = (msg: string) => {
     setToastMsg(msg);
@@ -172,10 +192,10 @@ export default function SuperAdminPage() {
   }, []);
 
   useEffect(() => {
-    if (authChecked && currentUser?.role === 'admin') {
+    if (authChecked) {
       fetchAcademies();
     }
-  }, [authChecked, currentUser?.role, fetchAcademies]);
+  }, [authChecked, fetchAcademies]);
 
   const openCreateDrawer = () => {
     setForm(DEFAULT_FORM);
@@ -281,12 +301,12 @@ export default function SuperAdminPage() {
     }
   };
 
-  if (!authChecked || currentUser?.role !== 'admin') {
+  if (!authChecked) {
     return (
       <main className="min-h-screen flex items-center justify-center bg-[#F7F6F3] text-[#141816] p-6">
         <div className="rounded-3xl border border-[#E6E4DD] bg-white px-7 py-6 text-center shadow-sm space-y-2">
-          <p className="text-sm font-bold">Verifying Super Admin Session...</p>
-          <p className="text-xs text-[#5C635F]">Redirecting to Admin Login if not signed in.</p>
+          <p className="text-sm font-bold">Verifying Platform Owner Session...</p>
+          <p className="text-xs text-[#5C635F]">Redirecting to private owner login if not signed in.</p>
         </div>
       </main>
     );
@@ -343,13 +363,19 @@ export default function SuperAdminPage() {
                 : 'Private Storage Fallback (Run SQL migration for Postgres)'}
             </p>
           </div>
-          <Link
-            href="/admin/dashboard"
-            className="flex items-center gap-2 text-[#A7F3D0] hover:text-white font-semibold"
+          {ownerEmail && (
+            <p className="text-[11px] text-[#A7F3D0] truncate">
+              Signed in: <span className="font-semibold text-white">{ownerEmail}</span>
+            </p>
+          )}
+          <button
+            type="button"
+            onClick={handleSignOut}
+            className="flex items-center gap-2 text-[#A7F3D0] hover:text-white font-semibold cursor-pointer"
           >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Back to Admin Dashboard</span>
-          </Link>
+            <LogOut className="w-3.5 h-3.5" />
+            <span>Sign Out Owner Session</span>
+          </button>
         </div>
       </aside>
 
