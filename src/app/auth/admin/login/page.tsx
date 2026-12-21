@@ -27,7 +27,15 @@ export default function AdminLoginPage() {
     setIsLoading(false);
 
     if (res.success) {
-      router.push('/admin/dashboard');
+      const nextParam =
+        typeof window !== 'undefined'
+          ? new URLSearchParams(window.location.search).get('next')
+          : null;
+      const safeNext =
+        nextParam && nextParam.startsWith('/') && !nextParam.startsWith('//')
+          ? nextParam
+          : '/admin/dashboard';
+      router.push(safeNext);
     } else {
       setErrorMessage(res.message);
     }

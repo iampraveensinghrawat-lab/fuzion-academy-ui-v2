@@ -469,7 +469,13 @@ export async function proxy(req: NextRequest) {
     const sessionCheck = await verifySessionTokenEdge(token);
     const session = sessionCheck.status === 'invalid' ? null : sessionCheck.payload;
 
-    if (pathname.startsWith('/admin') || pathname.startsWith('/super-admin')) {
+    if (pathname.startsWith('/super-admin')) {
+      if (!session || session.role !== 'admin') {
+        const loginUrl = new URL('/auth/admin/login', req.url);
+        loginUrl.searchParams.set('next', pathname);
+        return NextResponse.redirect(loginUrl);
+      }
+    } else if (pathname.startsWith('/admin')) {
       if (!session || session.role !== 'admin') {
         return NextResponse.redirect(new URL('/auth/admin/login', req.url));
       }
