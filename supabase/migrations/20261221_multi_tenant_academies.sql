@@ -40,6 +40,7 @@ CREATE INDEX IF NOT EXISTS idx_academies_plan ON public.academies (plan);
 
 -- Seed Tenant #1: Fuzion Academy (default owner of all existing rows)
 INSERT INTO public.academies (
+  id,
   slug,
   name,
   tagline,
@@ -65,6 +66,7 @@ INSERT INTO public.academies (
   whatsapp_alerts_enabled
 )
 VALUES (
+  '00000000-0000-4000-8000-000000000001',
   'fuzion-academy',
   'Fuzion Academy',
   'Learn English. Speak Confidently. Grow Professionally.',
