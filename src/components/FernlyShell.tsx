@@ -265,16 +265,18 @@ export default function FernlyShell({
     }
   };
 
-  // Hydrate accent & notification preferences on mount
+  // Hydrate accent & notification preferences on mount (respect tenant brand accent for non-default centers)
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const savedAccent = window.localStorage.getItem('fuzion_accent') as AccentId | null;
-    const validAccent: AccentId =
-      savedAccent && ['forest', 'ocean', 'teal', 'ember'].includes(savedAccent)
-        ? savedAccent
-        : 'forest';
-    setAccent(validAccent);
-    document.documentElement.setAttribute('data-accent', validAccent);
+    if (brand.isDefault) {
+      const savedAccent = window.localStorage.getItem('fuzion_accent') as AccentId | null;
+      const validAccent: AccentId =
+        savedAccent && ['forest', 'ocean', 'teal', 'ember'].includes(savedAccent)
+          ? savedAccent
+          : 'forest';
+      setAccent(validAccent);
+      document.documentElement.setAttribute('data-accent', validAccent);
+    }
 
     try {
       const savedPrefs = window.localStorage.getItem('fuzion_notification_prefs');
@@ -284,7 +286,16 @@ export default function FernlyShell({
     } catch {
       // Ignore malformed localStorage
     }
-  }, []);
+  }, [brand.isDefault]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || brand.isDefault) return;
+    const validAccent: AccentId = ['forest', 'ocean', 'teal', 'ember'].includes(brand.accentColor)
+      ? brand.accentColor
+      : 'forest';
+    setAccent(validAccent);
+    document.documentElement.setAttribute('data-accent', validAccent);
+  }, [brand.isDefault, brand.accentColor]);
 
   // Keyboard shortcut: Cmd+F / Ctrl+F focuses top search bar
   useEffect(() => {

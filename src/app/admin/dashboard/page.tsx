@@ -7,6 +7,7 @@ import { useRouter } from 'next/navigation';
 import { useAuthStore, UserAccount } from '@/lib/authStore';
 import { useAppStore } from '@/lib/store';
 import { useModalEscape } from '@/lib/useModalEscape';
+import { useTenantBranding } from '@/lib/useTenantBranding';
 import { FEATURE_FLAGS } from '@/lib/featureFlags';
 import FernlyShell, { FernlyCustomNavItem } from '@/components/FernlyShell';
 import FacultyPortalTab from '@/components/FacultyPortalTab';
@@ -99,6 +100,7 @@ export default function AdminDashboardPage() {
     removeStudentAccount,
   } = useAuthStore();
   const { students, reconcileStudentsFromServer, deleteStudent, applyRemoteStudentDeletions } = useAppStore();
+  const brand = useTenantBranding();
 
   const [activeTab, setActiveTab] = useState<AdminSection>('overview');
 
@@ -1932,7 +1934,7 @@ export default function AdminDashboardPage() {
               <div className="p-5 border-b" style={{ borderColor: 'var(--fernly-border)' }}>
                 <h2 className="font-bold text-base">Faculty Verification Queue</h2>
                 <p className="text-xs" style={{ color: 'var(--fernly-text-muted)' }}>
-                  Approve or suspend faculty accounts across Fuzion Academy.
+                  Approve or suspend faculty accounts across {brand.name}.
                 </p>
               </div>
               <div className="divide-y" style={{ borderColor: 'var(--fernly-border)' }}>

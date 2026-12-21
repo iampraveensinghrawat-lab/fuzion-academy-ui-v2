@@ -234,6 +234,8 @@ export const useAuthStore = create<AuthState>()(
               invitationCodeUsed: serverUser.invitationCodeUsed,
               relationship: serverUser.relationship,
               linkedStudentCodes: serverUser.linkedStudentCodes,
+              academyId: serverUser.academyId,
+              academySlug: serverUser.academySlug,
               createdDate:
                 serverUser.createdDate ||
                 new Date().toLocaleDateString('en-GB', {
@@ -310,6 +312,7 @@ export const useAuthStore = create<AuthState>()(
             'ip_api_key',
             'linguaquest_api_key',
             'sq_api_key',
+            'fa_active_academy_slug',
           ];
           for (const keyName of storageKeys) {
             try {
@@ -653,6 +656,8 @@ export const useAuthStore = create<AuthState>()(
             invitationCodeUsed: r.invitationCodeUsed ?? existing?.invitationCodeUsed,
             relationship: r.relationship ?? existing?.relationship,
             linkedStudentCodes: r.linkedStudentCodes ?? existing?.linkedStudentCodes,
+            academyId: r.academyId ?? existing?.academyId,
+            academySlug: r.academySlug ?? existing?.academySlug,
             createdDate:
               r.createdDate ||
               existing?.createdDate ||
