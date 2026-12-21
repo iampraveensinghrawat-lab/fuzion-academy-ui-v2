@@ -12,6 +12,7 @@ import {
   provisionAcademyOwnerAccount,
   type OwnerAccountProvisionResult,
 } from '@/lib/ownerAccountProvisioner';
+import { listSubscriptionPlans } from '@/lib/saasPlatformStore';
 
 export const dynamic = 'force-dynamic';
 
@@ -41,12 +42,24 @@ export async function GET(req: NextRequest) {
   if (!auth.ok) return auth.response;
 
   try {
-    const { academies, storageMode } = await listAcademies();
+    const [{ academies, storageMode }, { plans }] = await Promise.all([
+      listAcademies(),
+      listSubscriptionPlans(),
+    ]);
+    const priceByCode = new Map<string, number>();
+    for (const p of plans) {
+      priceByCode.set(p.code, p.monthlyPriceInr);
+    }
+    const resolveMonthlyPrice = (planCode: string) =>
+      priceByCode.has(planCode)
+        ? priceByCode.get(planCode) ?? 0
+        : PLAN_MONTHLY_INR[planCode] ?? 0;
+
     const activePaidCenters = academies.filter(
-      (a) => a.status === 'active' && (PLAN_MONTHLY_INR[a.plan] ?? 0) > 0
+      (a) => a.status === 'active' && resolveMonthlyPrice(a.plan) > 0
     );
     const monthlyRevenueInr = activePaidCenters.reduce(
-      (sum, a) => sum + (PLAN_MONTHLY_INR[a.plan] ?? 0),
+      (sum, a) => sum + resolveMonthlyPrice(a.plan),
       0
     );
 
@@ -103,6 +116,9 @@ export async function POST(req: NextRequest) {
       status: body.status,
       studentLimit:
         typeof body.studentLimit === 'number' ? body.studentLimit : Number(body.studentLimit),
+      teacherLimit:
+        typeof body.teacherLimit === 'number' ? body.teacherLimit : Number(body.teacherLimit) || 10,
+      planId: typeof body.planId === 'string' ? body.planId : null,
       gamesLibraryEnabled:
         typeof body.gamesLibraryEnabled === 'boolean' ? body.gamesLibraryEnabled : true,
       whatsappAlertsEnabled:

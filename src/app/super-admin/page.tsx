@@ -9,6 +9,7 @@ import {
   Building2,
   Check,
   Copy,
+  CreditCard,
   Database,
   ExternalLink,
   Eye,
@@ -28,6 +29,7 @@ import {
   X,
 } from 'lucide-react';
 import FernlyShell, { FernlyCustomNavItem } from '@/components/FernlyShell';
+import PlansBillingPanel from '@/components/super-admin/PlansBillingPanel';
 import type {
   AcademyAccent,
   AcademyCurrency,
@@ -35,8 +37,9 @@ import type {
   AcademyRecord,
   AcademyStatus,
 } from '@/lib/academiesStore';
+import type { SubscriptionPlanRecord } from '@/lib/saasPlatformStore';
 
-type SuperAdminFilter = 'all' | 'active' | 'games' | 'paused';
+type SuperAdminFilter = 'all' | 'active' | 'games' | 'paused' | 'plans';
 
 interface ProvisionedOwnerInfo {
   academyName: string;
@@ -85,6 +88,7 @@ interface AcademyFormState {
   plan: AcademyPlan;
   status: AcademyStatus;
   studentLimit: number;
+  teacherLimit: number;
   gamesLibraryEnabled: boolean;
   whatsappAlertsEnabled: boolean;
 }
@@ -107,6 +111,7 @@ const DEFAULT_FORM: AcademyFormState = {
   plan: 'pro',
   status: 'active',
   studentLimit: 200,
+  teacherLimit: 10,
   gamesLibraryEnabled: true,
   whatsappAlertsEnabled: true,
 };
@@ -143,6 +148,7 @@ export default function SuperAdminPage() {
   const [searchQuery, setSearchQuery] = useState('');
 
   const [academies, setAcademies] = useState<AcademyRecord[]>([]);
+  const [plans, setPlans] = useState<SubscriptionPlanRecord[]>([]);
   const [summary, setSummary] = useState<SummaryMetrics>({
     totalCenters: 0,
     activeCenters: 0,
@@ -218,18 +224,28 @@ export default function SuperAdminPage() {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch(`/api/super-admin/academies?t=${Date.now()}`, {
-        credentials: 'include',
-        cache: 'no-store',
-      });
-      const data = await res.json();
-      if (!res.ok) {
+      const [acadRes, plansRes] = await Promise.all([
+        fetch(`/api/super-admin/academies?t=${Date.now()}`, {
+          credentials: 'include',
+          cache: 'no-store',
+        }),
+        fetch(`/api/super-admin/plans?t=${Date.now()}`, {
+          credentials: 'include',
+          cache: 'no-store',
+        }),
+      ]);
+      const data = await acadRes.json();
+      if (!acadRes.ok) {
         setError(data?.error || 'Could not load coaching centers.');
         return;
       }
       setAcademies(Array.isArray(data.academies) ? data.academies : []);
       if (data.summary) setSummary(data.summary);
       if (data.storageMode) setStorageMode(data.storageMode);
+      if (plansRes.ok) {
+        const plansData = await plansRes.json().catch(() => null);
+        if (Array.isArray(plansData?.plans)) setPlans(plansData.plans);
+      }
     } catch {
       setError('Network error while loading coaching centers.');
     } finally {
@@ -270,6 +286,7 @@ export default function SuperAdminPage() {
       plan: academy.plan,
       status: academy.status,
       studentLimit: academy.studentLimit,
+      teacherLimit: academy.teacherLimit ?? 10,
       gamesLibraryEnabled: academy.gamesLibraryEnabled,
       whatsappAlertsEnabled: academy.whatsappAlertsEnabled,
     });
@@ -323,6 +340,7 @@ export default function SuperAdminPage() {
           ...form,
           slug: slugifyInput(form.slug || form.name),
           studentLimit: Number(form.studentLimit) || 200,
+          teacherLimit: Number(form.teacherLimit) || 10,
           customDomain: form.customDomain.trim() || null,
           upiId: form.upiId.trim() || null,
           upiPayee: form.upiPayee.trim() || null,
@@ -366,6 +384,7 @@ export default function SuperAdminPage() {
       { id: 'active', label: 'Active Centers', icon: Building2, pill: summary.activeCenters },
       { id: 'games', label: '200+ Games', icon: Gamepad2, pill: summary.gamesEnabledCenters },
       { id: 'paused', label: 'Paused', icon: PauseCircle, pill: summary.pausedCenters },
+      { id: 'plans', label: 'Plans & Billing', icon: CreditCard },
       { id: 'onboard', label: 'Onboard Center', icon: Plus, pill: 'New' },
       { id: 'demo', label: 'Tenant #1 Demo', icon: Globe },
     ],
@@ -713,6 +732,15 @@ export default function SuperAdminPage() {
             </section>
           )}
 
+          {activeSection === 'plans' ? (
+            <PlansBillingPanel
+              academies={academies}
+              plans={plans}
+              onRefreshAll={fetchAcademies}
+              onToast={showToast}
+            />
+          ) : (
+          <>
           {/* 4 Bento KPI Cards matching Teacher Dashboard reference */}
           <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5 sm:gap-4">
             {/* Hero KPI Card (Dark Botanical Gradient) */}
@@ -1219,6 +1247,8 @@ export default function SuperAdminPage() {
               </table>
             </div>
           </section>
+          </>
+          )}
         </div>
       </FernlyShell>
 
@@ -1392,14 +1422,25 @@ export default function SuperAdminPage() {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                   <label className="space-y-1">
                     <span className="font-bold">Plan</span>
                     <select
                       value={form.plan}
-                      onChange={(e) =>
-                        setForm((prev) => ({ ...prev, plan: e.target.value as AcademyPlan }))
-                      }
+                      onChange={(e) => {
+                        const nextPlan = e.target.value as AcademyPlan;
+                        const matched = plans.find((p) => p.code === nextPlan);
+                        setForm((prev) => ({
+                          ...prev,
+                          plan: nextPlan,
+                          ...(matched && !prev.id
+                            ? {
+                                studentLimit: matched.maxStudents,
+                                teacherLimit: matched.maxTeachers,
+                              }
+                            : {}),
+                        }));
+                      }}
                       className="w-full rounded-xl border px-3 py-2.5 text-xs"
                       style={{
                         backgroundColor: 'var(--fernly-canvas)',
@@ -1407,10 +1448,20 @@ export default function SuperAdminPage() {
                         color: 'var(--fernly-text)',
                       }}
                     >
-                      <option value="starter">Starter (₹1,499/mo)</option>
-                      <option value="pro">Pro Plan (₹2,999/mo)</option>
-                      <option value="whitelabel">White-Label (₹5,999/mo)</option>
-                      <option value="flagship">Flagship (Owner — ₹0/mo)</option>
+                      {plans.length > 0 ? (
+                        plans.map((p) => (
+                          <option key={p.id} value={p.code}>
+                            {p.name} (₹{p.monthlyPriceInr.toLocaleString('en-IN')}/mo)
+                          </option>
+                        ))
+                      ) : (
+                        <>
+                          <option value="starter">Starter (₹1,499/mo)</option>
+                          <option value="pro">Pro Plan (₹2,999/mo)</option>
+                          <option value="whitelabel">White-Label (₹5,999/mo)</option>
+                          <option value="flagship">Flagship (Owner — ₹0/mo)</option>
+                        </>
+                      )}
                     </select>
                   </label>
 
@@ -1440,7 +1491,7 @@ export default function SuperAdminPage() {
                   </label>
 
                   <label className="space-y-1">
-                    <span className="font-bold">Student Limit</span>
+                    <span className="font-bold">Max Students</span>
                     <input
                       type="number"
                       min={10}
@@ -1450,6 +1501,28 @@ export default function SuperAdminPage() {
                         setForm((prev) => ({
                           ...prev,
                           studentLimit: Number(e.target.value) || 200,
+                        }))
+                      }
+                      className="w-full rounded-xl border px-3 py-2.5 text-xs tabular-nums"
+                      style={{
+                        backgroundColor: 'var(--fernly-canvas)',
+                        borderColor: 'var(--fernly-border)',
+                        color: 'var(--fernly-text)',
+                      }}
+                    />
+                  </label>
+
+                  <label className="space-y-1">
+                    <span className="font-bold">Max Teachers</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={500}
+                      value={form.teacherLimit}
+                      onChange={(e) =>
+                        setForm((prev) => ({
+                          ...prev,
+                          teacherLimit: Number(e.target.value) || 10,
                         }))
                       }
                       className="w-full rounded-xl border px-3 py-2.5 text-xs tabular-nums"
