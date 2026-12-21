@@ -409,3 +409,64 @@ html.theme-fade-transitioning * {
     border-color 320ms cubic-bezier(0.22, 1, 0.36, 1),
     box-shadow 320ms cubic-bezier(0.22, 1, 0.36, 1) !important;
 }
+
+/* Landing page branded browser surfaces & kinetic marquee */
+::selection {
+  background-color: #0F5132;
+  color: #FFFFFF;
+}
+
+html.dark ::selection {
+  background-color: #34D399;
+  color: #082F1E;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+@keyframes landing-marquee-left {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+@keyframes landing-marquee-right {
+  0% {
+    transform: translate3d(-50%, 0, 0);
+  }
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.landing-marquee-track {
+  display: flex;
+  width: max-content;
+  will-change: transform;
+}
+
+.landing-marquee-left {
+  animation: landing-marquee-left 36s linear infinite;
+}
+
+.landing-marquee-right {
+  animation: landing-marquee-right 42s linear infinite;
+}
+
+.landing-marquee-wrapper:hover .landing-marquee-track {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .landing-marquee-left,
+  .landing-marquee-right {
+    animation: none;
+  }
+}
