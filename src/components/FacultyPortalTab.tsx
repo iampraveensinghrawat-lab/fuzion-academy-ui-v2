@@ -132,6 +132,7 @@ export default function FacultyPortalTab() {
       gamesPlayedCount: number;
       quizzesSolvedCount: number;
       avgQuizScorePct: number;
+      totalXpEarned?: number;
     }>
   >([]);
 
@@ -1783,12 +1784,22 @@ export default function FacultyPortalTab() {
 
                         {/* XP */}
                         <td className="py-3.5 px-4 whitespace-nowrap">
-                          <span
-                            className="font-bold tabular-nums"
-                            style={{ color: 'var(--fernly-accent-text, #0F5132)' }}
-                          >
-                            {std.xp} XP
-                          </span>
+                          {(() => {
+                            const act = findStudentActivity(std);
+                            const earnedXp = act
+                              ? typeof act.totalXpEarned === 'number'
+                                ? Math.round(act.totalXpEarned)
+                                : (act.gamesPlayedCount || 0) * 50 + (act.quizzesSolvedCount || 0) * 30
+                              : 0;
+                            return (
+                              <span
+                                className="font-bold tabular-nums"
+                                style={{ color: 'var(--fernly-accent-text, #0F5132)' }}
+                              >
+                                {act ? earnedXp : std.xp ?? 0} XP
+                              </span>
+                            );
+                          })()}
                         </td>
 
                         {/* Time & Activity (Time spent, Games played, Quizzes solved & score) */}

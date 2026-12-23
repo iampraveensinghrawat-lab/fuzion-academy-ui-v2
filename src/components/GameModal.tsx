@@ -10,7 +10,7 @@ import { X, Trophy, Maximize2, Minimize2, CheckCircle2, Loader2 } from 'lucide-r
 const ACTIVITY_CACHE_KEY = 'fuzion_latest_student_activity';
 
 function computeLevelFromXp(xp: number): number {
-  return Math.max(1, Math.floor((Math.max(0, xp) - 200) / 150) + 1);
+  return Math.max(1, Math.floor(Math.max(0, xp) / 150) + 1);
 }
 
 export default function GameModal() {
@@ -157,7 +157,7 @@ export default function GameModal() {
     if (currentUser?.role === 'student') {
       useAuthStore.setState((state) => {
         if (!state.currentUser || state.currentUser.role !== 'student') return state;
-        const nextXp = (state.currentUser.xp ?? 200) + reward;
+        const nextXp = (state.currentUser.xp ?? 0) + reward;
         const nextLevel = computeLevelFromXp(nextXp);
         const nextStreak = Math.max(1, state.currentUser.streak ?? 0);
         return {

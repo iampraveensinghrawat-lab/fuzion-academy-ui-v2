@@ -364,9 +364,9 @@ export const useAuthStore = create<AuthState>()(
           cefrLevel: data.cefrLevel,
           course: data.course,
           batch: data.batchCode || 'B1-Evening',
-          xp: 200,
+          xp: 0,
           level: 1,
-          streak: 1,
+          streak: 0,
           attendanceRate: 100,
           createdDate: new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }),
         };

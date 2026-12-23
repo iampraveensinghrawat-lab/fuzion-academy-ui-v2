@@ -12,6 +12,11 @@ import {
 } from '@/lib/serverSyncRegistry';
 import { hashPassword } from '@/lib/security/password';
 import {
+  computeEarnedXp,
+  findMatchingActivity,
+  readActivityMapFresh,
+} from '@/lib/xpEngine';
+import {
   isSameAcademy,
   resolveAcademyBySlugOrId,
   resolveSessionAcademyId,
@@ -90,7 +95,7 @@ function mapCloudStudent(u: SyncedUserRecord) {
     studentCode: u.studentCode,
     batch: u.batch || 'B1-Evening',
     cefrLevel: u.cefrLevel || 'B1 Intermediate',
-    xp: u.xp ?? 200,
+    xp: u.xp ?? 0,
     attendanceRate: u.attendanceRate ?? attendance,
     attendance,
     testMarks: u.testMarks || 'Pending',
@@ -108,9 +113,10 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
     }
 
-    const [dbRes, cloud] = await Promise.all([
+    const [dbRes, cloud, activityMap] = await Promise.all([
       supabaseServer.from('students').select('*').order('created_at', { ascending: false }),
       getCloudRegistry(),
+      readActivityMapFresh(),
     ]);
 
     const sessionAcademyId = resolveSessionAcademyId(session);
@@ -138,7 +144,7 @@ export async function GET(req: NextRequest) {
           phone: s.phone,
           batch: s.batch || 'B1-Evening',
           cefrLevel: s.cefr_level || 'B1 Intermediate',
-          xp: s.xp ?? 200,
+          xp: s.xp ?? 0,
           attendanceRate: s.attendance_rate ?? 100,
           attendance: s.attendance ?? s.attendance_rate ?? 100,
           testMarks: s.test_marks || 'Pending',
@@ -156,6 +162,19 @@ export async function GET(req: NextRequest) {
         combined.push(cs);
       }
     }
+
+    // Always reflect real earned XP from the activity log (prevents stale 0 or fake 200)
+    combined = combined.map((student: any) => {
+      const matched = findMatchingActivity(activityMap, {
+        id: student.id,
+        email: student.email,
+        studentCode: student.studentCode,
+      });
+      return {
+        ...student,
+        xp: computeEarnedXp(matched),
+      };
+    });
 
     if (session.role === 'admin' || session.role === 'teacher') {
       return NextResponse.json(
@@ -322,7 +341,7 @@ export async function POST(req: NextRequest) {
     const xpVal =
       !isSignup && typeof body.xp === 'number' && Number.isFinite(body.xp)
         ? Math.max(0, Math.min(100_000, Math.round(body.xp)))
-        : 200;
+        : 0;
 
     const resolvedAcademy = !isSignup
       ? {

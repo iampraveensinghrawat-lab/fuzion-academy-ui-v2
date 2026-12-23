@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getCloudRegistry } from '@/lib/serverSyncRegistry';
 import { getSessionFromRequest } from '@/lib/security/session';
+import {
+  computeEarnedXp,
+  findMatchingActivity,
+  readActivityMapFresh,
+} from '@/lib/xpEngine';
 
 export const dynamic = 'force-dynamic';
 
@@ -25,15 +30,26 @@ export async function GET(req: NextRequest) {
     }
 
     const isStaff = session.role === 'admin' || session.role === 'teacher';
-    const cloud = await getCloudRegistry();
+    const [cloud, activityMap] = await Promise.all([
+      getCloudRegistry(),
+      readActivityMapFresh(),
+    ]);
     const deletedSet = new Set(cloud.deletedKeys);
 
-    const sorted = cloud.users
+    const enriched = cloud.users
       .filter((u) => u.role === 'student')
       .filter((u) => !deletedSet.has(u.id) && !(u.email && deletedSet.has(u.email.toLowerCase())))
-      .sort((a, b) => (typeof b.xp === 'number' ? b.xp : 200) - (typeof a.xp === 'number' ? a.xp : 200));
+      .map((u) => {
+        const matched = findMatchingActivity(activityMap, {
+          id: u.id,
+          email: u.email,
+          studentCode: u.studentCode,
+        });
+        return { user: u, realXp: computeEarnedXp(matched) };
+      })
+      .sort((a, b) => b.realXp - a.realXp);
 
-    const entries: LeaderboardEntry[] = sorted.map((u, idx) => {
+    const entries: LeaderboardEntry[] = enriched.map(({ user: u, realXp }, idx) => {
       if (isStaff) {
         return {
           id: u.id,
@@ -41,7 +57,7 @@ export async function GET(req: NextRequest) {
           name: u.name || 'Student',
           batch: u.batch || 'B1-Evening',
           cefrLevel: u.cefrLevel || 'B1 Intermediate',
-          xp: typeof u.xp === 'number' ? u.xp : 200,
+          xp: realXp,
           attendance:
             typeof u.attendance === 'number'
               ? u.attendance
@@ -62,7 +78,7 @@ export async function GET(req: NextRequest) {
         name: u.name || 'Student',
         batch: u.batch || 'B1-Evening',
         cefrLevel: u.cefrLevel || 'B1 Intermediate',
-        xp: typeof u.xp === 'number' ? u.xp : 200,
+        xp: realXp,
         ...(isSelf
           ? {
               isCurrentUser: true,

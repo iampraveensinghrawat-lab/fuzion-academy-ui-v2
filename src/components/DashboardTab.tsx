@@ -1134,14 +1134,14 @@ export default function DashboardTab() {
               </p>
             </div>
             {(() => {
-              const xpIntoLevel = displayXp < 200 ? Math.max(0, displayXp) : (displayXp - 200) % 150;
+              const xpIntoLevel = Math.max(0, displayXp) % 150;
               const nextLevelPct = Math.min(100, Math.round((xpIntoLevel / 150) * 100));
               return (
                 <div className="space-y-1 pt-0.5">
                   <div className="h-1.5 w-full rounded-full bg-white/20 overflow-hidden">
                     <div
                       className="h-full rounded-full bg-white transition-all duration-500"
-                      style={{ width: `${Math.max(4, nextLevelPct)}%` }}
+                      style={{ width: `${Math.max(xpIntoLevel > 0 ? 4 : 0, nextLevelPct)}%` }}
                     />
                   </div>
                   <p className="text-[10px] font-medium text-white/80 tabular-nums">

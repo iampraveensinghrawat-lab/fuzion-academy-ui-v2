@@ -305,7 +305,7 @@ export const useAppStore = create<AppState>()(
 
       addXp: (amount) => set((state) => {
         const newXp = state.studentXp + amount;
-        const newLevel = Math.max(1, Math.floor((Math.max(0, newXp) - 200) / 150) + 1);
+        const newLevel = Math.max(1, Math.floor(Math.max(0, newXp) / 150) + 1);
         return { studentXp: newXp, studentLevel: newLevel };
       }),
 
@@ -384,7 +384,7 @@ export const useAppStore = create<AppState>()(
             batch: u.batch || existing?.batch || 'B1-Evening',
             attendance: u.attendance ?? u.attendanceRate ?? existing?.attendance ?? 100,
             testMarks: u.testMarks ?? existing?.testMarks ?? 'Pending',
-            xp: u.xp ?? existing?.xp ?? 200,
+            xp: u.xp ?? existing?.xp ?? 0,
             status: normalizedStatus,
             cefrLevel: u.cefrLevel || existing?.cefrLevel || 'B1 Intermediate',
             remarks: u.remarks ?? existing?.remarks ?? 'Newly enrolled student. Ready for interactive speaking & grammar drills.',

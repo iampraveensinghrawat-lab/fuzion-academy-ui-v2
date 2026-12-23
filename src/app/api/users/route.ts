@@ -88,7 +88,7 @@ export async function GET(req: NextRequest) {
           status: (s.status || 'active').toLowerCase() === 'pending' ? 'pending_approval' : 'active',
           batch: s.batch || 'B1-Evening',
           cefrLevel: s.cefr_level || 'B1 Intermediate',
-          xp: s.xp ?? 200,
+          xp: s.xp ?? 0,
           attendanceRate: s.attendance_rate ?? 100,
         });
       }
@@ -262,7 +262,7 @@ export async function POST(req: NextRequest) {
           ? body.cefrLevel.trim().slice(0, 50)
           : 'B1 Intermediate',
       course: typeof body.course === 'string' ? body.course.trim().slice(0, 120) : undefined,
-      xp: isAdmin && typeof body.xp === 'number' ? body.xp : 200,
+      xp: isAdmin && typeof body.xp === 'number' ? body.xp : 0,
       attendanceRate: isAdmin && typeof body.attendanceRate === 'number' ? body.attendanceRate : 100,
       attendance: isAdmin && typeof body.attendance === 'number' ? body.attendance : undefined,
       testMarks: isAdmin && typeof body.testMarks === 'string' ? body.testMarks.slice(0, 40) : undefined,

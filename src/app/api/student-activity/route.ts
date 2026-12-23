@@ -48,31 +48,15 @@ export interface StudentActivityRecord {
   streakDays?: number;
 }
 
-const BASE_XP = 200;
-const XP_PER_LEVEL = 150;
-const LEGACY_GAME_XP = 50;
-const QUIZ_XP = 30;
-
-function computeLevelFromXp(xp: number): number {
-  return Math.max(1, Math.floor((Math.max(0, xp) - BASE_XP) / XP_PER_LEVEL) + 1);
-}
-
-function computeUpdatedStreak(
-  prevDate: string | undefined,
-  prevStreak: number,
-  todayDate: string
-): number {
-  if (prevDate === todayDate) return Math.max(1, prevStreak);
-  const yesterday = new Date(`${todayDate}T00:00:00Z`);
-  yesterday.setUTCDate(yesterday.getUTCDate() - 1);
-  if (prevDate === yesterday.toISOString().slice(0, 10)) return Math.max(1, prevStreak) + 1;
-  return 1;
-}
-
-function getEarnedXp(record: StudentActivityRecord): number {
-  if (typeof record.totalXpEarned === 'number') return record.totalXpEarned;
-  return (record.gamesPlayedCount || 0) * LEGACY_GAME_XP + (record.quizzesSolvedCount || 0) * QUIZ_XP;
-}
+import {
+  BASE_XP,
+  QUIZ_XP,
+  STUDENT_ACTIVITY_STORAGE_PATH,
+  computeEarnedXp,
+  computeLevelFromXp,
+  computeUpdatedStreak,
+  findMatchingActivity,
+} from '@/lib/xpEngine';
 
 interface StudentProfileSnapshot {
   xp: number;
@@ -81,25 +65,25 @@ interface StudentProfileSnapshot {
 }
 
 /**
- * Ensures the student's stored XP/level/streak reflect everything earned in the activity log.
- * Persists to the cloud registry (student_profiles) and public.students when stale.
+ * Ensures the student's stored XP/level/streak match real earned activity from games & quizzes.
+ * Removes legacy hardcoded 200 XP inflation and backfills students stuck at 0 XP.
  */
 async function reconcileStudentProfile(
   studentRecord: SyncedUserRecord | undefined,
   activity: StudentActivityRecord | null,
-  fallback: { id?: string; email?: string },
-  extraXp = 0
+  fallback: { id?: string; email?: string }
 ): Promise<StudentProfileSnapshot> {
   const storedXp = typeof studentRecord?.xp === 'number' ? studentRecord.xp : BASE_XP;
+  const storedLevel = typeof studentRecord?.level === 'number' ? studentRecord.level : 1;
   const storedStreak = typeof studentRecord?.streak === 'number' ? studentRecord.streak : 0;
-  const earned = activity ? getEarnedXp(activity) : 0;
-  const targetXp = Math.max(storedXp + extraXp, BASE_XP + earned);
+
+  const targetXp = computeEarnedXp(activity);
   const targetLevel = computeLevelFromXp(targetXp);
-  const targetStreak = Math.max(storedStreak, activity?.streakDays || 0);
+  const targetStreak = activity?.streakDays ?? (targetXp > 0 ? Math.max(1, storedStreak) : 0);
 
   const needsUpdate =
     targetXp !== storedXp ||
-    targetLevel !== (studentRecord?.level ?? 1) ||
+    targetLevel !== storedLevel ||
     targetStreak !== storedStreak;
 
   const id = studentRecord?.id || fallback.id;
@@ -122,7 +106,7 @@ async function reconcileStudentProfile(
   return { xp: targetXp, level: targetLevel, streak: targetStreak };
 }
 
-const STORAGE_PATH = 'system/fuzion-student-activity.json';
+const STORAGE_PATH = STUDENT_ACTIVITY_STORAGE_PATH;
 const RESERVED_KEYS = new Set(['__proto__', 'constructor', 'prototype', 'toString', 'valueOf']);
 const CACHE_TTL_MS = 10_000;
 
@@ -239,26 +223,33 @@ export async function GET(req: NextRequest) {
     const idParam = (req.nextUrl.searchParams.get('studentId') || '').trim();
 
     if (session.role === 'admin' || session.role === 'teacher') {
+      const freshActivities = await readActivities(true);
       if (!codeParam && !emailParam && !idParam) {
-        const normalizedList = Object.values(activities).map(normalizeTodayRecord);
+        const normalizedList = Object.values(freshActivities).map((rec) => {
+          const norm = normalizeTodayRecord(rec);
+          return {
+            ...norm,
+            totalXpEarned: computeEarnedXp(norm),
+          };
+        });
         return NextResponse.json(
-          { activities, list: normalizedList },
+          { activities: freshActivities, list: normalizedList },
           { headers: { 'Cache-Control': 'no-store, max-age=0' } }
         );
       }
 
-      const matched = Object.values(activities).find((rec) => {
-        if (codeParam && rec.studentCode?.trim().toUpperCase() === codeParam) return true;
-        if (codeParam && rec.studentKey === codeParam) return true;
-        if (emailParam && rec.studentEmail?.trim().toLowerCase() === emailParam) return true;
-        if (emailParam && rec.studentKey === emailParam) return true;
-        if (idParam && rec.studentId === idParam) return true;
-        if (idParam && rec.studentKey === idParam) return true;
-        return false;
+      const matched = findMatchingActivity(freshActivities, {
+        studentCode: codeParam || undefined,
+        email: emailParam || undefined,
+        id: idParam || undefined,
       });
 
       return NextResponse.json(
-        { activity: matched ? normalizeTodayRecord(matched) : null },
+        {
+          activity: matched
+            ? { ...normalizeTodayRecord(matched), totalXpEarned: computeEarnedXp(matched) }
+            : null,
+        },
         { headers: { 'Cache-Control': 'no-store, max-age=0' } }
       );
     }
@@ -484,7 +475,7 @@ export async function POST(req: NextRequest) {
             lastActiveAt: new Date().toISOString(),
           };
 
-      const baseEarned = getEarnedXp(base);
+      const baseEarned = computeEarnedXp(base);
       const next: StudentActivityRecord = {
         ...base,
         studentId: studentId || base.studentId,
