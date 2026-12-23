@@ -215,7 +215,14 @@ export default function DashboardTab() {
     totalTimeSeconds: number;
     todayTimeSeconds: number;
     gamesPlayedCount: number;
-    recentGames: Array<{ gameId: string; gameTitle: string; xpEarned: number; playedAt: string }>;
+    recentGames: Array<{
+      gameId: string;
+      gameTitle: string;
+      xpEarned: number;
+      playedAt: string;
+      playedAtIso?: string;
+      claimed?: boolean;
+    }>;
     quizzesSolvedCount: number;
     avgQuizScorePct: number;
     quizAttempts: Array<{
@@ -225,8 +232,23 @@ export default function DashboardTab() {
       total: number;
       percentage: number;
       completedAt: string;
+      completedAtIso?: string;
     }>;
-  } | null>(null);
+  } | null>(() => {
+    if (typeof window === 'undefined' || !currentUser || currentUser.role !== 'student') return null;
+    try {
+      const raw = window.sessionStorage.getItem('fuzion_latest_student_activity');
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      const userKey = currentUser.studentCode || currentUser.email || currentUser.id;
+      if (parsed?.userKey && parsed.userKey === userKey && parsed.activity) {
+        return parsed.activity;
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return null;
+  });
 
   // Interactive Time Tracker state
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
@@ -373,6 +395,31 @@ export default function DashboardTab() {
     if (!currentUser || currentUser.role !== 'student') return;
     let active = true;
 
+    const applyProfileSnapshot = (profile: { xp?: number; level?: number; streak?: number } | null | undefined) => {
+      if (!profile || typeof profile !== 'object') return;
+      useAuthStore.setState((state) => {
+        if (!state.currentUser || state.currentUser.role !== 'student') return state;
+        const nextXp = typeof profile.xp === 'number' ? profile.xp : state.currentUser.xp;
+        const nextLevel = typeof profile.level === 'number' ? profile.level : state.currentUser.level;
+        const nextStreak = typeof profile.streak === 'number' ? profile.streak : state.currentUser.streak;
+        if (
+          nextXp === state.currentUser.xp &&
+          nextLevel === state.currentUser.level &&
+          nextStreak === state.currentUser.streak
+        ) {
+          return state;
+        }
+        return {
+          currentUser: {
+            ...state.currentUser,
+            xp: nextXp,
+            level: nextLevel,
+            streak: nextStreak,
+          },
+        };
+      });
+    };
+
     const loadActivity = () => {
       const params = new URLSearchParams();
       if (currentUser?.studentCode) params.set('studentCode', currentUser.studentCode);
@@ -386,8 +433,24 @@ export default function DashboardTab() {
       })
         .then((res) => (res.ok ? res.json() : null))
         .then((data) => {
-          if (active && data?.activity) {
+          if (!active || !data) return;
+          if (data.activity) {
             setStudentActivity(data.activity);
+            try {
+              window.sessionStorage.setItem(
+                'fuzion_latest_student_activity',
+                JSON.stringify({
+                  userKey: currentUser.studentCode || currentUser.email || currentUser.id,
+                  activity: data.activity,
+                  profile: data.profile || null,
+                })
+              );
+            } catch {
+              // ignore storage errors
+            }
+          }
+          if (data.profile) {
+            applyProfileSnapshot(data.profile);
           }
         })
         .catch(() => {});
@@ -395,7 +458,13 @@ export default function DashboardTab() {
 
     const onUpdated = (e: Event) => {
       const detail = (e as CustomEvent).detail;
-      if (detail) setStudentActivity(detail);
+      if (!detail) return;
+      if (detail.activity) {
+        setStudentActivity(detail.activity);
+        if (detail.profile) applyProfileSnapshot(detail.profile);
+      } else {
+        setStudentActivity(detail);
+      }
     };
 
     loadActivity();
@@ -524,6 +593,40 @@ export default function DashboardTab() {
       }
     }
 
+    const parseActivityDate = (iso?: string, label?: string): Date | null => {
+      if (iso) {
+        const d = new Date(iso);
+        if (!Number.isNaN(d.getTime())) return d;
+      }
+      if (label) {
+        const withYear = new Date(`${label} ${now.getFullYear()}`);
+        if (!Number.isNaN(withYear.getTime())) return withYear;
+        const raw = new Date(label);
+        if (!Number.isNaN(raw.getTime())) return raw;
+      }
+      return null;
+    };
+
+    for (const game of studentActivity?.recentGames || []) {
+      const d = parseActivityDate(game.playedAtIso, game.playedAt);
+      if (!d) continue;
+      const dayStart = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+      if (dayStart >= sevenDaysAgo && dayStart <= startOfToday) {
+        buckets[d.getDay()].push(game.xpEarned > 0 ? Math.min(100, 60 + Math.round(game.xpEarned / 2)) : 55);
+        weeklyCount++;
+      }
+    }
+
+    for (const attempt of studentActivity?.quizAttempts || []) {
+      const d = parseActivityDate(attempt.completedAtIso, attempt.completedAt);
+      if (!d) continue;
+      const dayStart = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+      if (dayStart >= sevenDaysAgo && dayStart <= startOfToday) {
+        buckets[d.getDay()].push(Math.min(100, Math.max(0, Number(attempt.percentage) || 0)));
+        weeklyCount++;
+      }
+    }
+
     const bars = dayLabels.map((day, idx) => {
       const scores = buckets[idx];
       if (scores.length === 0) {
@@ -543,7 +646,7 @@ export default function DashboardTab() {
     const peakPct = activePcts.length > 0 ? Math.max(...activePcts) : 0;
 
     return { bars, peakPct, weeklyCount };
-  }, [speakingHistory]);
+  }, [speakingHistory, studentActivity]);
 
   const weeklyBars = weeklyAnalytics.bars;
   const peakPct = weeklyAnalytics.peakPct;
@@ -1021,13 +1124,32 @@ export default function DashboardTab() {
               <ArrowUpRight className="w-4 h-4" />
             </button>
           </div>
-          <div className="relative z-10 space-y-1">
-            <p className="text-3xl sm:text-4xl font-semibold tracking-tight tabular-nums">
-              <AnimatedNumber value={displayXp} format={(n) => Math.round(n).toLocaleString()} />
-            </p>
-            <p className="text-[11px] sm:text-xs font-normal text-white/80 truncate">
-              Level {displayLevel} &bull; {displayCefr} Fluent
-            </p>
+          <div className="relative z-10 space-y-2">
+            <div className="space-y-1">
+              <p className="text-3xl sm:text-4xl font-semibold tracking-tight tabular-nums">
+                <AnimatedNumber value={displayXp} format={(n) => Math.round(n).toLocaleString()} />
+              </p>
+              <p className="text-[11px] sm:text-xs font-normal text-white/80 truncate">
+                Level {displayLevel} &bull; {displayCefr} Fluent
+              </p>
+            </div>
+            {(() => {
+              const xpIntoLevel = displayXp < 200 ? Math.max(0, displayXp) : (displayXp - 200) % 150;
+              const nextLevelPct = Math.min(100, Math.round((xpIntoLevel / 150) * 100));
+              return (
+                <div className="space-y-1 pt-0.5">
+                  <div className="h-1.5 w-full rounded-full bg-white/20 overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-white transition-all duration-500"
+                      style={{ width: `${Math.max(4, nextLevelPct)}%` }}
+                    />
+                  </div>
+                  <p className="text-[10px] font-medium text-white/80 tabular-nums">
+                    {xpIntoLevel}/150 XP to Level {displayLevel + 1}
+                  </p>
+                </div>
+              );
+            })()}
           </div>
         </motion.div>
 
@@ -1156,18 +1278,40 @@ export default function DashboardTab() {
 
         {/* Games Played So Far */}
         <div className="rounded-2xl sm:rounded-3xl bg-white dark:bg-[#141A18] border border-slate-200/80 dark:border-white/10 p-4 sm:p-5 flex items-center justify-between gap-3 shadow-2xs">
-          <div className="space-y-1 min-w-0">
+          <div className="space-y-1.5 min-w-0 flex-1">
             <span className="text-xs font-medium text-slate-500 dark:text-slate-400 block">
               Games Played So Far
             </span>
             <p className="text-2xl sm:text-3xl font-semibold tracking-tight text-slate-900 dark:text-slate-100 tabular-nums">
               <AnimatedNumber value={studentActivity?.gamesPlayedCount || 0} />
             </p>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-              {studentActivity?.recentGames?.[0]?.gameTitle
-                ? `Latest: ${studentActivity.recentGames[0].gameTitle}`
-                : 'Play any game to log progress'}
-            </p>
+            {studentActivity?.recentGames && studentActivity.recentGames.length > 0 ? (
+              <div className="space-y-1 pt-0.5">
+                {studentActivity.recentGames.slice(0, 2).map((g, i) => (
+                  <div
+                    key={`${g.gameId}-${i}`}
+                    className="flex items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-slate-300"
+                  >
+                    <span className="truncate">{g.gameTitle}</span>
+                    {g.xpEarned > 0 && (
+                      <span
+                        className="shrink-0 font-bold tabular-nums px-1.5 py-0.5 rounded-full text-[10px]"
+                        style={{
+                          backgroundColor: 'var(--fernly-accent-soft, #ECFDF5)',
+                          color: 'var(--fernly-accent-text, #0F5132)',
+                        }}
+                      >
+                        +{g.xpEarned} XP
+                      </span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                Play any game to log progress
+              </p>
+            )}
           </div>
           <button
             type="button"

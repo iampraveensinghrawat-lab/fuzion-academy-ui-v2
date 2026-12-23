@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { readPrivateJson, writePrivateJson } from '@/lib/security/privateStorage';
 import { getSessionFromRequest } from '@/lib/security/session';
-import { getCloudRegistry } from '@/lib/serverSyncRegistry';
+import { getCloudRegistry, patchCloudUser, type SyncedUserRecord } from '@/lib/serverSyncRegistry';
 import { safeErrorResponse } from '@/lib/security/errorHandler';
+import { supabaseServer } from '@/lib/supabaseServer';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,6 +15,7 @@ export interface QuizAttemptRecord {
   total: number;
   percentage: number;
   completedAt: string;
+  completedAtIso?: string;
 }
 
 export interface GamePlayedRecord {
@@ -21,6 +23,9 @@ export interface GamePlayedRecord {
   gameTitle: string;
   xpEarned: number;
   playedAt: string;
+  sessionId?: string;
+  claimed?: boolean;
+  playedAtIso?: string;
 }
 
 export interface StudentActivityRecord {
@@ -38,6 +43,83 @@ export interface StudentActivityRecord {
   avgQuizScorePct: number;
   quizAttempts: QuizAttemptRecord[];
   lastActiveAt: string;
+  totalXpEarned?: number;
+  lastPracticeDate?: string;
+  streakDays?: number;
+}
+
+const BASE_XP = 200;
+const XP_PER_LEVEL = 150;
+const LEGACY_GAME_XP = 50;
+const QUIZ_XP = 30;
+
+function computeLevelFromXp(xp: number): number {
+  return Math.max(1, Math.floor((Math.max(0, xp) - BASE_XP) / XP_PER_LEVEL) + 1);
+}
+
+function computeUpdatedStreak(
+  prevDate: string | undefined,
+  prevStreak: number,
+  todayDate: string
+): number {
+  if (prevDate === todayDate) return Math.max(1, prevStreak);
+  const yesterday = new Date(`${todayDate}T00:00:00Z`);
+  yesterday.setUTCDate(yesterday.getUTCDate() - 1);
+  if (prevDate === yesterday.toISOString().slice(0, 10)) return Math.max(1, prevStreak) + 1;
+  return 1;
+}
+
+function getEarnedXp(record: StudentActivityRecord): number {
+  if (typeof record.totalXpEarned === 'number') return record.totalXpEarned;
+  return (record.gamesPlayedCount || 0) * LEGACY_GAME_XP + (record.quizzesSolvedCount || 0) * QUIZ_XP;
+}
+
+interface StudentProfileSnapshot {
+  xp: number;
+  level: number;
+  streak: number;
+}
+
+/**
+ * Ensures the student's stored XP/level/streak reflect everything earned in the activity log.
+ * Persists to the cloud registry (student_profiles) and public.students when stale.
+ */
+async function reconcileStudentProfile(
+  studentRecord: SyncedUserRecord | undefined,
+  activity: StudentActivityRecord | null,
+  fallback: { id?: string; email?: string },
+  extraXp = 0
+): Promise<StudentProfileSnapshot> {
+  const storedXp = typeof studentRecord?.xp === 'number' ? studentRecord.xp : BASE_XP;
+  const storedStreak = typeof studentRecord?.streak === 'number' ? studentRecord.streak : 0;
+  const earned = activity ? getEarnedXp(activity) : 0;
+  const targetXp = Math.max(storedXp + extraXp, BASE_XP + earned);
+  const targetLevel = computeLevelFromXp(targetXp);
+  const targetStreak = Math.max(storedStreak, activity?.streakDays || 0);
+
+  const needsUpdate =
+    targetXp !== storedXp ||
+    targetLevel !== (studentRecord?.level ?? 1) ||
+    targetStreak !== storedStreak;
+
+  const id = studentRecord?.id || fallback.id;
+  const email = (studentRecord?.email || fallback.email || '').trim().toLowerCase();
+
+  if (needsUpdate && (id || email)) {
+    try {
+      await patchCloudUser(
+        { id, email: email || undefined },
+        { xp: targetXp, level: targetLevel, streak: targetStreak }
+      );
+      if (email) {
+        await supabaseServer.from('students').update({ xp: targetXp }).eq('email', email);
+      }
+    } catch (err) {
+      console.error('[student-activity] XP profile sync failed:', err);
+    }
+  }
+
+  return { xp: targetXp, level: targetLevel, streak: targetStreak };
 }
 
 const STORAGE_PATH = 'system/fuzion-student-activity.json';
@@ -182,7 +264,10 @@ export async function GET(req: NextRequest) {
     }
 
     if (session.role === 'student') {
-      const cloud = await getCloudRegistry();
+      const [cloud, freshActivities] = await Promise.all([
+        getCloudRegistry(true),
+        readActivities(true),
+      ]);
       const studentRecord = cloud.users.find(
         (u) =>
           u.role === 'student' &&
@@ -192,7 +277,7 @@ export async function GET(req: NextRequest) {
       const ownEmail = session.email.trim().toLowerCase();
       const ownId = studentRecord?.id || session.userId;
 
-      const matched = Object.values(activities).find((rec) => {
+      const matched = Object.values(freshActivities).find((rec) => {
         if (ownCode && (rec.studentCode?.trim().toUpperCase() === ownCode || rec.studentKey === ownCode)) {
           return true;
         }
@@ -205,8 +290,13 @@ export async function GET(req: NextRequest) {
         return false;
       });
 
+      const profile = await reconcileStudentProfile(studentRecord, matched ?? null, {
+        id: ownId,
+        email: ownEmail,
+      });
+
       return NextResponse.json(
-        { activity: matched ? normalizeTodayRecord(matched) : null },
+        { activity: matched ? normalizeTodayRecord(matched) : null, profile },
         { headers: { 'Cache-Control': 'no-store, max-age=0' } }
       );
     }
@@ -306,11 +396,12 @@ export async function POST(req: NextRequest) {
     let studentEmail: string | undefined;
     let studentId: string | undefined;
     let studentName: string | undefined;
+    let studentRecord: SyncedUserRecord | undefined;
 
     if (!isStaff) {
       // Strictly resolve owning student identity from verified session + server registry
-      const cloud = await getCloudRegistry();
-      const studentRecord = cloud.users.find(
+      const cloud = await getCloudRegistry(true);
+      studentRecord = cloud.users.find(
         (u) =>
           u.role === 'student' &&
           (u.id === session.userId || u.email.toLowerCase() === session.email.toLowerCase())
@@ -347,6 +438,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Unsupported activity type.' }, { status: 400 });
     }
 
+    let deltaXp = 0;
     const updatedRecord = await withLock(async () => {
       const map = await readActivities(true, true);
       const todayDate = new Date().toISOString().slice(0, 10);
@@ -392,14 +484,23 @@ export async function POST(req: NextRequest) {
             lastActiveAt: new Date().toISOString(),
           };
 
+      const baseEarned = getEarnedXp(base);
       const next: StudentActivityRecord = {
         ...base,
         studentId: studentId || base.studentId,
         studentCode: studentCode || base.studentCode,
         studentEmail: studentEmail || base.studentEmail,
         studentName: studentName || base.studentName,
+        totalXpEarned: baseEarned,
         lastActiveAt: new Date().toISOString(),
       };
+      const nowIso = new Date().toISOString();
+      const playedAtLabel = new Date().toLocaleDateString('en-GB', {
+        day: '2-digit',
+        month: 'short',
+        hour: '2-digit',
+        minute: '2-digit',
+      });
 
       if (type === 'heartbeat') {
         const rawDelta = Number(body.deltaSeconds) || 30;
@@ -413,21 +514,43 @@ export async function POST(req: NextRequest) {
             ? body.gameTitle.trim().slice(0, 120)
             : 'Interactive Game';
         const xpEarned = Math.min(1000, Math.max(0, Math.round(Number(body.xpEarned) || 0)));
-        next.gamesPlayedCount += 1;
-        next.recentGames = [
-          {
-            gameId,
-            gameTitle,
-            xpEarned,
-            playedAt: new Date().toLocaleDateString('en-GB', {
-              day: '2-digit',
-              month: 'short',
-              hour: '2-digit',
-              minute: '2-digit',
-            }),
-          },
-          ...(next.recentGames || []),
-        ].slice(0, 20);
+        const claimed = body.claimed === true && xpEarned > 0;
+        const sessionId =
+          typeof body.sessionId === 'string' && body.sessionId.trim()
+            ? body.sessionId.trim().slice(0, 120)
+            : undefined;
+        const recent = [...(next.recentGames || [])];
+        const existingIdx = sessionId ? recent.findIndex((g) => g.sessionId === sessionId) : -1;
+
+        if (existingIdx >= 0) {
+          const prev = recent[existingIdx];
+          if (claimed && !prev.claimed) {
+            recent[existingIdx] = {
+              ...prev,
+              xpEarned,
+              claimed: true,
+              playedAt: playedAtLabel,
+              playedAtIso: nowIso,
+            };
+            deltaXp = xpEarned;
+          }
+          next.recentGames = recent;
+        } else {
+          next.gamesPlayedCount += 1;
+          next.recentGames = [
+            {
+              gameId,
+              gameTitle,
+              xpEarned: claimed ? xpEarned : 0,
+              claimed,
+              sessionId,
+              playedAt: playedAtLabel,
+              playedAtIso: nowIso,
+            },
+            ...recent,
+          ].slice(0, 20);
+          deltaXp = claimed ? xpEarned : 0;
+        }
       } else if (type === 'quiz_completed') {
         const quizId = typeof body.quizId === 'string' ? body.quizId.trim().slice(0, 80) : 'quiz';
         const quizTitle =
@@ -449,7 +572,9 @@ export async function POST(req: NextRequest) {
             day: '2-digit',
             month: 'short',
           }),
+          completedAtIso: nowIso,
         };
+        deltaXp = QUIZ_XP;
 
         const attempts = [attempt, ...(next.quizAttempts || [])].slice(0, 25);
         next.quizAttempts = attempts;
@@ -459,12 +584,30 @@ export async function POST(req: NextRequest) {
         );
       }
 
+      if (deltaXp > 0) {
+        next.totalXpEarned = baseEarned + deltaXp;
+        next.streakDays = computeUpdatedStreak(
+          base.lastPracticeDate,
+          base.streakDays || 0,
+          todayDate
+        );
+        next.lastPracticeDate = todayDate;
+      }
+
       map[targetKey] = next;
       await writeActivities(map);
       return next;
     });
 
-    return NextResponse.json({ success: true, activity: updatedRecord });
+    let profile: StudentProfileSnapshot | null = null;
+    if (!isStaff) {
+      profile = await reconcileStudentProfile(studentRecord, updatedRecord, {
+        id: studentId,
+        email: studentEmail,
+      });
+    }
+
+    return NextResponse.json({ success: true, activity: updatedRecord, profile });
   } catch (err: any) {
     return safeErrorResponse(err, 'Failed to record student activity', 500);
   }

@@ -7,6 +7,12 @@ import { useModalEscape } from '@/lib/useModalEscape';
 import { devWarn } from '@/lib/devLog';
 import { X, Trophy, Maximize2, Minimize2, CheckCircle2, Loader2 } from 'lucide-react';
 
+const ACTIVITY_CACHE_KEY = 'fuzion_latest_student_activity';
+
+function computeLevelFromXp(xp: number): number {
+  return Math.max(1, Math.floor((Math.max(0, xp) - 200) / 150) + 1);
+}
+
 export default function GameModal() {
   const { activePlayingGame, closeGame, addXp } = useAppStore();
   const { currentUser } = useAuthStore();
@@ -15,48 +21,100 @@ export default function GameModal() {
   const [htmlDoc, setHtmlDoc] = useState<string | null>(null);
   const [loadingGame, setLoadingGame] = useState<boolean>(false);
   const loggedSessionRef = useRef<string | null>(null);
+  const playSessionIdRef = useRef<string>('');
+  const claimingRef = useRef<boolean>(false);
 
   useModalEscape(Boolean(activePlayingGame), closeGame);
 
-  const recordGamePlayed = (game: NonNullable<typeof activePlayingGame>) => {
-    if (!currentUser || currentUser.role !== 'student') return;
-    if (loggedSessionRef.current === game.id) return;
-    loggedSessionRef.current = game.id;
+  const postGameActivity = async (
+    game: NonNullable<typeof activePlayingGame>,
+    opts: { claimed: boolean; xpEarned: number }
+  ) => {
+    if (!currentUser || currentUser.role !== 'student') return null;
 
-    fetch('/api/student-activity', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'include',
-      body: JSON.stringify({
-        type: 'game_played',
-        studentId: currentUser.id,
-        studentCode: currentUser.studentCode,
-        studentEmail: currentUser.email,
-        studentName: currentUser.name,
-        gameId: game.id,
-        gameTitle: game.title,
-        xpEarned: game.xpReward,
-      }),
-    })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (data?.activity && typeof window !== 'undefined') {
-          window.dispatchEvent(new CustomEvent('fuzion-activity-updated', { detail: data.activity }));
+    if (!opts.claimed) {
+      if (loggedSessionRef.current === playSessionIdRef.current || claimingRef.current) {
+        return null;
+      }
+      loggedSessionRef.current = playSessionIdRef.current;
+    } else {
+      loggedSessionRef.current = playSessionIdRef.current;
+    }
+
+    try {
+      const res = await fetch('/api/student-activity', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        signal: typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal ? AbortSignal.timeout(3500) : undefined,
+        body: JSON.stringify({
+          type: 'game_played',
+          sessionId: playSessionIdRef.current,
+          claimed: opts.claimed,
+          studentId: currentUser.id,
+          studentCode: currentUser.studentCode,
+          studentEmail: currentUser.email,
+          studentName: currentUser.name,
+          gameId: game.id,
+          gameTitle: game.title,
+          xpEarned: opts.xpEarned,
+        }),
+      });
+      if (!res.ok) return null;
+      const data = await res.json().catch(() => null);
+      if (data?.profile) {
+        useAuthStore.setState((state) => ({
+          currentUser:
+            state.currentUser && state.currentUser.role === 'student'
+              ? {
+                  ...state.currentUser,
+                  xp: data.profile.xp,
+                  level: data.profile.level,
+                  streak: data.profile.streak,
+                }
+              : state.currentUser,
+        }));
+      }
+      if (data?.activity && typeof window !== 'undefined') {
+        try {
+          window.sessionStorage.setItem(
+            ACTIVITY_CACHE_KEY,
+            JSON.stringify({
+              userKey: currentUser.studentCode || currentUser.email || currentUser.id,
+              activity: data.activity,
+              profile: data.profile || null,
+            })
+          );
+        } catch {
+          // ignore storage errors
         }
-      })
-      .catch(() => {});
+        window.dispatchEvent(
+          new CustomEvent('fuzion-activity-updated', {
+            detail: { activity: data.activity, profile: data.profile || null },
+          })
+        );
+      }
+      return data;
+    } catch {
+      return null;
+    }
   };
 
   useEffect(() => {
     loggedSessionRef.current = null;
+    claimingRef.current = false;
+    setClaimed(false);
     if (!activePlayingGame) {
+      playSessionIdRef.current = '';
       setHtmlDoc(null);
       return;
     }
 
-    // Automatically log game play if student keeps the game open for 8+ seconds
+    playSessionIdRef.current = `${activePlayingGame.id}-${Date.now()}`;
+
+    // Automatically log passive game play if student keeps the game open for 8+ seconds
     const gameTimer = setTimeout(() => {
-      recordGamePlayed(activePlayingGame);
+      void postGameActivity(activePlayingGame, { claimed: false, xpEarned: 0 });
     }, 8000);
 
     const path = activePlayingGame.filePath;
@@ -89,14 +147,38 @@ export default function GameModal() {
 
   if (!activePlayingGame) return null;
 
-  const handleClaim = () => {
-    recordGamePlayed(activePlayingGame);
-    addXp(activePlayingGame.xpReward);
+  const handleClaim = async () => {
+    if (claimed || claimingRef.current) return;
+    claimingRef.current = true;
+    const reward = activePlayingGame.xpReward;
+
+    // Optimistically update both demo app store and signed-in student profile
+    addXp(reward);
+    if (currentUser?.role === 'student') {
+      useAuthStore.setState((state) => {
+        if (!state.currentUser || state.currentUser.role !== 'student') return state;
+        const nextXp = (state.currentUser.xp ?? 200) + reward;
+        const nextLevel = computeLevelFromXp(nextXp);
+        const nextStreak = Math.max(1, state.currentUser.streak ?? 0);
+        return {
+          currentUser: {
+            ...state.currentUser,
+            xp: nextXp,
+            level: nextLevel,
+            streak: nextStreak,
+          },
+        };
+      });
+    }
+
     setClaimed(true);
+    await postGameActivity(activePlayingGame, { claimed: true, xpEarned: reward });
+
     setTimeout(() => {
+      claimingRef.current = false;
       setClaimed(false);
       closeGame();
-    }, 1200);
+    }, 800);
   };
 
   const getEffectiveSrc = () => {
