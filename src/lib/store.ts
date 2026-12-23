@@ -305,7 +305,7 @@ export const useAppStore = create<AppState>()(
 
       addXp: (amount) => set((state) => {
         const newXp = state.studentXp + amount;
-        const newLevel = Math.floor(newXp / 150) + 1;
+        const newLevel = Math.max(1, Math.floor((Math.max(0, newXp) - 200) / 150) + 1);
         return { studentXp: newXp, studentLevel: newLevel };
       }),
 
