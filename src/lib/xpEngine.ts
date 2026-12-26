@@ -1,6 +1,20 @@
 import { readPrivateJson } from '@/lib/security/privateStorage';
 
 export const STUDENT_ACTIVITY_STORAGE_PATH = 'system/fuzion-student-activity.json';
+export const STUDENT_ACTIVITY_DIR = 'system/student-activity';
+
+export function getAcademyTodayDate(date: Date = new Date()): string {
+  try {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Kolkata',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(date);
+  } catch {
+    return date.toISOString().slice(0, 10);
+  }
+}
 
 export const BASE_XP = 0;
 export const XP_PER_LEVEL = 150;
@@ -60,7 +74,7 @@ export function findMatchingActivity<T extends XpActivityEntry>(
 export function computeUpdatedStreak(
   prevDate: string | undefined,
   prevStreak: number,
-  todayDate: string
+  todayDate: string = getAcademyTodayDate()
 ): number {
   if (prevDate === todayDate) return Math.max(1, prevStreak);
   const yesterday = new Date(`${todayDate}T00:00:00Z`);

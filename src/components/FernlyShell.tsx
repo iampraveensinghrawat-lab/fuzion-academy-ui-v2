@@ -203,37 +203,155 @@ export default function FernlyShell({
     }
   }, [theme]);
 
-  // Live active website time heartbeat for signed-in students (every 30s while tab is visible)
-  useEffect(() => {
-    if (!currentUser || currentUser.role !== 'student') return;
+  // Accurate wall-clock active time tracker for signed-in students
+  // - Tracks real elapsed active seconds (never loses time on tab switch, XP claim, or page exit)
+  // - Flushes every 15s of active time and immediately on visibilitychange / pagehide (keepalive)
+  // - Pauses when idle (>3 min without interaction) unless a game iframe is actively open
+  const trackerUserId = currentUser?.role === 'student' ? currentUser.id : '';
+  const trackerEmail = currentUser?.role === 'student' ? currentUser.email : '';
+  const trackerCode = currentUser?.role === 'student' ? currentUser.studentCode || '' : '';
+  const trackerName = currentUser?.role === 'student' ? currentUser.name : '';
 
-    const sendHeartbeat = () => {
-      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+  useEffect(() => {
+    if (!trackerUserId && !trackerEmail) return;
+
+    const IDLE_TIMEOUT_MS = 3 * 60 * 1000; // 3 minutes
+    const FLUSH_THRESHOLD_SEC = 15;
+    let lastTickMs = Date.now();
+    let lastInteractionMs = Date.now();
+    let accumulatedSec = 0;
+    let flushing = false;
+    let lastPointerMoveAt = 0;
+
+    const markActive = () => {
+      lastInteractionMs = Date.now();
+    };
+
+    const onPointerMove = () => {
+      const now = Date.now();
+      if (now - lastPointerMoveAt > 2000) {
+        lastPointerMoveAt = now;
+        lastInteractionMs = now;
+      }
+    };
+
+    const tick = () => {
+      const now = Date.now();
+      const rawGapSec = Math.max(0, (now - lastTickMs) / 1000);
+      lastTickMs = now;
+
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') {
+        return;
+      }
+
+      const isPlayingGame = Boolean(useAppStore.getState().activePlayingGame);
+      const isIdle = !isPlayingGame && now - lastInteractionMs > IDLE_TIMEOUT_MS;
+      if (isIdle) return;
+
+      // Cap single tick jump to 5s so laptop sleep/resume never inflates time
+      accumulatedSec += Math.min(rawGapSec, 5);
+    };
+
+    const flush = (useKeepalive = false) => {
+      tick();
+      const delta = Math.round(accumulatedSec);
+      if (delta < 1) return;
+      if (flushing && !useKeepalive) return;
+
+      // Clamp to server max per request (120s) and keep any remainder
+      const sendDelta = Math.min(120, delta);
+      accumulatedSec = Math.max(0, accumulatedSec - sendDelta);
+      flushing = true;
+
       fetch('/api/student-activity', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
+        keepalive: useKeepalive,
         body: JSON.stringify({
           type: 'heartbeat',
-          deltaSeconds: 30,
-          studentId: currentUser.id,
-          studentCode: currentUser.studentCode,
-          studentEmail: currentUser.email,
-          studentName: currentUser.name,
+          deltaSeconds: sendDelta,
+          studentId: trackerUserId,
+          studentCode: trackerCode || undefined,
+          studentEmail: trackerEmail,
+          studentName: trackerName,
         }),
       })
         .then((res) => (res.ok ? res.json() : null))
         .then((data) => {
           if (data?.activity && typeof window !== 'undefined') {
-            window.dispatchEvent(new CustomEvent('fuzion-activity-updated', { detail: data.activity }));
+            try {
+              window.sessionStorage.setItem(
+                'fuzion_latest_student_activity',
+                JSON.stringify({
+                  userKey: trackerCode || trackerEmail || trackerUserId,
+                  activity: data.activity,
+                  profile: data.profile || null,
+                })
+              );
+            } catch {
+              // ignore storage errors
+            }
+            window.dispatchEvent(
+              new CustomEvent('fuzion-activity-updated', {
+                detail: { activity: data.activity, profile: data.profile || null },
+              })
+            );
           }
         })
-        .catch(() => {});
+        .catch(() => {
+          // Restore unsent seconds on transient network failure so time is not lost
+          if (!useKeepalive) {
+            accumulatedSec += sendDelta;
+          }
+        })
+        .finally(() => {
+          flushing = false;
+        });
     };
 
-    const interval = setInterval(sendHeartbeat, 30000);
-    return () => clearInterval(interval);
-  }, [currentUser]);
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        flush(true);
+      } else {
+        lastTickMs = Date.now();
+        lastInteractionMs = Date.now();
+      }
+    };
+
+    const onPageHide = () => {
+      flush(true);
+    };
+
+    const tickInterval = window.setInterval(() => {
+      tick();
+      if (accumulatedSec >= FLUSH_THRESHOLD_SEC) {
+        flush(false);
+      }
+    }, 1000);
+
+    window.addEventListener('pointerdown', markActive, { passive: true });
+    window.addEventListener('keydown', markActive, { passive: true });
+    window.addEventListener('scroll', markActive, { passive: true });
+    window.addEventListener('touchstart', markActive, { passive: true });
+    window.addEventListener('mousemove', onPointerMove, { passive: true });
+    window.addEventListener('focus', markActive);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('pagehide', onPageHide);
+
+    return () => {
+      window.clearInterval(tickInterval);
+      window.removeEventListener('pointerdown', markActive);
+      window.removeEventListener('keydown', markActive);
+      window.removeEventListener('scroll', markActive);
+      window.removeEventListener('touchstart', markActive);
+      window.removeEventListener('mousemove', onPointerMove);
+      window.removeEventListener('focus', markActive);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('pagehide', onPageHide);
+      flush(true);
+    };
+  }, [trackerUserId, trackerEmail, trackerCode, trackerName]);
 
   const handleLogQuizScore = async (quiz: any) => {
     if (!currentUser) return;

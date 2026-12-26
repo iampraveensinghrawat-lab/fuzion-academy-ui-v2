@@ -46,17 +46,23 @@ export interface StudentActivityRecord {
   totalXpEarned?: number;
   lastPracticeDate?: string;
   streakDays?: number;
+  lastHeartbeatAtMs?: number;
 }
 
+import crypto from 'node:crypto';
 import {
   BASE_XP,
   QUIZ_XP,
+  STUDENT_ACTIVITY_DIR,
   STUDENT_ACTIVITY_STORAGE_PATH,
   computeEarnedXp,
   computeLevelFromXp,
   computeUpdatedStreak,
   findMatchingActivity,
+  getAcademyTodayDate,
 } from '@/lib/xpEngine';
+import { PRIVATE_STATE_BUCKET } from '@/lib/security/privateStorage';
+import { isSupabaseServerConfigured } from '@/lib/supabaseServer';
 
 interface StudentProfileSnapshot {
   xp: number;
@@ -197,8 +203,95 @@ function resolveStudentKey(opts: {
   return (opts.studentId || '').trim();
 }
 
+function getPerStudentPath(key: string): string {
+  const safe = key
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, '_')
+    .slice(0, 48);
+  const hash = crypto.createHash('sha1').update(key.trim().toLowerCase()).digest('hex').slice(0, 10);
+  return `${STUDENT_ACTIVITY_DIR}/${safe || 'student'}-${hash}.json`;
+}
+
+async function readPerStudentRecord(key: string): Promise<StudentActivityRecord | null> {
+  const res = await readPrivateJson<StudentActivityRecord>(getPerStudentPath(key));
+  if (res.ok && res.data && typeof res.data === 'object') {
+    return res.data;
+  }
+  return null;
+}
+
+async function writePerStudentRecord(key: string, record: StudentActivityRecord): Promise<boolean> {
+  const res = await writePrivateJson(getPerStudentPath(key), record);
+  return res.ok;
+}
+
+function mergeActivityRecord(
+  summary: StudentActivityRecord | undefined,
+  perStudent: StudentActivityRecord | null
+): StudentActivityRecord | null {
+  if (!summary && !perStudent) return null;
+  if (!summary) return perStudent;
+  if (!perStudent) return summary;
+
+  const sTime = Number(summary.totalTimeSeconds) || 0;
+  const pTime = Number(perStudent.totalTimeSeconds) || 0;
+  const sGames = Number(summary.gamesPlayedCount) || 0;
+  const pGames = Number(perStudent.gamesPlayedCount) || 0;
+  const sQuizzes = Number(summary.quizzesSolvedCount) || 0;
+  const pQuizzes = Number(perStudent.quizzesSolvedCount) || 0;
+
+  const summaryLast = Date.parse(summary.lastActiveAt || '') || 0;
+  const perLast = Date.parse(perStudent.lastActiveAt || '') || 0;
+  const base = perLast >= summaryLast ? perStudent : summary;
+
+  const todayDate = getAcademyTodayDate();
+  const sToday = summary.todayDate === todayDate ? Number(summary.todayTimeSeconds) || 0 : 0;
+  const pToday = perStudent.todayDate === todayDate ? Number(perStudent.todayTimeSeconds) || 0 : 0;
+
+  return {
+    ...base,
+    totalTimeSeconds: Math.max(sTime, pTime),
+    todayTimeSeconds: Math.max(sToday, pToday),
+    todayDate,
+    gamesPlayedCount: Math.max(sGames, pGames),
+    quizzesSolvedCount: Math.max(sQuizzes, pQuizzes),
+    totalXpEarned: Math.max(computeEarnedXp(summary), computeEarnedXp(perStudent)),
+    lastHeartbeatAtMs: Math.max(summary.lastHeartbeatAtMs || 0, perStudent.lastHeartbeatAtMs || 0) || undefined,
+  };
+}
+
+async function overlayPerStudentRecords(
+  baseMap: Record<string, StudentActivityRecord>
+): Promise<Record<string, StudentActivityRecord>> {
+  if (!isSupabaseServerConfigured) return baseMap;
+  try {
+    const { data: files, error } = await supabaseServer.storage
+      .from(PRIVATE_STATE_BUCKET)
+      .list(STUDENT_ACTIVITY_DIR, { limit: 200 });
+    if (error || !Array.isArray(files) || files.length === 0) return baseMap;
+
+    const jsonFiles = files.filter((f) => f.name && f.name.endsWith('.json'));
+    const reads = await Promise.all(
+      jsonFiles.map((f) =>
+        readPrivateJson<StudentActivityRecord>(`${STUDENT_ACTIVITY_DIR}/${f.name}`)
+      )
+    );
+    const merged: Record<string, StudentActivityRecord> = Object.assign(Object.create(null), baseMap);
+    for (const r of reads) {
+      if (!r.ok || !r.data || !r.data.studentKey || RESERVED_KEYS.has(r.data.studentKey)) continue;
+      const k = r.data.studentKey;
+      const combined = mergeActivityRecord(merged[k], r.data);
+      if (combined) merged[k] = combined;
+    }
+    return merged;
+  } catch {
+    return baseMap;
+  }
+}
+
 function normalizeTodayRecord(record: StudentActivityRecord): StudentActivityRecord {
-  const todayDate = new Date().toISOString().slice(0, 10);
+  const todayDate = getAcademyTodayDate();
   if (record.todayDate !== todayDate) {
     return {
       ...record,
@@ -223,7 +316,7 @@ export async function GET(req: NextRequest) {
     const idParam = (req.nextUrl.searchParams.get('studentId') || '').trim();
 
     if (session.role === 'admin' || session.role === 'teacher') {
-      const freshActivities = await readActivities(true);
+      const freshActivities = await overlayPerStudentRecords(await readActivities(true));
       if (!codeParam && !emailParam && !idParam) {
         const normalizedList = Object.values(freshActivities).map((rec) => {
           const norm = normalizeTodayRecord(rec);
@@ -268,18 +361,23 @@ export async function GET(req: NextRequest) {
       const ownEmail = session.email.trim().toLowerCase();
       const ownId = studentRecord?.id || session.userId;
 
-      const matched = Object.values(freshActivities).find((rec) => {
-        if (ownCode && (rec.studentCode?.trim().toUpperCase() === ownCode || rec.studentKey === ownCode)) {
-          return true;
-        }
-        if (ownEmail && (rec.studentEmail?.trim().toLowerCase() === ownEmail || rec.studentKey === ownEmail)) {
-          return true;
-        }
-        if (ownId && (rec.studentId === ownId || rec.studentKey === ownId)) {
-          return true;
-        }
-        return false;
+      const summaryMatched = findMatchingActivity(freshActivities, {
+        studentCode: ownCode || undefined,
+        email: ownEmail || undefined,
+        id: ownId || undefined,
       });
+
+      const resolvedKey = resolveStudentKey({
+        studentCode: ownCode || undefined,
+        studentEmail: ownEmail || undefined,
+        studentId: ownId || undefined,
+      });
+      const perStudentRec =
+        (summaryMatched?.studentKey ? await readPerStudentRecord(summaryMatched.studentKey) : null) ||
+        (resolvedKey && resolvedKey !== summaryMatched?.studentKey
+          ? await readPerStudentRecord(resolvedKey)
+          : null);
+      const matched = mergeActivityRecord(summaryMatched ?? undefined, perStudentRec);
 
       const profile = await reconcileStudentProfile(studentRecord, matched ?? null, {
         id: ownId,
@@ -432,7 +530,8 @@ export async function POST(req: NextRequest) {
     let deltaXp = 0;
     const updatedRecord = await withLock(async () => {
       const map = await readActivities(true, true);
-      const todayDate = new Date().toISOString().slice(0, 10);
+      const todayDate = getAcademyTodayDate();
+      const nowMs = Date.now();
 
       // Find an existing record by key or cross-identifier match
       let targetKey = key;
@@ -456,8 +555,12 @@ export async function POST(req: NextRequest) {
         throw new Error('Invalid activity key');
       }
 
-      const base: StudentActivityRecord = existing
-        ? normalizeTodayRecord(existing)
+      // Merge authoritative per-student file so concurrent serverless writes never lose time
+      const perStudent = await readPerStudentRecord(targetKey);
+      const mergedExisting = mergeActivityRecord(existing, perStudent);
+
+      const base: StudentActivityRecord = mergedExisting
+        ? normalizeTodayRecord(mergedExisting)
         : {
             studentKey: targetKey,
             studentId,
@@ -494,10 +597,24 @@ export async function POST(req: NextRequest) {
       });
 
       if (type === 'heartbeat') {
-        const rawDelta = Number(body.deltaSeconds) || 30;
-        const delta = Math.max(1, Math.min(120, Math.round(rawDelta)));
-        next.totalTimeSeconds += delta;
-        next.todayTimeSeconds += delta;
+        const rawDelta = Number(body.deltaSeconds) || 0;
+        let delta = Math.max(0, Math.min(120, Math.round(rawDelta)));
+
+        // Deduplicate multi-tab/overlapping heartbeats using wall-clock elapsed time
+        if (typeof base.lastHeartbeatAtMs === 'number' && base.lastHeartbeatAtMs > 0) {
+          const elapsedSec = Math.floor((nowMs - base.lastHeartbeatAtMs) / 1000);
+          if (elapsedSec <= 0) {
+            delta = 0;
+          } else if (elapsedSec < delta) {
+            delta = elapsedSec;
+          }
+        }
+
+        if (delta > 0) {
+          next.totalTimeSeconds += delta;
+          next.todayTimeSeconds += delta;
+          next.lastHeartbeatAtMs = nowMs;
+        }
       } else if (type === 'game_played') {
         const gameId = typeof body.gameId === 'string' ? body.gameId.trim().slice(0, 80) : 'game';
         const gameTitle =
@@ -585,6 +702,10 @@ export async function POST(req: NextRequest) {
         next.lastPracticeDate = todayDate;
       }
 
+      // Persist atomic per-student file first (zero cross-student race condition on serverless)
+      await writePerStudentRecord(targetKey, next);
+
+      // Keep shared summary snapshot in sync (re-read merge to minimize overwrite risk)
       map[targetKey] = next;
       await writeActivities(map);
       return next;
