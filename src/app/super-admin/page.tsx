@@ -721,7 +721,13 @@ export default function SuperAdminPage() {
         customNavItems={navItems}
         activeCustomNavId={activeSection}
         onCustomNavSelect={handleNavSelect}
-        brandSubtitle="Platform Super Admin"
+        brandSubtitle="Online Learning ERP & LMS"
+        brandOverride={{
+          name: 'Shine Your Skill',
+          logoUrl: '/brand/shine-your-skill/svg/symbol/sys-symbol-color.svg',
+          darkLogoUrl: '/brand/shine-your-skill/svg/symbol/sys-symbol-color-dark.svg',
+          noLogoFilter: true,
+        }}
         menuLabel="SaaS Control"
         searchPlaceholder="Search coaching centers, slugs, emails, plans..."
         onSearchChange={(q) => setSearchQuery(q)}
@@ -948,6 +954,9 @@ export default function SuperAdminPage() {
                     const lines = [
                       `Welcome to ${provisionedOwner.academyName}!`,
                       `Portal URL: ${origin}/c/${provisionedOwner.slug}`,
+                      origin.includes('shineyourskill.com')
+                        ? `Subdomain URL: https://${provisionedOwner.slug.replace(/-academy$/, '')}.shineyourskill.com`
+                        : '',
                       `Owner Admin Login: ${origin}${provisionedOwner.loginUrl}`,
                       `Email: ${provisionedOwner.email}`,
                     ];
@@ -955,7 +964,7 @@ export default function SuperAdminPage() {
                       lines.push(`Temporary Password: ${provisionedOwner.temporaryPassword}`);
                       lines.push('Please change your password after first login.');
                     }
-                    handleCopyText(lines.join('\n'), 'onboarding');
+                    handleCopyText(lines.filter(Boolean).join('\n'), 'onboarding');
                   }}
                   className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-white text-xs font-bold cursor-pointer"
                   style={{ backgroundColor: 'var(--fernly-accent)' }}

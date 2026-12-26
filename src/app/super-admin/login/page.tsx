@@ -2,7 +2,8 @@
 
 import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Eye, EyeOff, KeyRound, Loader2, Lock, Mail, ShieldCheck } from 'lucide-react';
+import { Eye, EyeOff, KeyRound, Loader2, Lock, Mail } from 'lucide-react';
+import { PLATFORM_CONFIG } from '@/lib/platformConfig';
 
 export default function SuperAdminLoginPage() {
   const router = useRouter();
@@ -39,18 +40,29 @@ export default function SuperAdminLoginPage() {
   };
 
   return (
-    <main className="min-h-screen w-full bg-[#082F1E] flex items-center justify-center p-4 sm:p-6">
-      <div className="w-full max-w-md rounded-3xl bg-[#FBFAF7] border border-white/15 shadow-2xl p-7 sm:p-9 space-y-6">
-        <div className="space-y-3 text-center">
-          <span className="w-12 h-12 rounded-2xl bg-[#0F5132] text-[#A7F3D0] flex items-center justify-center mx-auto shadow-sm">
-            <ShieldCheck className="w-6 h-6" />
-          </span>
+    <main
+      className="min-h-screen w-full flex items-center justify-center p-4 sm:p-6"
+      style={{
+        backgroundColor: PLATFORM_CONFIG.colors.ink,
+        backgroundImage:
+          'radial-gradient(ellipse at 50% 0%, rgba(24, 34, 77, 0.88) 0%, rgba(17, 21, 36, 1) 68%)',
+      }}
+    >
+      <div className="w-full max-w-md rounded-3xl bg-[#F8F7F4] border border-white/15 shadow-2xl p-7 sm:p-9 space-y-6">
+        <div className="space-y-4 text-center">
+          <div className="flex justify-center">
+            <img
+              src={PLATFORM_CONFIG.logos.horizontalColor}
+              alt={PLATFORM_CONFIG.name}
+              className="h-10 sm:h-11 w-auto"
+            />
+          </div>
           <div className="space-y-1">
-            <h1 className="text-2xl font-extrabold tracking-tight text-[#141816]">
+            <h1 className="text-xl font-extrabold tracking-tight text-[#111524]">
               Platform Owner Sign In
             </h1>
-            <p className="text-xs text-[#5C635F] leading-relaxed">
-              Private SaaS control login for managing coaching centers, plans, and global feature toggles.
+            <p className="text-xs text-[#525A6D] leading-relaxed">
+              {PLATFORM_CONFIG.tagline} — private multi-center control login for managing coaching centers, plans, and global feature toggles.
             </p>
           </div>
         </div>
@@ -63,25 +75,25 @@ export default function SuperAdminLoginPage() {
           )}
 
           <label className="block space-y-1.5 text-xs">
-            <span className="font-bold text-[#141816]">Owner Email</span>
+            <span className="font-bold text-[#111524]">Owner Email</span>
             <div className="relative">
-              <Mail className="w-4 h-4 text-[#5C635F] absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <Mail className="w-4 h-4 text-[#525A6D] absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
                 type="email"
                 required
                 autoComplete="username"
-                placeholder="owner@platform.com"
+                placeholder={`owner@${PLATFORM_CONFIG.domain}`}
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                className="w-full rounded-xl border border-[#E6E4DD] bg-white pl-10 pr-3.5 py-3 text-xs text-[#141816] focus:outline-none focus:ring-2 focus:ring-[#0F5132]"
+                className="w-full rounded-xl border border-[#DDDCD5] bg-white pl-10 pr-3.5 py-3 text-xs text-[#111524] focus:outline-none focus:ring-2 focus:ring-[#18224D]"
               />
             </div>
           </label>
 
           <label className="block space-y-1.5 text-xs">
-            <span className="font-bold text-[#141816]">Owner Password</span>
+            <span className="font-bold text-[#111524]">Owner Password</span>
             <div className="relative">
-              <Lock className="w-4 h-4 text-[#5C635F] absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <Lock className="w-4 h-4 text-[#525A6D] absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
                 type={showPassword ? 'text' : 'password'}
                 required
@@ -89,13 +101,13 @@ export default function SuperAdminLoginPage() {
                 placeholder="Enter private SaaS owner password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                className="w-full rounded-xl border border-[#E6E4DD] bg-white pl-10 pr-10 py-3 text-xs text-[#141816] focus:outline-none focus:ring-2 focus:ring-[#0F5132]"
+                className="w-full rounded-xl border border-[#DDDCD5] bg-white pl-10 pr-10 py-3 text-xs text-[#111524] focus:outline-none focus:ring-2 focus:ring-[#18224D]"
               />
               <button
                 type="button"
                 onClick={() => setShowPassword((prev) => !prev)}
                 aria-label={showPassword ? 'Hide password' : 'Show password'}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-[#5C635F] hover:text-[#141816] cursor-pointer"
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-[#525A6D] hover:text-[#111524] cursor-pointer"
               >
                 {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>
@@ -105,23 +117,23 @@ export default function SuperAdminLoginPage() {
           <button
             type="submit"
             disabled={loading}
-            className="w-full py-3 rounded-2xl bg-[#0F5132] hover:bg-[#0A3622] text-white text-xs font-bold flex items-center justify-center gap-2 transition-colors disabled:opacity-60 cursor-pointer"
+            className="w-full py-3 rounded-2xl bg-[#18224D] hover:bg-[#111524] text-white text-xs font-bold flex items-center justify-center gap-2 transition-colors disabled:opacity-60 cursor-pointer"
           >
             {loading ? (
               <>
-                <Loader2 className="w-4 h-4 animate-spin" />
+                <Loader2 className="w-4 h-4 animate-spin text-[#F59E0B]" />
                 <span>Verifying Owner Access...</span>
               </>
             ) : (
               <>
-                <KeyRound className="w-4 h-4 text-[#A7F3D0]" />
+                <KeyRound className="w-4 h-4 text-[#F59E0B]" />
                 <span>Enter Multi-Center Control</span>
               </>
             )}
           </button>
         </form>
 
-        <p className="text-[11px] text-center text-[#5C635F] pt-3 border-t border-[#E6E4DD]">
+        <p className="text-[11px] text-center text-[#525A6D] pt-3 border-t border-[#DDDCD5]">
           Isolated SaaS owner session. Separate from Academy Owner, Teacher, Parent &amp; Student logins.
         </p>
       </div>

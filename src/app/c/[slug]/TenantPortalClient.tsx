@@ -736,17 +736,38 @@ export default function TenantPortalClient({
         </div>
 
         {/* Bottom Subtle Note */}
-        <p className="text-[11px] text-[#646D67] dark:text-[#9BA69F] text-center lg:text-left">
-          {academy.founderName ? `Directed by ${academy.founderName}` : academy.name}
-          {academy.helpline && (
-            <>
-              {' '}&bull; Need help signing in? Call{' '}
-              <a href={helplineTel} className="font-semibold underline">
-                {academy.helpline}
-              </a>
-            </>
-          )}
-        </p>
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 text-[11px] text-[#646D67] dark:text-[#9BA69F]">
+          <p className="text-center lg:text-left">
+            {academy.founderName ? `Directed by ${academy.founderName}` : academy.name}
+            {academy.helpline && (
+              <>
+                {' '}&bull; Need help signing in? Call{' '}
+                <a href={helplineTel} className="font-semibold underline">
+                  {academy.helpline}
+                </a>
+              </>
+            )}
+          </p>
+          <a
+            href="https://shineyourskill.com"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center justify-center sm:justify-end gap-1.5 opacity-60 hover:opacity-90 transition-opacity shrink-0"
+            aria-label="Powered by Shine Your Skill"
+          >
+            <span className="text-[10px] font-medium">Powered by</span>
+            <img
+              src="/brand/shine-your-skill/svg/horizontal/sys-horizontal-mono-indigo.svg"
+              alt="Shine Your Skill"
+              className="h-4 w-auto dark:hidden"
+            />
+            <img
+              src="/brand/shine-your-skill/svg/horizontal/sys-horizontal-white-reversed.svg"
+              alt="Shine Your Skill"
+              className="h-4 w-auto hidden dark:block"
+            />
+          </a>
+        </div>
       </main>
     </div>
   );

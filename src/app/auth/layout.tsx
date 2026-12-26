@@ -2,10 +2,10 @@ import type { Metadata } from 'next';
 
 export const metadata: Metadata = {
   title: {
-    default: 'Portals & Sign In | Fuzion Academy',
-    template: '%s | Fuzion Academy',
+    default: 'Portals & Sign In',
+    template: '%s | Shine Your Skill',
   },
-  description: 'Select your Fuzion Academy portal — Student, Faculty, Parent, Admin, or Admissions CRM.',
+  description: 'Select your portal — Student, Faculty, Parent, Admin, or Admissions CRM.',
 };
 
 export default function AuthLayout({ children }: { children: React.ReactNode }) {
