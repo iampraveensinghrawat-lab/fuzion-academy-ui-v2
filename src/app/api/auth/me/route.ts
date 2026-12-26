@@ -38,6 +38,12 @@ export async function GET(req: Request) {
           academyId: resolved.academyId,
           academySlug: resolved.academySlug,
         },
+        impersonation: session.impersonatedBy
+          ? {
+              actorEmail: session.impersonatedBy,
+              expiresAt: session.exp,
+            }
+          : null,
       },
       { headers: { 'Cache-Control': 'no-store, max-age=0' } }
     );

@@ -13,6 +13,7 @@ import FernlyShell, { FernlyCustomNavItem } from '@/components/FernlyShell';
 import FacultyPortalTab from '@/components/FacultyPortalTab';
 import QuotaAndBroadcastBanner from '@/components/admin/QuotaAndBroadcastBanner';
 import AdminBrandingCard from '@/components/admin/AdminBrandingCard';
+import ImpersonationBanner from '@/components/admin/ImpersonationBanner';
 import {
   LayoutDashboard,
   ShieldCheck,
@@ -788,6 +789,7 @@ export default function AdminDashboardPage() {
       }}
     >
       <div className="w-full space-y-6">
+        <ImpersonationBanner />
         <QuotaAndBroadcastBanner />
         <AdminBrandingCard />
         {/* Control Room Header */}

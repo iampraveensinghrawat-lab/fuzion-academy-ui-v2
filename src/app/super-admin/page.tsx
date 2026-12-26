@@ -25,6 +25,7 @@ import {
   PlayCircle,
   Plus,
   RefreshCw,
+  ShieldAlert,
   Trash2,
   Upload,
   Users,
@@ -32,6 +33,9 @@ import {
 } from 'lucide-react';
 import FernlyShell, { FernlyCustomNavItem } from '@/components/FernlyShell';
 import PlansBillingPanel from '@/components/super-admin/PlansBillingPanel';
+import CenterInspectorDrawer from '@/components/super-admin/CenterInspectorDrawer';
+import AuditLogsPanel from '@/components/super-admin/AuditLogsPanel';
+import { useAuthStore, type UserAccount } from '@/lib/authStore';
 import type {
   AcademyAccent,
   AcademyCurrency,
@@ -44,7 +48,7 @@ import type {
   SubscriptionPlanRecord,
 } from '@/lib/saasPlatformStore';
 
-type SuperAdminFilter = 'all' | 'active' | 'games' | 'paused' | 'plans';
+type SuperAdminFilter = 'all' | 'active' | 'games' | 'paused' | 'plans' | 'audit';
 
 interface ProvisionedOwnerInfo {
   academyName: string;
@@ -232,6 +236,7 @@ export default function SuperAdminPage() {
   const [deleteTarget, setDeleteTarget] = useState<AcademyRecord | null>(null);
   const [deleteConfirmSlug, setDeleteConfirmSlug] = useState('');
   const [deletingAcademy, setDeletingAcademy] = useState(false);
+  const [inspectAcademyId, setInspectAcademyId] = useState<string | null>(null);
   const [summary, setSummary] = useState<SummaryMetrics>({
     totalCenters: 0,
     activeCenters: 0,
@@ -608,6 +613,39 @@ export default function SuperAdminPage() {
     }
   };
 
+  const handleImpersonate = useCallback(
+    async (academyId: string) => {
+      setError(null);
+      try {
+        const res = await fetch(
+          `/api/super-admin/academies/${encodeURIComponent(academyId)}/impersonate`,
+          {
+            method: 'POST',
+            credentials: 'include',
+          }
+        );
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data?.user) {
+          setError(data?.error || 'Could not start impersonation session.');
+          return;
+        }
+        useAuthStore.setState({ currentUser: data.user as UserAccount });
+        try {
+          if (data.academySlug) {
+            window.sessionStorage.setItem('fa_active_academy_slug', String(data.academySlug));
+          }
+        } catch {
+          // Ignore storage errors
+        }
+        setInspectAcademyId(null);
+        router.push(data.redirectUrl || '/admin/dashboard');
+      } catch {
+        setError('Network error while starting impersonation session.');
+      }
+    },
+    [router]
+  );
+
   const navItems: FernlyCustomNavItem[] = useMemo(
     () => [
       { id: 'all', label: 'All Centers', icon: LayoutDashboard, pill: summary.totalCenters },
@@ -615,6 +653,7 @@ export default function SuperAdminPage() {
       { id: 'games', label: '200+ Games', icon: Gamepad2, pill: summary.gamesEnabledCenters },
       { id: 'paused', label: 'Paused', icon: PauseCircle, pill: summary.pausedCenters },
       { id: 'plans', label: 'Plans & Billing', icon: CreditCard },
+      { id: 'audit', label: 'Audit Logs', icon: ShieldAlert },
       { id: 'onboard', label: 'Onboard Center', icon: Plus, pill: 'New' },
       { id: 'demo', label: 'Tenant #1 Demo', icon: Globe },
     ],
@@ -969,6 +1008,8 @@ export default function SuperAdminPage() {
               onRefreshAll={fetchAcademies}
               onToast={showToast}
             />
+          ) : activeSection === 'audit' ? (
+            <AuditLogsPanel />
           ) : (
           <>
           {/* 4 Bento KPI Cards matching Teacher Dashboard reference */}
@@ -1010,7 +1051,7 @@ export default function SuperAdminPage() {
             <button
               type="button"
               onClick={() => setActiveSection('all')}
-              className="rounded-3xl border p-5 sm:p-6 text-left flex flex-col justify-between gap-4 shadow-2xs transition-transform hover:-translate-y-0.5 cursor-pointer"
+              className="liquid-glass-surface rounded-3xl border p-5 sm:p-6 text-left flex flex-col justify-between gap-4 shadow-2xs transition-transform hover:-translate-y-0.5 cursor-pointer"
               style={{
                 backgroundColor: 'var(--fernly-surface)',
                 borderColor: 'var(--fernly-border)',
@@ -1079,7 +1120,7 @@ export default function SuperAdminPage() {
                 <button
                   type="button"
                   onClick={() => setActiveSection('active')}
-                  className="rounded-3xl border p-5 sm:p-6 text-left flex flex-col justify-between gap-4 shadow-2xs transition-transform hover:-translate-y-0.5 cursor-pointer"
+                  className="liquid-glass-surface rounded-3xl border p-5 sm:p-6 text-left flex flex-col justify-between gap-4 shadow-2xs transition-transform hover:-translate-y-0.5 cursor-pointer"
                   style={{
                     backgroundColor: 'var(--fernly-surface)',
                     borderColor: 'var(--fernly-border)',
@@ -1133,7 +1174,7 @@ export default function SuperAdminPage() {
             <button
               type="button"
               onClick={() => setActiveSection('paused')}
-              className="rounded-3xl border p-5 sm:p-6 text-left flex flex-col justify-between gap-4 shadow-2xs transition-transform hover:-translate-y-0.5 cursor-pointer"
+              className="liquid-glass-surface rounded-3xl border p-5 sm:p-6 text-left flex flex-col justify-between gap-4 shadow-2xs transition-transform hover:-translate-y-0.5 cursor-pointer"
               style={{
                 backgroundColor: 'var(--fernly-surface)',
                 borderColor: 'var(--fernly-border)',
@@ -1185,7 +1226,7 @@ export default function SuperAdminPage() {
 
           {/* Filterable Coaching Centers Table Card */}
           <section
-            className="rounded-3xl border overflow-hidden shadow-2xs"
+            className="liquid-glass-surface rounded-3xl border overflow-hidden shadow-2xs"
             style={{
               backgroundColor: 'var(--fernly-surface)',
               borderColor: 'var(--fernly-border)',
@@ -1459,6 +1500,21 @@ export default function SuperAdminPage() {
                             <div className="inline-flex items-center gap-1.5">
                               <button
                                 type="button"
+                                onClick={() => setInspectAcademyId(academy.id)}
+                                title="Inspect center (read-only)"
+                                aria-label={`Inspect ${academy.name}`}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold border hover:opacity-85 cursor-pointer"
+                                style={{
+                                  backgroundColor: 'var(--fernly-surface)',
+                                  borderColor: 'var(--fernly-border)',
+                                  color: 'var(--fernly-accent-text)',
+                                }}
+                              >
+                                <Eye className="w-3.5 h-3.5" />
+                                <span className="hidden xl:inline">Inspect</span>
+                              </button>
+                              <button
+                                type="button"
                                 disabled={busy}
                                 onClick={() =>
                                   handleToggle(academy, {
@@ -1559,7 +1615,7 @@ export default function SuperAdminPage() {
               exit={{ x: '100%' }}
               transition={{ type: 'spring', stiffness: 360, damping: 36 }}
               onSubmit={handleSubmitForm}
-              className="w-full max-w-lg h-full shadow-2xl flex flex-col"
+              className="liquid-glass-surface w-full max-w-lg h-full shadow-2xl flex flex-col"
               style={{
                 backgroundColor: 'var(--fernly-surface)',
                 color: 'var(--fernly-text)',
@@ -2168,7 +2224,7 @@ export default function SuperAdminPage() {
           className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-center justify-center p-4"
         >
           <div
-            className="max-w-md w-full rounded-3xl border p-6 shadow-2xl space-y-4 text-xs"
+            className="liquid-glass-surface max-w-md w-full rounded-3xl border p-6 shadow-2xl space-y-4 text-xs"
             style={{
               backgroundColor: 'var(--fernly-surface)',
               borderColor: 'var(--fernly-border)',
@@ -2236,6 +2292,13 @@ export default function SuperAdminPage() {
           </div>
         </div>
       )}
+
+      {/* Read-Only Global Center Inspector Drawer */}
+      <CenterInspectorDrawer
+        academyId={inspectAcademyId}
+        onClose={() => setInspectAcademyId(null)}
+        onImpersonate={handleImpersonate}
+      />
     </>
   );
 }

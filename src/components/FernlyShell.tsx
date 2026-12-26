@@ -502,7 +502,7 @@ export default function FernlyShell({
   return (
     <MotionConfig reducedMotion="user">
     <div
-      className="min-h-screen w-full flex flex-col lg:flex-row lg:p-3.5 transition-colors bg-[#EAEAE6] dark:bg-[#070908]"
+      className="min-h-screen w-full flex flex-col lg:flex-row lg:p-3.5 transition-colors bg-[#EAEAE6] dark:bg-[#060A08]"
       style={{ color: 'var(--fernly-text)' }}
     >
       {/* DESKTOP FIXED CURVED LEFT SIDEBAR (220px) */}
@@ -510,7 +510,7 @@ export default function FernlyShell({
         initial={{ opacity: 0, x: -24 }}
         animate={{ opacity: 1, x: 0 }}
         transition={{ duration: 0.65, ease: [0.22, 1, 0.36, 1] }}
-        className="hidden lg:flex fixed top-3.5 bottom-3.5 left-3.5 z-30 w-[220px] flex-col justify-between rounded-3xl border px-3.5 py-4 shadow-xs transition-colors no-print"
+        className="liquid-glass-surface hidden lg:flex fixed top-3.5 bottom-3.5 left-3.5 z-30 w-[220px] flex-col justify-between rounded-3xl border px-3.5 py-4 shadow-xs transition-colors no-print"
         style={{
           backgroundColor: 'var(--fernly-surface)',
           borderColor: 'var(--fernly-border)',
@@ -786,7 +786,7 @@ export default function FernlyShell({
           initial={{ opacity: 0, y: -14 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1], delay: 0.06 }}
-          className="sticky top-0 sm:top-3.5 z-20 h-14 sm:h-16 rounded-2xl sm:rounded-3xl border px-2 sm:px-6 flex items-center justify-between gap-1.5 sm:gap-3 shadow-2xs transition-colors no-print"
+          className="liquid-glass-surface sticky top-0 sm:top-3.5 z-20 h-14 sm:h-16 rounded-2xl sm:rounded-3xl border px-2 sm:px-6 flex items-center justify-between gap-1.5 sm:gap-3 shadow-2xs transition-colors no-print"
           style={{
             backgroundColor: 'var(--fernly-surface)',
             borderColor: 'var(--fernly-border)',
@@ -1689,7 +1689,7 @@ export default function FernlyShell({
       <div className="lg:hidden fixed bottom-0 inset-x-0 z-40 no-print">
         {mobileMoreOpen && (
           <div
-            className="mx-3 mb-2 rounded-2xl border p-3 shadow-xl space-y-2"
+            className="liquid-glass-surface mx-3 mb-2 rounded-2xl border p-3 shadow-xl space-y-2"
             style={{
               backgroundColor: 'var(--fernly-surface)',
               borderColor: 'var(--fernly-border)',
@@ -1825,7 +1825,7 @@ export default function FernlyShell({
         )}
 
         <nav
-          className="border-t px-2 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] flex items-center justify-around backdrop-blur-md"
+          className="liquid-glass-surface border-t px-2 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] flex items-center justify-around backdrop-blur-md"
           style={{
             backgroundColor: 'var(--fernly-surface)',
             borderColor: 'var(--fernly-border)',
