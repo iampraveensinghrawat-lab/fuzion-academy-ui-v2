@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from 'next';
-import { Inter, Plus_Jakarta_Sans } from 'next/font/google';
+import { Geist_Mono, Inter, Plus_Jakarta_Sans } from 'next/font/google';
 import './globals.css';
 import { PLATFORM_CONFIG } from '@/lib/platformConfig';
 
@@ -14,6 +14,13 @@ const plusJakartaSans = Plus_Jakarta_Sans({
   subsets: ['latin'],
   weight: ['400', '500', '600', '700', '800'],
   variable: '--font-jakarta',
+  display: 'swap',
+});
+
+const geistMono = Geist_Mono({
+  subsets: ['latin'],
+  weight: ['400', '500', '600', '700'],
+  variable: '--font-geist-mono',
   display: 'swap',
 });
 
@@ -99,7 +106,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en" className={`${inter.variable} ${plusJakartaSans.variable}`}>
+    <html lang="en" className={`${inter.variable} ${plusJakartaSans.variable} ${geistMono.variable}`}>
       <body className={`${plusJakartaSans.className} antialiased min-h-screen bg-[#F8F7F4]`}>
         <script
           type="application/ld+json"
