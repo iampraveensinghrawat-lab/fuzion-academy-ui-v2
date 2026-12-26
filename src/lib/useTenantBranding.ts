@@ -426,7 +426,7 @@ export function useTenantBranding(explicitSlug?: string | null): TenantBrand {
         return;
       }
       setBrand(loaded);
-      if (typeof document !== 'undefined' && !loaded.isDefault && VALID_ACCENTS.has(loaded.accentColor)) {
+      if (typeof document !== 'undefined' && VALID_ACCENTS.has(loaded.accentColor)) {
         document.documentElement.setAttribute('data-accent', loaded.accentColor);
       }
       applyTenantBrandCssVars(loaded);
@@ -439,7 +439,7 @@ export function useTenantBranding(explicitSlug?: string | null): TenantBrand {
 
   useEffect(() => {
     if (typeof document === 'undefined') return;
-    if (!brand.isDefault && VALID_ACCENTS.has(brand.accentColor)) {
+    if (VALID_ACCENTS.has(brand.accentColor)) {
       document.documentElement.setAttribute('data-accent', brand.accentColor);
     }
     applyTenantBrandCssVars(brand);

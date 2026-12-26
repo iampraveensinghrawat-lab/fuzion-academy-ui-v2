@@ -8,6 +8,7 @@ import FacultyPortalTab from '@/components/FacultyPortalTab';
 import { useAppStore } from '@/lib/store';
 import { useAuthStore } from '@/lib/authStore';
 import { useStudentRealtimeSync } from '@/lib/useStudentRealtimeSync';
+import { withAcademyParam } from '@/lib/useTenantBranding';
 import { FEATURE_FLAGS } from '@/lib/featureFlags';
 import { GAMES_CATALOG, GameItem } from '@/lib/gamesData';
 import { STUDY_MATERIALS, StudyMaterial } from '@/lib/materialsData';
@@ -113,6 +114,13 @@ export default function TeacherDashboardPage() {
   const [homeworkCount, setHomeworkCount] = useState<number>(0);
   const [activityByKey, setActivityByKey] = useState<Record<string, StudentActivitySummary>>({});
 
+  const lastAcademySlugRef = useRef('');
+  useEffect(() => {
+    if (currentUser?.academySlug) {
+      lastAcademySlugRef.current = currentUser.academySlug;
+    }
+  }, [currentUser?.academySlug]);
+
   const [authChecked, setAuthChecked] = useState(false);
   useEffect(() => {
     setAuthChecked(true);
@@ -121,7 +129,13 @@ export default function TeacherDashboardPage() {
   useEffect(() => {
     if (!authChecked) return;
     if (!currentUser || currentUser.role !== 'teacher') {
-      router.replace('/auth/teacher/login');
+      let fallbackSlug = '';
+      try {
+        fallbackSlug = window.sessionStorage.getItem('fa_active_academy_slug') || '';
+      } catch {}
+      router.replace(
+        withAcademyParam('/auth/teacher/login', lastAcademySlugRef.current || fallbackSlug)
+      );
     }
   }, [authChecked, currentUser, router]);
 
@@ -167,8 +181,13 @@ export default function TeacherDashboardPage() {
         (gamesRes.status === 'fulfilled' && gamesRes.value.status === 401);
 
       if (hasSessionExpired) {
+        let fallbackSlug = '';
+        try {
+          fallbackSlug = window.sessionStorage.getItem('fa_active_academy_slug') || '';
+        } catch {}
+        const slug = lastAcademySlugRef.current || fallbackSlug;
         logout();
-        router.replace('/auth/teacher/login');
+        router.replace(withAcademyParam('/auth/teacher/login', slug));
         return;
       }
 

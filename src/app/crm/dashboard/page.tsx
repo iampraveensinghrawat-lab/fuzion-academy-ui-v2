@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import FernlyShell, { FernlyCustomNavItem } from '@/components/FernlyShell';
-import { useTenantBranding, type TenantBrand } from '@/lib/useTenantBranding';
+import { useTenantBranding, withAcademyParam, type TenantBrand } from '@/lib/useTenantBranding';
 import { useModalEscape } from '@/lib/useModalEscape';
 import {
   LayoutDashboard,
@@ -588,13 +588,18 @@ export default function CrmDashboardPage() {
   }, [router, loadCrmData]);
 
   const handleSignOut = async () => {
+    let fallbackSlug = '';
+    try {
+      fallbackSlug = window.sessionStorage.getItem('fa_active_academy_slug') || '';
+    } catch {}
+    const slug = brand.slug && !brand.isDefault ? brand.slug : fallbackSlug;
     try {
       await fetch('/api/crm/auth', {
         method: 'DELETE',
         credentials: 'include',
       });
     } finally {
-      router.replace('/auth/crm/login');
+      router.replace(withAcademyParam('/auth/crm/login', slug));
     }
   };
 

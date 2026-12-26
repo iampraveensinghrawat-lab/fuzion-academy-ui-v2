@@ -7,7 +7,7 @@ import { useRouter } from 'next/navigation';
 import { useAuthStore, UserAccount } from '@/lib/authStore';
 import { useAppStore } from '@/lib/store';
 import { useModalEscape } from '@/lib/useModalEscape';
-import { useTenantBranding } from '@/lib/useTenantBranding';
+import { useTenantBranding, withAcademyParam } from '@/lib/useTenantBranding';
 import { FEATURE_FLAGS } from '@/lib/featureFlags';
 import FernlyShell, { FernlyCustomNavItem } from '@/components/FernlyShell';
 import FacultyPortalTab from '@/components/FacultyPortalTab';
@@ -391,11 +391,23 @@ export default function AdminDashboardPage() {
 
   // Redirect to /auth/admin/login immediately if admin signs out
   const hadAdminRef = useRef(false);
+  const lastAcademySlugRef = useRef('');
+  useEffect(() => {
+    if (currentUser?.academySlug) {
+      lastAcademySlugRef.current = currentUser.academySlug;
+    }
+  }, [currentUser?.academySlug]);
   useEffect(() => {
     if (currentUser?.role === 'admin') {
       hadAdminRef.current = true;
     } else if (hadAdminRef.current || accountsHydrated) {
-      router.replace('/auth/admin/login');
+      let fallbackSlug = '';
+      try {
+        fallbackSlug = window.sessionStorage.getItem('fa_active_academy_slug') || '';
+      } catch {}
+      router.replace(
+        withAcademyParam('/auth/admin/login', lastAcademySlugRef.current || fallbackSlug)
+      );
     }
   }, [currentUser, accountsHydrated, router]);
 

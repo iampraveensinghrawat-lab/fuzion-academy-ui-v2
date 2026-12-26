@@ -291,6 +291,11 @@ export const useAuthStore = create<AuthState>()(
       },
 
       logout: async () => {
+        const activeSlug =
+          get().currentUser?.academySlug ||
+          (typeof window !== 'undefined'
+            ? window.sessionStorage.getItem('fa_active_academy_slug')
+            : null);
         try {
           await fetch('/api/auth/logout', { method: 'POST', credentials: 'include' });
         } catch {
@@ -312,7 +317,6 @@ export const useAuthStore = create<AuthState>()(
             'ip_api_key',
             'linguaquest_api_key',
             'sq_api_key',
-            'fa_active_academy_slug',
           ];
           for (const keyName of storageKeys) {
             try {
@@ -322,6 +326,13 @@ export const useAuthStore = create<AuthState>()(
               window.localStorage.removeItem(keyName);
             } catch {}
           }
+          try {
+            if (activeSlug && activeSlug !== 'fuzion-academy') {
+              window.sessionStorage.setItem('fa_active_academy_slug', activeSlug);
+            } else if (activeSlug === 'fuzion-academy') {
+              window.sessionStorage.removeItem('fa_active_academy_slug');
+            }
+          } catch {}
         }
       },
 

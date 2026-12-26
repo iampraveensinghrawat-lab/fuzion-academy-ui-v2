@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import FernlyShell from '@/components/FernlyShell';
@@ -8,6 +8,7 @@ import DashboardTab from '@/components/DashboardTab';
 import { useAppStore } from '@/lib/store';
 import { useAuthStore } from '@/lib/authStore';
 import { FEATURE_FLAGS } from '@/lib/featureFlags';
+import { withAcademyParam } from '@/lib/useTenantBranding';
 
 function TabLoadingSkeleton() {
   return (
@@ -58,10 +59,23 @@ export default function StudentDashboardPage() {
     setAuthChecked(true);
   }, []);
 
+  const lastAcademySlugRef = useRef('');
+  useEffect(() => {
+    if (currentUser?.academySlug) {
+      lastAcademySlugRef.current = currentUser.academySlug;
+    }
+  }, [currentUser?.academySlug]);
+
   useEffect(() => {
     if (!authChecked) return;
     if (!currentUser || currentUser.role !== 'student') {
-      router.replace('/auth/student/login');
+      let fallbackSlug = '';
+      try {
+        fallbackSlug = window.sessionStorage.getItem('fa_active_academy_slug') || '';
+      } catch {}
+      router.replace(
+        withAcademyParam('/auth/student/login', lastAcademySlugRef.current || fallbackSlug)
+      );
     }
   }, [authChecked, currentUser, router]);
 

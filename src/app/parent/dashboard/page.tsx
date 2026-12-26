@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useAuthStore } from '@/lib/authStore';
 import { useAppStore, FeePaymentRecord } from '@/lib/store';
 import { FEATURE_FLAGS } from '@/lib/featureFlags';
-import { useTenantBranding } from '@/lib/useTenantBranding';
+import { useTenantBranding, withAcademyParam } from '@/lib/useTenantBranding';
 import FernlyShell, { FernlyCustomNavItem } from '@/components/FernlyShell';
 import ProfilePhotoPicker from '@/components/ProfilePhotoPicker';
 import CertificateModal from '@/components/CertificateModal';
@@ -85,10 +85,23 @@ export default function ParentDashboardPage() {
     setAuthChecked(true);
   }, []);
 
+  const lastAcademySlugRef = useRef('');
+  useEffect(() => {
+    if (currentUser?.academySlug) {
+      lastAcademySlugRef.current = currentUser.academySlug;
+    }
+  }, [currentUser?.academySlug]);
+
   useEffect(() => {
     if (!authChecked) return;
     if (!currentUser || currentUser.role !== 'parent') {
-      router.replace('/auth/parent/login');
+      let fallbackSlug = '';
+      try {
+        fallbackSlug = window.sessionStorage.getItem('fa_active_academy_slug') || '';
+      } catch {}
+      router.replace(
+        withAcademyParam('/auth/parent/login', lastAcademySlugRef.current || fallbackSlug)
+      );
     }
   }, [authChecked, currentUser, router]);
 
