@@ -127,7 +127,7 @@ const HERO_ARC_CARDS = [
 const EXPANDING_PILLARS = [
   {
     id: 'lms',
-    title: 'White-label LMS & 200+ games',
+    title: 'Your own brand LMS & 200+ games',
     summary:
       'Give every learner an interactive practice arcade with real XP, daily streaks, 120+ study PDFs, quizzes, and AI Speaking Coach — all inside your own academy brand.',
     statLabel: '200+ HTML5 Games',
@@ -400,6 +400,9 @@ export default function ShineYourSkillFlooLanding() {
   const [callbackInput, setCallbackInput] = useState('');
   const [arcOffset, setArcOffset] = useState(0);
   const arcPausedRef = useRef(false);
+  const orbitPillRefs = useRef<Array<HTMLDivElement | null>>([]);
+  const orbitRingOuterRef = useRef<HTMLDivElement | null>(null);
+  const orbitRingInnerRef = useRef<HTMLDivElement | null>(null);
 
   const dashboardHref = useMemo(() => {
     if (!currentUser) return null;
@@ -418,11 +421,29 @@ export default function ShineYourSkillFlooLanding() {
 
     let raf = 0;
     let last = performance.now();
+    let orbitRad = 0;
     const loop = (now: number) => {
       const dt = Math.min(64, now - last);
       last = now;
       if (!arcPausedRef.current) {
         setArcOffset((prev) => (prev + dt * 0.00028) % HERO_ARC_CARDS.length);
+      }
+      orbitRad = (orbitRad + dt * 0.00032) % (Math.PI * 2);
+      if (orbitRingOuterRef.current) {
+        orbitRingOuterRef.current.style.transform = `rotate(${((orbitRad * 180) / Math.PI).toFixed(2)}deg)`;
+      }
+      if (orbitRingInnerRef.current) {
+        orbitRingInnerRef.current.style.transform = `rotate(${((-orbitRad * 180) / Math.PI * 1.35).toFixed(2)}deg)`;
+      }
+      for (let i = 0; i < 5; i++) {
+        const pillEl = orbitPillRefs.current[i];
+        if (!pillEl) continue;
+        const angle = orbitRad + (i * Math.PI * 2) / 5;
+        const rx = window.innerWidth < 480 ? 86 : 114;
+        const ry = 74;
+        const x = Math.cos(angle) * rx;
+        const y = Math.sin(angle) * ry;
+        pillEl.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
       }
       raf = requestAnimationFrame(loop);
     };
@@ -735,6 +756,7 @@ export default function ShineYourSkillFlooLanding() {
                   { code: 'TR', bg: 'bg-[#0D1117] text-white' },
                   { code: 'PR', bg: 'bg-[#D7F952] text-[#0D1117]' },
                   { code: 'AD', bg: 'bg-[#1BA8F0] text-white' },
+                  { code: 'CR', bg: 'bg-[#0F8A43] text-white' },
                 ].map((b) => (
                   <span
                     key={b.code}
@@ -992,59 +1014,108 @@ export default function ShineYourSkillFlooLanding() {
             </div>
             <div className="space-y-1.5">
               <h3 className="text-lg sm:text-xl font-bold text-[#0D1117]">
-                Instant white-label transformation
+                Instant own coaching website
               </h3>
               <p className="text-xs sm:text-sm text-[#5A6475] leading-relaxed font-[family-name:var(--font-inter)]">
-                Upload any center&apos;s logo, pick primary and secondary hex colors, and launch a dedicated subdomain in under 2 minutes.
+                Upload any center&apos;s logo, pick primary and secondary hex colors, and launch your own branded coaching website in under 2 minutes.
               </p>
             </div>
           </div>
 
-          {/* Card 4: Concentric Orbit Role Ecosystem */}
+          {/* Card 4: Concentric Rotating 5-Role Orbit Ecosystem */}
           <div className="rounded-2xl bg-[#F4F5F7] p-6 sm:p-8 flex flex-col justify-between gap-6 overflow-hidden">
-            <div className="relative h-52 flex items-center justify-center">
-              {/* Concentric Orbit Rings */}
-              <div className="w-48 h-48 rounded-full border border-dashed border-[#CBD2DF] flex items-center justify-center">
-                <div className="w-32 h-32 rounded-full border border-[#D5DCE8] bg-white/60 flex items-center justify-center">
-                  <div className="w-14 h-14 rounded-2xl bg-[#0D1117] p-2.5 flex items-center justify-center shadow-md">
-                    <img
-                      src={PLATFORM_CONFIG.logos.symbolColorDark}
-                      alt="Shine Your Skill"
-                      className="w-full h-full object-contain"
-                    />
-                  </div>
-                </div>
+            <div className="relative h-56 flex items-center justify-center">
+              {/* Rotating Concentric Orbit Rings */}
+              <div
+                ref={orbitRingOuterRef}
+                className="absolute w-48 h-48 rounded-full border border-dashed border-[#BFC8D8] will-change-transform"
+              >
+                <span className="absolute -top-1 left-1/2 -translate-x-1/2 w-2 h-2 rounded-full bg-[#1C88E5]" />
+                <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 w-2 h-2 rounded-full bg-[#D7F952] ring-1 ring-[#0D1117]/20" />
+              </div>
+              <div
+                ref={orbitRingInnerRef}
+                className="absolute w-32 h-32 rounded-full border border-dashed border-[#CBD3E1] bg-white/60 will-change-transform"
+              />
+
+              {/* Stationary Central Shine Your Skill Core Icon */}
+              <div className="relative z-10 w-14 h-14 rounded-2xl bg-[#0D1117] p-2.5 flex items-center justify-center shadow-md">
+                <img
+                  src={PLATFORM_CONFIG.logos.symbolColorDark}
+                  alt="Shine Your Skill"
+                  className="w-full h-full object-contain"
+                />
               </div>
 
-              {/* Floating Role Pills */}
-              <div className="absolute top-3 left-4 sm:left-8 px-3 py-1.5 rounded-full bg-white border border-[#E4E8F0] flex items-center gap-1.5 text-[11px] font-semibold">
+              {/* 5 Orbiting Upright Role Pills */}
+              <div
+                ref={(el) => {
+                  orbitPillRefs.current[0] = el;
+                }}
+                style={{ transform: 'translate3d(114px, 0px, 0)' }}
+                className="absolute z-20 px-2.5 py-1.5 rounded-full bg-white border border-[#E4E8F0] shadow-[0_6px_16px_rgba(13,17,23,0.06)] flex items-center gap-1.5 text-[11px] font-semibold whitespace-nowrap will-change-transform"
+              >
                 <GraduationCap className="w-3.5 h-3.5 text-[#0969BE]" />
                 <span>Student</span>
                 <span className="text-[#0F8A43] font-bold">+150 XP</span>
               </div>
-              <div className="absolute top-5 right-3 sm:right-7 px-3 py-1.5 rounded-full bg-white border border-[#E4E8F0] flex items-center gap-1.5 text-[11px] font-semibold">
+
+              <div
+                ref={(el) => {
+                  orbitPillRefs.current[1] = el;
+                }}
+                style={{ transform: 'translate3d(35px, 70px, 0)' }}
+                className="absolute z-20 px-2.5 py-1.5 rounded-full bg-white border border-[#E4E8F0] shadow-[0_6px_16px_rgba(13,17,23,0.06)] flex items-center gap-1.5 text-[11px] font-semibold whitespace-nowrap will-change-transform"
+              >
                 <Users className="w-3.5 h-3.5 text-[#0D1117]" />
                 <span>Teacher</span>
                 <span className="px-1.5 py-0.2 rounded bg-[#D7F952] text-[#0D1117] text-[9px] font-bold">
                   Live
                 </span>
               </div>
-              <div className="absolute bottom-4 left-3 sm:left-10 px-3 py-1.5 rounded-full bg-white border border-[#E4E8F0] flex items-center gap-1.5 text-[11px] font-semibold">
+
+              <div
+                ref={(el) => {
+                  orbitPillRefs.current[2] = el;
+                }}
+                style={{ transform: 'translate3d(-92px, 43px, 0)' }}
+                className="absolute z-20 px-2.5 py-1.5 rounded-full bg-[#0D1117] text-white shadow-[0_8px_18px_rgba(13,17,23,0.16)] flex items-center gap-1.5 text-[11px] font-semibold whitespace-nowrap will-change-transform"
+              >
+                <Building2 className="w-3.5 h-3.5 text-[#D7F952]" />
+                <span>Admin</span>
+                <span className="text-[#D7F952] text-[10px] font-bold">Control</span>
+              </div>
+
+              <div
+                ref={(el) => {
+                  orbitPillRefs.current[3] = el;
+                }}
+                style={{ transform: 'translate3d(-92px, -43px, 0)' }}
+                className="absolute z-20 px-2.5 py-1.5 rounded-full bg-white border border-[#E4E8F0] shadow-[0_6px_16px_rgba(13,17,23,0.06)] flex items-center gap-1.5 text-[11px] font-semibold whitespace-nowrap will-change-transform"
+              >
                 <ShieldCheck className="w-3.5 h-3.5 text-[#0F8A43]" />
                 <span>Parent</span>
                 <span className="text-[#5A6475] text-[10px]">PDF Receipt</span>
               </div>
-              <div className="absolute bottom-3 right-4 sm:right-8 px-3 py-1.5 rounded-full bg-[#0D1117] text-white flex items-center gap-1.5 text-[11px] font-semibold">
-                <Layers className="w-3.5 h-3.5 text-[#D7F952]" />
-                <span>Owner CRM</span>
+
+              <div
+                ref={(el) => {
+                  orbitPillRefs.current[4] = el;
+                }}
+                style={{ transform: 'translate3d(35px, -70px, 0)' }}
+                className="absolute z-20 px-2.5 py-1.5 rounded-full bg-white border border-[#E4E8F0] shadow-[0_6px_16px_rgba(13,17,23,0.06)] flex items-center gap-1.5 text-[11px] font-semibold whitespace-nowrap will-change-transform"
+              >
+                <Layers className="w-3.5 h-3.5 text-[#0969BE]" />
+                <span>CRM</span>
+                <span className="text-[#0F8A43] text-[10px] font-bold">Leads</span>
               </div>
             </div>
             <div className="space-y-1.5">
               <h3 className="text-lg sm:text-xl font-bold text-[#0D1117]">
-                Connected 4-role intelligence
+                Connected 5-role intelligence
               </h3>
               <p className="text-xs sm:text-sm text-[#5A6475] leading-relaxed font-[family-name:var(--font-inter)]">
-                Students practice, teachers mark attendance, parents receive 1-tap WhatsApp updates, and owners track admissions in sync.
+                Students practice, teachers mark attendance, parents get 1-tap WhatsApp updates, admins control batches &amp; fees, and CRM tracks admissions in sync.
               </p>
             </div>
           </div>
@@ -1394,7 +1465,7 @@ export default function ShineYourSkillFlooLanding() {
                   </li>
                   <li>
                     <a href="#ecosystem" className="hover:text-[#D7F952] transition-colors">
-                      4-Role Ecosystem
+                      5-Role Ecosystem
                     </a>
                   </li>
                   <li>
