@@ -1367,6 +1367,9 @@ export default function AdminDashboardPage() {
                           batch: s.batch,
                           feeStatus: s.feeStatus || 'Unpaid',
                           pendingAmount,
+                          academyName: brand.name,
+                          academyLocation: brand.location,
+                          academyHelpline: brand.helpline,
                         });
                         const reportUrl = createWeeklyProgressWhatsAppUrl({
                           phone,
@@ -1376,6 +1379,9 @@ export default function AdminDashboardPage() {
                           gamesPlayed: act?.gamesPlayedCount || 0,
                           quizAvgPct: act?.avgQuizScorePct || 0,
                           xp: s.xp,
+                          academyName: brand.name,
+                          academyLocation: brand.location,
+                          academyHelpline: brand.helpline,
                         });
                         const missingPhoneTitle = 'No valid 10-digit Indian mobile number on file';
 
@@ -2214,6 +2220,9 @@ export default function AdminDashboardPage() {
                                   batch: std?.batch || u.batch,
                                   feeStatus: std?.feeStatus || 'Unpaid',
                                   pendingAmount: getPendingFeeAmount(std?.feeHistory),
+                                  academyName: brand.name,
+                                  academyLocation: brand.location,
+                                  academyHelpline: brand.helpline,
                                 });
                                 const reportUrl = createWeeklyProgressWhatsAppUrl({
                                   phone,
@@ -2224,6 +2233,9 @@ export default function AdminDashboardPage() {
                                   quizAvgPct: act?.avgQuizScorePct || 0,
                                   xp: std?.xp ?? u.xp ?? 0,
                                   level: u.level,
+                                  academyName: brand.name,
+                                  academyLocation: brand.location,
+                                  academyHelpline: brand.helpline,
                                 });
                                 const missingPhoneTitle = 'No valid 10-digit Indian mobile number on file';
 

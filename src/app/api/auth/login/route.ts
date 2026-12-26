@@ -378,20 +378,28 @@ export async function POST(req: Request) {
     // Auth Success: Reset consecutive failure records
     recordAuthAttempt(backoffKey, true);
 
-    const { userId: authoritativeId, sessionVersion: authoritativeSv } =
-      await ensureActiveSqlAccountForLogin(matchedUser);
+    const [{ userId: authoritativeId, sessionVersion: authoritativeSv }, resolvedAcademy] =
+      await Promise.all([
+        ensureActiveSqlAccountForLogin(matchedUser),
+        resolveAcademyBySlugOrId({
+          academyId: matchedUser.academyId,
+          academySlug: matchedUser.academySlug,
+        }),
+      ]);
     const syncedUser: SyncedUserRecord = {
       ...matchedUser,
       id: authoritativeId,
       sessionVersion: authoritativeSv,
+      academyId: resolvedAcademy.academyId,
+      academySlug: resolvedAcademy.academySlug,
     };
 
     const token = signSessionToken({
       userId: authoritativeId,
       email: syncedUser.email,
       role: syncedUser.role,
-      academyId: syncedUser.academyId || '00000000-0000-4000-8000-000000000001',
-      academySlug: syncedUser.academySlug || 'fuzion-academy',
+      academyId: resolvedAcademy.academyId,
+      academySlug: resolvedAcademy.academySlug,
       sv: authoritativeSv,
     });
 

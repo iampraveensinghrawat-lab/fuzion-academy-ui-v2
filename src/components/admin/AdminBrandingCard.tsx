@@ -3,6 +3,33 @@
 import React, { useEffect, useState } from 'react';
 import { Check, Loader2, Palette, Trash2, Upload } from 'lucide-react';
 import { invalidateTenantBrandCache } from '@/lib/useTenantBranding';
+import { useAuthStore } from '@/lib/authStore';
+
+function syncAuthTenantSlug(academyId: string, slug: string) {
+  if (!slug) return;
+  useAuthStore.setState((state) => {
+    if (!state.currentUser) return state;
+    if (state.currentUser.academySlug === slug && state.currentUser.academyId === academyId) {
+      return state;
+    }
+    return {
+      currentUser: {
+        ...state.currentUser,
+        academyId,
+        academySlug: slug,
+      },
+    };
+  });
+  try {
+    if (slug === 'fuzion-academy') {
+      window.sessionStorage.removeItem('fa_active_academy_slug');
+    } else {
+      window.sessionStorage.setItem('fa_active_academy_slug', slug);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
 
 interface BrandingPayload {
   academyId: string;
@@ -43,6 +70,8 @@ export default function AdminBrandingCard() {
         setPrimaryHex(b.primaryHex || '#0F5132');
         setSecondaryHex(b.secondaryHex || '#082F1E');
         setTextHex(b.textHex || '#141816');
+        syncAuthTenantSlug(b.academyId, b.slug);
+        invalidateTenantBrandCache(b.slug);
       })
       .catch(() => {});
     return () => {
@@ -73,7 +102,30 @@ export default function AdminBrandingCard() {
         return;
       }
       setLogoUrl(data.url);
-      setStatusMsg({ type: 'ok', text: 'Logo uploaded. Click Save Branding to apply.' });
+      // Automatically persist & apply uploaded logo immediately so sidebar/portal update live
+      const patchRes = await fetch('/api/admin/branding', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          logoUrl: data.url,
+          primaryHex: HEX_RE.test(primaryHex) ? primaryHex.toUpperCase() : undefined,
+          secondaryHex: HEX_RE.test(secondaryHex) ? secondaryHex.toUpperCase() : undefined,
+          textHex: HEX_RE.test(textHex) ? textHex.toUpperCase() : undefined,
+        }),
+      });
+      const patchData = await patchRes.json().catch(() => ({}));
+      if (patchRes.ok && patchData?.branding) {
+        setBranding(patchData.branding);
+        syncAuthTenantSlug(patchData.branding.academyId, patchData.branding.slug);
+        invalidateTenantBrandCache(patchData.branding.slug);
+        setStatusMsg({ type: 'ok', text: 'Logo uploaded and applied live!' });
+      } else {
+        setStatusMsg({
+          type: 'ok',
+          text: 'Logo uploaded. Click Save Branding to apply.',
+        });
+      }
     } catch {
       setStatusMsg({ type: 'err', text: 'Network error uploading logo.' });
     } finally {
@@ -107,7 +159,8 @@ export default function AdminBrandingCard() {
         return;
       }
       setBranding(data.branding);
-      invalidateTenantBrandCache(branding.slug);
+      syncAuthTenantSlug(data.branding.academyId, data.branding.slug);
+      invalidateTenantBrandCache(data.branding.slug);
       setStatusMsg({ type: 'ok', text: 'Branding saved and applied live!' });
     } catch {
       setStatusMsg({ type: 'err', text: 'Network error saving branding.' });

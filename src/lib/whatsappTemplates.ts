@@ -1,14 +1,20 @@
 import { ACADEMY_CONFIG } from '@/lib/academyConfig';
 import type { FeePaymentRecord } from '@/lib/store';
 
-export interface AbsentAlertInput {
+export interface TenantWhatsAppBrand {
+  academyName?: string | null;
+  academyLocation?: string | null;
+  academyHelpline?: string | null;
+}
+
+export interface AbsentAlertInput extends TenantWhatsAppBrand {
   phone?: string | null;
   studentName: string;
   batch?: string | null;
   date?: string | null;
 }
 
-export interface WeeklyProgressReportInput {
+export interface WeeklyProgressReportInput extends TenantWhatsAppBrand {
   phone?: string | null;
   studentName: string;
   batch?: string | null;
@@ -19,7 +25,7 @@ export interface WeeklyProgressReportInput {
   level?: number | null;
 }
 
-export interface FeeReminderInput {
+export interface FeeReminderInput extends TenantWhatsAppBrand {
   phone?: string | null;
   studentName: string;
   batch?: string | null;
@@ -107,13 +113,25 @@ function formatDateLabel(date?: string | null): string {
   });
 }
 
-function getAcademyFooter(): string {
-  return [
-    `Regards,`,
-    `*${ACADEMY_CONFIG.name}*`,
-    ACADEMY_CONFIG.location,
-    `Helpline: ${ACADEMY_CONFIG.helpline}`,
-  ].join('\n');
+function resolveAcademyName(brand?: TenantWhatsAppBrand): string {
+  return brand?.academyName?.trim() || ACADEMY_CONFIG.name;
+}
+
+function getAcademyFooter(brand?: TenantWhatsAppBrand): string {
+  const name = resolveAcademyName(brand);
+  const location =
+    brand?.academyLocation !== undefined
+      ? brand.academyLocation?.trim() || ''
+      : ACADEMY_CONFIG.location;
+  const helpline =
+    brand?.academyHelpline !== undefined
+      ? brand.academyHelpline?.trim() || ''
+      : ACADEMY_CONFIG.helpline;
+
+  const lines = [`Regards,`, `*${name}*`];
+  if (location) lines.push(location);
+  if (helpline) lines.push(`Helpline: ${helpline}`);
+  return lines.join('\n');
 }
 
 export function deriveLevelFromXp(xp?: number | null): number {
@@ -132,12 +150,12 @@ export function buildAbsentAlertMessage(input: Omit<AbsentAlertInput, 'phone'>):
   return [
     `Hello Parent,`,
     ``,
-    `This is an attendance update from *${ACADEMY_CONFIG.name}*.`,
+    `This is an attendance update from *${resolveAcademyName(input)}*.`,
     `*${name}* (${batch}) was marked *absent* on *${dateText}*.`,
     ``,
     `Kindly let us know if everything is alright or share when ${name} will rejoin class.`,
     ``,
-    getAcademyFooter(),
+    getAcademyFooter(input),
   ].join('\n');
 }
 
@@ -163,7 +181,7 @@ export function buildWeeklyProgressMessage(input: Omit<WeeklyProgressReportInput
   return [
     `Hello Parent,`,
     ``,
-    `Here is the *Weekly Progress Report* for *${name}* (${batch}) at *${ACADEMY_CONFIG.name}*:`,
+    `Here is the *Weekly Progress Report* for *${name}* (${batch}) at *${resolveAcademyName(input)}*:`,
     ``,
     `• Attendance: *${attendance}%*`,
     `• Practice Games Played: *${games}*`,
@@ -172,7 +190,7 @@ export function buildWeeklyProgressMessage(input: Omit<WeeklyProgressReportInput
     ``,
     `Thank you for supporting consistent English practice at home!`,
     ``,
-    getAcademyFooter(),
+    getAcademyFooter(input),
   ].join('\n');
 }
 
@@ -197,14 +215,14 @@ export function buildFeeReminderMessage(input: Omit<FeeReminderInput, 'phone'>):
   return [
     `Hello Parent,`,
     ``,
-    `Gentle fee reminder from *${ACADEMY_CONFIG.name}* for *${name}* (${batch}).`,
+    `Gentle fee reminder from *${resolveAcademyName(input)}* for *${name}* (${batch}).`,
     ``,
     feeLine,
     `• Due Date: *${dueDateText}*`,
     ``,
     `Please share the payment confirmation once completed. Kindly ignore if already paid.`,
     ``,
-    getAcademyFooter(),
+    getAcademyFooter(input),
   ].join('\n');
 }
 

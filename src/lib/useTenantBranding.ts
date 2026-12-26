@@ -288,8 +288,13 @@ export function getAcademyInitials(name: string): string {
   return (name.trim().slice(0, 2) || 'AC').toUpperCase();
 }
 
+const DEFAULT_FLAGSHIP_ACADEMY_ID = '00000000-0000-4000-8000-000000000001';
+let inflightMeSync: Promise<string | null> | null = null;
+
 export function useTenantBranding(explicitSlug?: string | null): TenantBrand {
-  const userAcademySlug = useAuthStore((s) => s.currentUser?.academySlug);
+  const currentUser = useAuthStore((s) => s.currentUser);
+  const userAcademySlug = currentUser?.academySlug;
+  const userAcademyId = currentUser?.academyId;
   const [refreshTick, setRefreshTick] = useState(0);
   const [brand, setBrand] = useState<TenantBrand>(() => {
     const cleanExplicit = normalizeClientSlug(explicitSlug);
@@ -309,6 +314,70 @@ export function useTenantBranding(explicitSlug?: string | null): TenantBrand {
     window.addEventListener(BRAND_UPDATED_EVENT, handler);
     return () => window.removeEventListener(BRAND_UPDATED_EVENT, handler);
   }, []);
+
+  // Self-heal sessions created before login returned academySlug
+  useEffect(() => {
+    if (typeof window === 'undefined' || !currentUser?.id) return;
+    const needsSync =
+      !userAcademySlug ||
+      (Boolean(userAcademyId) &&
+        userAcademyId !== DEFAULT_FLAGSHIP_ACADEMY_ID &&
+        userAcademySlug === DEFAULT_ACADEMY_SLUG);
+    if (!needsSync) return;
+
+    let active = true;
+    if (!inflightMeSync) {
+      inflightMeSync = fetch(`/api/auth/me?t=${Date.now()}`, {
+        credentials: 'include',
+        cache: 'no-store',
+      })
+        .then(async (res) => {
+          if (!res.ok) return null;
+          const data = await res.json().catch(() => null);
+          const serverSlug = normalizeClientSlug(data?.user?.academySlug);
+          const serverId = typeof data?.user?.academyId === 'string' ? data.user.academyId : undefined;
+          if (!serverSlug) return null;
+          useAuthStore.setState((state) => {
+            if (!state.currentUser) return state;
+            if (
+              state.currentUser.academySlug === serverSlug &&
+              state.currentUser.academyId === serverId
+            ) {
+              return state;
+            }
+            return {
+              currentUser: {
+                ...state.currentUser,
+                academyId: serverId || state.currentUser.academyId,
+                academySlug: serverSlug,
+              },
+            };
+          });
+          try {
+            if (serverSlug === DEFAULT_ACADEMY_SLUG) {
+              window.sessionStorage.removeItem(STORAGE_KEY);
+            } else {
+              window.sessionStorage.setItem(STORAGE_KEY, serverSlug);
+            }
+          } catch {
+            // Ignore storage errors
+          }
+          return serverSlug;
+        })
+        .catch(() => null)
+        .finally(() => {
+          inflightMeSync = null;
+        });
+    }
+
+    inflightMeSync.then((slug) => {
+      if (active && slug) setRefreshTick((n) => n + 1);
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [currentUser?.id, userAcademyId, userAcademySlug]);
 
   useEffect(() => {
     let targetSlug = normalizeClientSlug(explicitSlug);
