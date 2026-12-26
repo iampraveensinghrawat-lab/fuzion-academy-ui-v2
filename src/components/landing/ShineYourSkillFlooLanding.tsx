@@ -66,9 +66,10 @@ function CountUpNumber({
       (entries) => {
         if (entries[0]?.isIntersecting && !startedRef.current) {
           startedRef.current = true;
-          const start = performance.now();
+          let start: number | null = null;
           const step = (now: number) => {
-            const p = Math.min(1, (now - start) / durationMs);
+            if (start === null) start = now;
+            const p = Math.max(0, Math.min(1, (now - start) / durationMs));
             const eased = 1 - Math.pow(1 - p, 3);
             setVal(Math.round(eased * target));
             if (p < 1) requestAnimationFrame(step);
@@ -217,7 +218,7 @@ const CAPABILITY_STRIP = [
 function HeroArcCard({ kind }: { kind: (typeof HERO_ARC_CARDS)[number]['kind'] }) {
   if (kind === 'fees') {
     return (
-      <div className="w-[188px] h-[214px] rounded-2xl bg-white p-3.5 text-[#0D1117] flex flex-col justify-between border border-white/80 shadow-[0_18px_38px_rgba(6,35,75,0.18)] select-none">
+      <div className="w-[166px] h-[188px] rounded-2xl bg-white p-3 text-[#0D1117] flex flex-col justify-between border border-white/80 shadow-[0_18px_38px_rgba(6,35,75,0.18)] select-none">
         <div>
           <p className="text-[10px] font-medium text-[#647084]">Direct UPI Fees</p>
           <p className="text-base font-bold tracking-tight tabular-nums mt-0.5">
@@ -249,7 +250,7 @@ function HeroArcCard({ kind }: { kind: (typeof HERO_ARC_CARDS)[number]['kind'] }
 
   if (kind === 'classroom') {
     return (
-      <div className="w-[188px] h-[214px] rounded-2xl overflow-hidden relative border border-white/40 shadow-[0_18px_38px_rgba(6,35,75,0.2)] select-none bg-[#0B4A8C]">
+      <div className="w-[166px] h-[188px] rounded-2xl overflow-hidden relative border border-white/40 shadow-[0_18px_38px_rgba(6,35,75,0.2)] select-none bg-[#0B4A8C]">
         <img
           src="/landing/coaching-studio.jpg"
           alt="Coaching session"
@@ -275,7 +276,7 @@ function HeroArcCard({ kind }: { kind: (typeof HERO_ARC_CARDS)[number]['kind'] }
 
   if (kind === 'chart') {
     return (
-      <div className="w-[188px] h-[214px] rounded-2xl bg-white p-3.5 text-[#0D1117] flex flex-col justify-between border border-white/80 shadow-[0_18px_38px_rgba(6,35,75,0.18)] select-none">
+      <div className="w-[166px] h-[188px] rounded-2xl bg-white p-3 text-[#0D1117] flex flex-col justify-between border border-white/80 shadow-[0_18px_38px_rgba(6,35,75,0.18)] select-none">
         <div>
           <p className="text-xs font-bold leading-snug text-[#0D1117]">
             Real-Time IST Study Tracking
@@ -318,7 +319,7 @@ function HeroArcCard({ kind }: { kind: (typeof HERO_ARC_CARDS)[number]['kind'] }
 
   if (kind === 'dark-quote') {
     return (
-      <div className="w-[188px] h-[214px] rounded-2xl bg-[#0D1117] p-4 text-white flex flex-col justify-center border border-white/15 shadow-[0_18px_38px_rgba(6,35,75,0.28)] select-none">
+      <div className="w-[166px] h-[188px] rounded-2xl bg-white p-3.5 text-[#0D1117] flex flex-col justify-center border border-white/15 shadow-[0_18px_38px_rgba(6,35,75,0.28)] select-none" style={{ backgroundColor: '#0D1117', color: '#FFFFFF' }}>
         <p className="text-[14px] leading-[1.32] font-semibold tracking-tight">
           One platform{' '}
           <span className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-[#D7F952] text-[#0D1117] align-middle mx-0.5">
@@ -334,7 +335,7 @@ function HeroArcCard({ kind }: { kind: (typeof HERO_ARC_CARDS)[number]['kind'] }
   if (kind === 'whitelabel') {
     return (
       <div
-        className="w-[188px] h-[214px] rounded-2xl p-4 text-white flex flex-col items-center justify-center text-center border border-white/35 shadow-[0_18px_38px_rgba(6,35,75,0.18)] select-none backdrop-blur-md"
+        className="w-[166px] h-[188px] rounded-2xl p-3.5 text-white flex flex-col items-center justify-center text-center border border-white/35 shadow-[0_18px_38px_rgba(6,35,75,0.18)] select-none backdrop-blur-md"
         style={{
           background:
             'linear-gradient(165deg, rgba(65, 164, 245, 0.88) 0%, rgba(154, 210, 255, 0.78) 100%)',
@@ -351,7 +352,7 @@ function HeroArcCard({ kind }: { kind: (typeof HERO_ARC_CARDS)[number]['kind'] }
 
   if (kind === 'games') {
     return (
-      <div className="w-[188px] h-[214px] rounded-2xl bg-white p-3.5 text-[#0D1117] flex flex-col justify-between border border-white/80 shadow-[0_18px_38px_rgba(6,35,75,0.18)] select-none">
+      <div className="w-[166px] h-[188px] rounded-2xl bg-white p-3 text-[#0D1117] flex flex-col justify-between border border-white/80 shadow-[0_18px_38px_rgba(6,35,75,0.18)] select-none">
         <div className="flex flex-wrap gap-1.5">
           {['CEFR Games', 'XP Engine', 'Streaks', 'Quizzes', 'PDF Packs'].map((tag) => (
             <span
@@ -480,7 +481,7 @@ export default function ShineYourSkillFlooLanding() {
           1. FRAMED ROUNDED SKY-AND-CLOUDS HERO CONTAINER
          ===================================================================== */}
       <div className="max-w-[1380px] mx-auto px-2.5 sm:px-4 lg:px-6 pt-2.5 sm:pt-4 lg:pt-5">
-        <section className="relative rounded-[28px] sm:rounded-[36px] overflow-hidden bg-[#0A6EC2] text-white min-h-[760px] sm:min-h-[850px] flex flex-col justify-between">
+        <section className="relative rounded-[28px] sm:rounded-[36px] overflow-hidden bg-[#0A6EC2] text-white min-h-[710px] sm:min-h-[760px] flex flex-col justify-between">
           {/* Photographic Sky + Billowing Cumulus Clouds Backdrop */}
           <img
             src="/landing/hero-sky-clouds.jpg"
@@ -564,20 +565,20 @@ export default function ShineYourSkillFlooLanding() {
             initial={{ opacity: 0, y: 18 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.65, ease: [0.16, 1, 0.3, 1] }}
-            className="relative z-20 max-w-3xl mx-auto px-5 text-center pt-10 sm:pt-14"
+            className="relative z-20 max-w-4xl mx-auto px-5 text-center pt-7 sm:pt-10"
           >
-            <h1 className="text-[clamp(2.35rem,5.4vw,4.35rem)] leading-[1.06] tracking-[-0.035em] font-semibold text-white">
+            <h1 className="text-[clamp(2.15rem,4.5vw,3.75rem)] leading-[1.08] tracking-[-0.035em] font-semibold text-white">
               Run your coaching center
               <span className="block text-white/80 font-normal mt-1">
                 under your own brand
               </span>
             </h1>
 
-            <p className="mt-5 text-sm sm:text-base leading-relaxed text-white/90 max-w-xl mx-auto font-[family-name:var(--font-inter)]">
+            <p className="mt-4 text-sm sm:text-[15px] leading-relaxed text-white/90 max-w-xl mx-auto font-[family-name:var(--font-inter)]">
               We help teachers and institutes automate attendance, 0%-commission UPI fee receipts, 1-tap WhatsApp parent updates, and 200+ interactive learning games.
             </p>
 
-            <div className="mt-7 flex flex-wrap items-center justify-center gap-3.5">
+            <div className="mt-6 flex flex-wrap items-center justify-center gap-3.5">
               <Link
                 href="/c/fuzion-academy"
                 className="inline-flex items-center justify-center px-6 py-3.5 rounded-full bg-[#07427A]/55 hover:bg-[#07427A]/75 backdrop-blur-md border border-white/20 text-white font-[family-name:var(--font-geist-mono)] text-[12px] font-medium uppercase tracking-[0.14em] transition-colors"
@@ -601,7 +602,7 @@ export default function ShineYourSkillFlooLanding() {
 
           {/* 3D Curved Horizontal Card Carousel */}
           <div
-            className="relative z-20 mt-8 sm:mt-10 h-[250px] sm:h-[268px] w-full overflow-hidden flex items-center justify-center"
+            className="relative z-20 mt-6 sm:mt-8 h-[218px] sm:h-[232px] w-full overflow-hidden flex items-center justify-center"
             style={{ perspective: '1200px' }}
             onMouseEnter={() => {
               arcPausedRef.current = true;
@@ -616,14 +617,14 @@ export default function ShineYourSkillFlooLanding() {
             >
               {arcSlots.map((slot) => {
                 const abs = Math.abs(slot.rel);
-                const visible = abs <= 3.35;
+                const visible = abs <= 3.45;
                 if (!visible) return null;
-                const xPx = slot.rel * 204;
-                const yPx = Math.pow(abs, 1.82) * 10;
-                const zPx = -Math.pow(abs, 1.6) * 34;
-                const rotY = slot.rel * -13.5;
-                const rotZ = slot.rel * 2.4;
-                const opacity = abs > 2.85 ? Math.max(0, 1 - (abs - 2.85) * 2) : 1;
+                const xPx = slot.rel * 194;
+                const yPx = Math.pow(abs, 1.8) * 11;
+                const zPx = -Math.pow(abs, 1.55) * 32;
+                const rotY = slot.rel * -14;
+                const rotZ = slot.rel * 2.6;
+                const opacity = abs > 2.95 ? Math.max(0, 1 - (abs - 2.95) * 2) : 1;
 
                 return (
                   <div
