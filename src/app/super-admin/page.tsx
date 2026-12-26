@@ -9,6 +9,7 @@ import {
   Building2,
   Check,
   Copy,
+  CreditCard,
   Database,
   ExternalLink,
   Eye,
@@ -24,10 +25,17 @@ import {
   PlayCircle,
   Plus,
   RefreshCw,
+  ShieldAlert,
+  Trash2,
+  Upload,
   Users,
   X,
 } from 'lucide-react';
 import FernlyShell, { FernlyCustomNavItem } from '@/components/FernlyShell';
+import PlansBillingPanel from '@/components/super-admin/PlansBillingPanel';
+import CenterInspectorDrawer from '@/components/super-admin/CenterInspectorDrawer';
+import AuditLogsPanel from '@/components/super-admin/AuditLogsPanel';
+import { useAuthStore, type UserAccount } from '@/lib/authStore';
 import type {
   AcademyAccent,
   AcademyCurrency,
@@ -35,8 +43,12 @@ import type {
   AcademyRecord,
   AcademyStatus,
 } from '@/lib/academiesStore';
+import type {
+  PlanFeatureDefaults,
+  SubscriptionPlanRecord,
+} from '@/lib/saasPlatformStore';
 
-type SuperAdminFilter = 'all' | 'active' | 'games' | 'paused';
+type SuperAdminFilter = 'all' | 'active' | 'games' | 'paused' | 'plans' | 'audit';
 
 interface ProvisionedOwnerInfo {
   academyName: string;
@@ -73,7 +85,12 @@ interface AcademyFormState {
   tagline: string;
   founderName: string;
   ownerEmail: string;
+  logoUrl: string;
   accentColor: AcademyAccent;
+  primaryHex: string;
+  secondaryHex: string;
+  textHex: string;
+  canEditBranding: boolean;
   location: string;
   helpline: string;
   whatsappNumber: string;
@@ -85,9 +102,71 @@ interface AcademyFormState {
   plan: AcademyPlan;
   status: AcademyStatus;
   studentLimit: number;
+  teacherLimit: number;
   gamesLibraryEnabled: boolean;
   whatsappAlertsEnabled: boolean;
+  features: PlanFeatureDefaults;
 }
+
+const DEFAULT_FEATURE_FLAGS: PlanFeatureDefaults = {
+  portal_access_enabled: true,
+  ai_speaking_coach_enabled: true,
+  games_library_enabled: true,
+  parent_portal_enabled: true,
+  online_classes_enabled: true,
+  admissions_test_enabled: true,
+  whatsapp_alerts_enabled: true,
+  ai_crm_enabled: true,
+};
+
+const MASTER_FEATURE_ITEMS: Array<{
+  key: keyof PlanFeatureDefaults;
+  title: string;
+  desc: string;
+}> = [
+  {
+    key: 'portal_access_enabled',
+    title: 'Center Portal Access',
+    desc: 'Master kill-switch for this coaching center portal.',
+  },
+  {
+    key: 'games_library_enabled',
+    title: '200+ Shared ESL Games',
+    desc: 'Unlock the global interactive HTML5 games library.',
+  },
+  {
+    key: 'ai_speaking_coach_enabled',
+    title: 'AI Speaking Coach',
+    desc: 'Show the AI Speaking Lab in student & teacher workspaces.',
+  },
+  {
+    key: 'parent_portal_enabled',
+    title: 'Parent Portal',
+    desc: 'Allow parents to view read-only attendance, marks & fee receipts.',
+  },
+  {
+    key: 'online_classes_enabled',
+    title: 'Online Classes / Meet & Zoom',
+    desc: 'Enable live online classes scheduling and joining.',
+  },
+  {
+    key: 'admissions_test_enabled',
+    title: 'Admissions Level Test',
+    desc: 'Display the free English CEFR level test CTA on the portal.',
+  },
+  {
+    key: 'whatsapp_alerts_enabled',
+    title: '1-Tap WhatsApp Alerts',
+    desc: 'Allow faculty to send absent, progress & fee reminders.',
+  },
+  {
+    key: 'ai_crm_enabled',
+    title: 'AI CRM & Lead Capture',
+    desc: 'Enable lead management & WhatsApp CRM workflows.',
+  },
+];
+
+const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 
 const DEFAULT_FORM: AcademyFormState = {
   name: '',
@@ -95,7 +174,12 @@ const DEFAULT_FORM: AcademyFormState = {
   tagline: 'Learn English. Speak Confidently. Grow Professionally.',
   founderName: '',
   ownerEmail: '',
+  logoUrl: '',
   accentColor: 'ocean',
+  primaryHex: '#1D4ED8',
+  secondaryHex: '#082F1E',
+  textHex: '#141816',
+  canEditBranding: false,
   location: '',
   helpline: '',
   whatsappNumber: '',
@@ -107,8 +191,10 @@ const DEFAULT_FORM: AcademyFormState = {
   plan: 'pro',
   status: 'active',
   studentLimit: 200,
+  teacherLimit: 10,
   gamesLibraryEnabled: true,
   whatsappAlertsEnabled: true,
+  features: { ...DEFAULT_FEATURE_FLAGS },
 };
 
 const ACCENT_OPTIONS: Array<{ value: AcademyAccent; label: string; hex: string }> = [
@@ -143,6 +229,14 @@ export default function SuperAdminPage() {
   const [searchQuery, setSearchQuery] = useState('');
 
   const [academies, setAcademies] = useState<AcademyRecord[]>([]);
+  const [plans, setPlans] = useState<SubscriptionPlanRecord[]>([]);
+  const [usageByAcademy, setUsageByAcademy] = useState<
+    Record<string, { students: number; teachers: number }>
+  >({});
+  const [deleteTarget, setDeleteTarget] = useState<AcademyRecord | null>(null);
+  const [deleteConfirmSlug, setDeleteConfirmSlug] = useState('');
+  const [deletingAcademy, setDeletingAcademy] = useState(false);
+  const [inspectAcademyId, setInspectAcademyId] = useState<string | null>(null);
   const [summary, setSummary] = useState<SummaryMetrics>({
     totalCenters: 0,
     activeCenters: 0,
@@ -161,6 +255,8 @@ export default function SuperAdminPage() {
   const [form, setForm] = useState<AcademyFormState>(DEFAULT_FORM);
   const [slugTouched, setSlugTouched] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [uploadingLogo, setUploadingLogo] = useState(false);
+  const [loadingFeatures, setLoadingFeatures] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [provisionedOwner, setProvisionedOwner] = useState<ProvisionedOwnerInfo | null>(null);
@@ -218,18 +314,31 @@ export default function SuperAdminPage() {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch(`/api/super-admin/academies?t=${Date.now()}`, {
-        credentials: 'include',
-        cache: 'no-store',
-      });
-      const data = await res.json();
-      if (!res.ok) {
+      const [acadRes, plansRes] = await Promise.all([
+        fetch(`/api/super-admin/academies?t=${Date.now()}`, {
+          credentials: 'include',
+          cache: 'no-store',
+        }),
+        fetch(`/api/super-admin/plans?t=${Date.now()}`, {
+          credentials: 'include',
+          cache: 'no-store',
+        }),
+      ]);
+      const data = await acadRes.json();
+      if (!acadRes.ok) {
         setError(data?.error || 'Could not load coaching centers.');
         return;
       }
       setAcademies(Array.isArray(data.academies) ? data.academies : []);
       if (data.summary) setSummary(data.summary);
       if (data.storageMode) setStorageMode(data.storageMode);
+      if (data.usageByAcademy && typeof data.usageByAcademy === 'object') {
+        setUsageByAcademy(data.usageByAcademy);
+      }
+      if (plansRes.ok) {
+        const plansData = await plansRes.json().catch(() => null);
+        if (Array.isArray(plansData?.plans)) setPlans(plansData.plans);
+      }
     } catch {
       setError('Network error while loading coaching centers.');
     } finally {
@@ -247,10 +356,16 @@ export default function SuperAdminPage() {
     setForm(DEFAULT_FORM);
     setSlugTouched(false);
     setFormError(null);
+    setLoadingFeatures(false);
     setDrawerOpen(true);
   }, []);
 
   const openEditDrawer = (academy: AcademyRecord) => {
+    const initialFlags: PlanFeatureDefaults = {
+      ...DEFAULT_FEATURE_FLAGS,
+      games_library_enabled: academy.gamesLibraryEnabled,
+      whatsapp_alerts_enabled: academy.whatsappAlertsEnabled,
+    };
     setForm({
       id: academy.id,
       name: academy.name,
@@ -258,7 +373,12 @@ export default function SuperAdminPage() {
       tagline: academy.tagline,
       founderName: academy.founderName,
       ownerEmail: academy.ownerEmail,
+      logoUrl: academy.logoUrl || '',
       accentColor: academy.accentColor,
+      primaryHex: academy.primaryHex || '#0F5132',
+      secondaryHex: academy.secondaryHex || '#082F1E',
+      textHex: academy.textHex || '#141816',
+      canEditBranding: Boolean(academy.canEditBranding),
       location: academy.location,
       helpline: academy.helpline,
       whatsappNumber: academy.whatsappNumber,
@@ -270,12 +390,65 @@ export default function SuperAdminPage() {
       plan: academy.plan,
       status: academy.status,
       studentLimit: academy.studentLimit,
+      teacherLimit: academy.teacherLimit ?? 10,
       gamesLibraryEnabled: academy.gamesLibraryEnabled,
       whatsappAlertsEnabled: academy.whatsappAlertsEnabled,
+      features: initialFlags,
     });
     setSlugTouched(true);
     setFormError(null);
     setDrawerOpen(true);
+    setLoadingFeatures(true);
+    fetch(`/api/super-admin/academies/${encodeURIComponent(academy.id)}/features?t=${Date.now()}`, {
+      credentials: 'include',
+      cache: 'no-store',
+    })
+      .then(async (res) => {
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data?.features && typeof data.features === 'object') {
+          setForm((prev) =>
+            prev.id === academy.id
+              ? {
+                  ...prev,
+                  features: { ...DEFAULT_FEATURE_FLAGS, ...data.features },
+                  gamesLibraryEnabled: data.features.games_library_enabled !== false,
+                  whatsappAlertsEnabled: data.features.whatsapp_alerts_enabled !== false,
+                }
+              : prev
+          );
+        }
+      })
+      .catch(() => {})
+      .finally(() => setLoadingFeatures(false));
+  };
+
+  const handleUploadCenterLogo = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingLogo(true);
+    setFormError(null);
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      if (form.id) fd.append('academyId', form.id);
+      const res = await fetch('/api/branding/logo', {
+        method: 'POST',
+        credentials: 'include',
+        body: fd,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.url) {
+        setFormError(data?.error || 'Could not upload logo image.');
+        return;
+      }
+      setForm((prev) => ({ ...prev, logoUrl: data.url }));
+    } catch {
+      setFormError('Network error while uploading logo.');
+    } finally {
+      setUploadingLogo(false);
+      e.target.value = '';
+    }
   };
 
   const handleToggle = async (
@@ -304,6 +477,78 @@ export default function SuperAdminPage() {
     }
   };
 
+  const handleResetOwnerPassword = async (academy: AcademyRecord) => {
+    setSavingId(academy.id);
+    setError(null);
+    try {
+      const res = await fetch(
+        `/api/super-admin/academies/${encodeURIComponent(academy.id)}/reset-owner`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({}),
+        }
+      );
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.ownerAccount) {
+        setError(data?.error || 'Could not reset owner credentials.');
+        return;
+      }
+      setShowTempPassword(false);
+      setProvisionedOwner({
+        academyName: academy.name,
+        slug: academy.slug,
+        created: Boolean(data.ownerAccount.created),
+        alreadyExists: false,
+        email: data.ownerAccount.email,
+        name: data.ownerAccount.name,
+        loginUrl: data.ownerAccount.loginUrl,
+        temporaryPassword: data.ownerAccount.temporaryPassword,
+      });
+      showToast(`Reset Owner Admin password for ${academy.name}`);
+    } catch {
+      setError('Network error resetting owner password.');
+    } finally {
+      setSavingId(null);
+    }
+  };
+
+  const handleDeleteAcademy = async (permanent: boolean) => {
+    if (!deleteTarget) return;
+    setDeletingAcademy(true);
+    setError(null);
+    try {
+      const qs = new URLSearchParams({ id: deleteTarget.id });
+      if (permanent) {
+        qs.set('permanent', 'true');
+        qs.set('confirmSlug', deleteConfirmSlug.trim());
+      }
+      const res = await fetch(`/api/super-admin/academies?${qs.toString()}`, {
+        method: 'DELETE',
+        credentials: 'include',
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(data?.error || 'Could not delete coaching center.');
+        return;
+      }
+      const removedName = deleteTarget.name;
+      setDeleteTarget(null);
+      setDeleteConfirmSlug('');
+      await fetchAcademies();
+      showToast(
+        permanent
+          ? `Permanently deleted ${removedName}`
+          : `Archived ${removedName} (soft deleted)`
+      );
+    } catch {
+      setError('Network error deleting coaching center.');
+    } finally {
+      setDeletingAcademy(false);
+    }
+  };
+
   const handleSubmitForm = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
@@ -322,10 +567,18 @@ export default function SuperAdminPage() {
         body: JSON.stringify({
           ...form,
           slug: slugifyInput(form.slug || form.name),
+          logoUrl: form.logoUrl.trim() || null,
+          primaryHex: HEX_COLOR_RE.test(form.primaryHex) ? form.primaryHex.toUpperCase() : undefined,
+          secondaryHex: HEX_COLOR_RE.test(form.secondaryHex) ? form.secondaryHex.toUpperCase() : undefined,
+          textHex: HEX_COLOR_RE.test(form.textHex) ? form.textHex.toUpperCase() : undefined,
           studentLimit: Number(form.studentLimit) || 200,
+          teacherLimit: Number(form.teacherLimit) || 10,
           customDomain: form.customDomain.trim() || null,
           upiId: form.upiId.trim() || null,
           upiPayee: form.upiPayee.trim() || null,
+          gamesLibraryEnabled: form.features.games_library_enabled,
+          whatsappAlertsEnabled: form.features.whatsapp_alerts_enabled,
+          features: form.features,
         }),
       });
       const data = await res.json();
@@ -360,12 +613,47 @@ export default function SuperAdminPage() {
     }
   };
 
+  const handleImpersonate = useCallback(
+    async (academyId: string) => {
+      setError(null);
+      try {
+        const res = await fetch(
+          `/api/super-admin/academies/${encodeURIComponent(academyId)}/impersonate`,
+          {
+            method: 'POST',
+            credentials: 'include',
+          }
+        );
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data?.user) {
+          setError(data?.error || 'Could not start impersonation session.');
+          return;
+        }
+        useAuthStore.setState({ currentUser: data.user as UserAccount });
+        try {
+          if (data.academySlug) {
+            window.sessionStorage.setItem('fa_active_academy_slug', String(data.academySlug));
+          }
+        } catch {
+          // Ignore storage errors
+        }
+        setInspectAcademyId(null);
+        router.push(data.redirectUrl || '/admin/dashboard');
+      } catch {
+        setError('Network error while starting impersonation session.');
+      }
+    },
+    [router]
+  );
+
   const navItems: FernlyCustomNavItem[] = useMemo(
     () => [
       { id: 'all', label: 'All Centers', icon: LayoutDashboard, pill: summary.totalCenters },
       { id: 'active', label: 'Active Centers', icon: Building2, pill: summary.activeCenters },
       { id: 'games', label: '200+ Games', icon: Gamepad2, pill: summary.gamesEnabledCenters },
       { id: 'paused', label: 'Paused', icon: PauseCircle, pill: summary.pausedCenters },
+      { id: 'plans', label: 'Plans & Billing', icon: CreditCard },
+      { id: 'audit', label: 'Audit Logs', icon: ShieldAlert },
       { id: 'onboard', label: 'Onboard Center', icon: Plus, pill: 'New' },
       { id: 'demo', label: 'Tenant #1 Demo', icon: Globe },
     ],
@@ -713,6 +1001,17 @@ export default function SuperAdminPage() {
             </section>
           )}
 
+          {activeSection === 'plans' ? (
+            <PlansBillingPanel
+              academies={academies}
+              plans={plans}
+              onRefreshAll={fetchAcademies}
+              onToast={showToast}
+            />
+          ) : activeSection === 'audit' ? (
+            <AuditLogsPanel />
+          ) : (
+          <>
           {/* 4 Bento KPI Cards matching Teacher Dashboard reference */}
           <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5 sm:gap-4">
             {/* Hero KPI Card (Dark Botanical Gradient) */}
@@ -752,7 +1051,7 @@ export default function SuperAdminPage() {
             <button
               type="button"
               onClick={() => setActiveSection('all')}
-              className="rounded-3xl border p-5 sm:p-6 text-left flex flex-col justify-between gap-4 shadow-2xs transition-transform hover:-translate-y-0.5 cursor-pointer"
+              className="liquid-glass-surface rounded-3xl border p-5 sm:p-6 text-left flex flex-col justify-between gap-4 shadow-2xs transition-transform hover:-translate-y-0.5 cursor-pointer"
               style={{
                 backgroundColor: 'var(--fernly-surface)',
                 borderColor: 'var(--fernly-border)',
@@ -821,7 +1120,7 @@ export default function SuperAdminPage() {
                 <button
                   type="button"
                   onClick={() => setActiveSection('active')}
-                  className="rounded-3xl border p-5 sm:p-6 text-left flex flex-col justify-between gap-4 shadow-2xs transition-transform hover:-translate-y-0.5 cursor-pointer"
+                  className="liquid-glass-surface rounded-3xl border p-5 sm:p-6 text-left flex flex-col justify-between gap-4 shadow-2xs transition-transform hover:-translate-y-0.5 cursor-pointer"
                   style={{
                     backgroundColor: 'var(--fernly-surface)',
                     borderColor: 'var(--fernly-border)',
@@ -875,7 +1174,7 @@ export default function SuperAdminPage() {
             <button
               type="button"
               onClick={() => setActiveSection('paused')}
-              className="rounded-3xl border p-5 sm:p-6 text-left flex flex-col justify-between gap-4 shadow-2xs transition-transform hover:-translate-y-0.5 cursor-pointer"
+              className="liquid-glass-surface rounded-3xl border p-5 sm:p-6 text-left flex flex-col justify-between gap-4 shadow-2xs transition-transform hover:-translate-y-0.5 cursor-pointer"
               style={{
                 backgroundColor: 'var(--fernly-surface)',
                 borderColor: 'var(--fernly-border)',
@@ -927,7 +1226,7 @@ export default function SuperAdminPage() {
 
           {/* Filterable Coaching Centers Table Card */}
           <section
-            className="rounded-3xl border overflow-hidden shadow-2xs"
+            className="liquid-glass-surface rounded-3xl border overflow-hidden shadow-2xs"
             style={{
               backgroundColor: 'var(--fernly-surface)',
               borderColor: 'var(--fernly-border)',
@@ -1124,16 +1423,46 @@ export default function SuperAdminPage() {
                             </span>
                           </td>
                           <td
-                            className="py-3.5 px-4 whitespace-nowrap tabular-nums font-semibold"
+                            className="py-3.5 px-4 whitespace-nowrap tabular-nums text-[11px]"
                             style={{ color: 'var(--fernly-text)' }}
                           >
-                            <span className="inline-flex items-center gap-1">
-                              <Users
-                                className="w-3.5 h-3.5"
-                                style={{ color: 'var(--fernly-text-muted)' }}
-                              />
-                              {academy.studentLimit}
-                            </span>
+                            {(() => {
+                              const usage = usageByAcademy[academy.id] || { students: 0, teachers: 0 };
+                              const tLimit = academy.teacherLimit ?? 10;
+                              const sPct = (usage.students / Math.max(1, academy.studentLimit)) * 100;
+                              const tPct = (usage.teachers / Math.max(1, tLimit)) * 100;
+                              const sColor =
+                                sPct >= 100
+                                  ? 'text-rose-600 font-bold'
+                                  : sPct >= 80
+                                  ? 'text-amber-600 font-bold'
+                                  : 'font-semibold';
+                              const tColor =
+                                tPct >= 100
+                                  ? 'text-rose-600 font-bold'
+                                  : tPct >= 80
+                                  ? 'text-amber-600 font-bold'
+                                  : '';
+                              return (
+                                <div className="space-y-0.5">
+                                  <div className={`inline-flex items-center gap-1 ${sColor}`}>
+                                    <Users
+                                      className="w-3 h-3"
+                                      style={{ color: 'var(--fernly-text-muted)' }}
+                                    />
+                                    <span>
+                                      {usage.students}/{academy.studentLimit} stu
+                                    </span>
+                                  </div>
+                                  <div
+                                    className={`text-[10px] ${tColor}`}
+                                    style={!tColor ? { color: 'var(--fernly-text-muted)' } : undefined}
+                                  >
+                                    {usage.teachers}/{tLimit} teachers
+                                  </div>
+                                </div>
+                              );
+                            })()}
                           </td>
                           <td className="py-3.5 px-4 whitespace-nowrap">
                             <button
@@ -1171,6 +1500,21 @@ export default function SuperAdminPage() {
                             <div className="inline-flex items-center gap-1.5">
                               <button
                                 type="button"
+                                onClick={() => setInspectAcademyId(academy.id)}
+                                title="Inspect center (read-only)"
+                                aria-label={`Inspect ${academy.name}`}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold border hover:opacity-85 cursor-pointer"
+                                style={{
+                                  backgroundColor: 'var(--fernly-surface)',
+                                  borderColor: 'var(--fernly-border)',
+                                  color: 'var(--fernly-accent-text)',
+                                }}
+                              >
+                                <Eye className="w-3.5 h-3.5" />
+                                <span className="hidden xl:inline">Inspect</span>
+                              </button>
+                              <button
+                                type="button"
                                 disabled={busy}
                                 onClick={() =>
                                   handleToggle(academy, {
@@ -1198,6 +1542,21 @@ export default function SuperAdminPage() {
                               </button>
                               <button
                                 type="button"
+                                disabled={busy}
+                                onClick={() => handleResetOwnerPassword(academy)}
+                                title="Reset Owner Admin password"
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold border hover:opacity-85 cursor-pointer disabled:opacity-50"
+                                style={{
+                                  backgroundColor: 'var(--fernly-surface)',
+                                  borderColor: 'var(--fernly-border)',
+                                  color: 'var(--fernly-text)',
+                                }}
+                              >
+                                <KeyRound className="w-3.5 h-3.5" />
+                                <span className="hidden xl:inline">Reset Key</span>
+                              </button>
+                              <button
+                                type="button"
                                 onClick={() => openEditDrawer(academy)}
                                 className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold border hover:opacity-85 cursor-pointer"
                                 style={{
@@ -1209,6 +1568,20 @@ export default function SuperAdminPage() {
                                 <Pencil className="w-3.5 h-3.5" />
                                 <span>Edit</span>
                               </button>
+                              {academy.slug !== 'fuzion-academy' && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setDeleteTarget(academy);
+                                    setDeleteConfirmSlug('');
+                                  }}
+                                  title="Archive or delete center"
+                                  aria-label={`Delete ${academy.name}`}
+                                  className="p-1.5 rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50 dark:border-rose-900/60 dark:hover:bg-rose-950/40 cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
                             </div>
                           </td>
                         </tr>
@@ -1219,6 +1592,8 @@ export default function SuperAdminPage() {
               </table>
             </div>
           </section>
+          </>
+          )}
         </div>
       </FernlyShell>
 
@@ -1240,7 +1615,7 @@ export default function SuperAdminPage() {
               exit={{ x: '100%' }}
               transition={{ type: 'spring', stiffness: 360, damping: 36 }}
               onSubmit={handleSubmitForm}
-              className="w-full max-w-lg h-full shadow-2xl flex flex-col"
+              className="liquid-glass-surface w-full max-w-lg h-full shadow-2xl flex flex-col"
               style={{
                 backgroundColor: 'var(--fernly-surface)',
                 color: 'var(--fernly-text)',
@@ -1361,14 +1736,97 @@ export default function SuperAdminPage() {
                   />
                 </label>
 
+                {/* Logo Upload */}
                 <div className="space-y-1.5">
-                  <span className="font-bold block">Brand Theme Color</span>
+                  <span className="font-bold block">Center Logo</span>
+                  <div
+                    className="flex items-center justify-between gap-3 rounded-xl border p-3"
+                    style={{
+                      backgroundColor: 'var(--fernly-canvas)',
+                      borderColor: 'var(--fernly-border)',
+                    }}
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div
+                        className="w-11 h-11 rounded-xl border flex items-center justify-center overflow-hidden shrink-0"
+                        style={{
+                          backgroundColor: form.logoUrl ? '#FFFFFF' : form.primaryHex,
+                          borderColor: 'var(--fernly-border)',
+                          color: '#FFFFFF',
+                        }}
+                      >
+                        {form.logoUrl ? (
+                          <img
+                            src={form.logoUrl}
+                            alt="Center logo preview"
+                            className="w-9 h-9 object-contain"
+                          />
+                        ) : (
+                          <span className="text-[11px] font-extrabold">
+                            {(form.name || 'AC').slice(0, 2).toUpperCase()}
+                          </span>
+                        )}
+                      </div>
+                      <div className="min-w-0">
+                        <p className="font-bold truncate">
+                          {form.logoUrl ? 'Custom logo attached' : 'No logo uploaded'}
+                        </p>
+                        <p className="text-[10px]" style={{ color: 'var(--fernly-text-muted)' }}>
+                          PNG, JPG, or WEBP up to 2 MB.
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <label
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border font-bold cursor-pointer hover:opacity-85"
+                        style={{
+                          backgroundColor: 'var(--fernly-surface)',
+                          borderColor: 'var(--fernly-border)',
+                        }}
+                      >
+                        {uploadingLogo ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Upload className="w-3.5 h-3.5" />
+                        )}
+                        <span>{uploadingLogo ? 'Uploading...' : 'Upload'}</span>
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp"
+                          onChange={handleUploadCenterLogo}
+                          disabled={uploadingLogo}
+                          className="hidden"
+                        />
+                      </label>
+                      {form.logoUrl && (
+                        <button
+                          type="button"
+                          onClick={() => setForm((prev) => ({ ...prev, logoUrl: '' }))}
+                          aria-label="Clear logo"
+                          className="p-1.5 rounded-lg border border-rose-200 text-rose-600 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Theme Presets & Exact Hex Colors */}
+                <div className="space-y-2.5">
+                  <span className="font-bold block">Brand Theme Color &amp; Exact Hex Codes</span>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                     {ACCENT_OPTIONS.map((opt) => (
                       <button
                         key={opt.value}
                         type="button"
-                        onClick={() => setForm((prev) => ({ ...prev, accentColor: opt.value }))}
+                        onClick={() =>
+                          setForm((prev) => ({
+                            ...prev,
+                            accentColor: opt.value,
+                            primaryHex: opt.hex,
+                          }))
+                        }
                         className="flex items-center gap-2 px-3 py-2 rounded-xl border text-[11px] font-bold cursor-pointer"
                         style={{
                           backgroundColor:
@@ -1390,16 +1848,98 @@ export default function SuperAdminPage() {
                       </button>
                     ))}
                   </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    {(
+                      [
+                        { label: 'Primary', key: 'primaryHex' as const },
+                        { label: 'Secondary', key: 'secondaryHex' as const },
+                        { label: 'Text', key: 'textHex' as const },
+                      ] as const
+                    ).map((item) => (
+                      <label key={item.key} className="space-y-1">
+                        <span
+                          className="text-[10px] font-bold uppercase tracking-wide"
+                          style={{ color: 'var(--fernly-text-muted)' }}
+                        >
+                          {item.label} Hex
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="color"
+                            value={HEX_COLOR_RE.test(form[item.key]) ? form[item.key] : '#0F5132'}
+                            onChange={(e) =>
+                              setForm((prev) => ({
+                                ...prev,
+                                [item.key]: e.target.value.toUpperCase(),
+                              }))
+                            }
+                            className="w-8 h-8 rounded-lg border cursor-pointer bg-transparent shrink-0"
+                            style={{ borderColor: 'var(--fernly-border)' }}
+                          />
+                          <input
+                            type="text"
+                            maxLength={7}
+                            value={form[item.key]}
+                            onChange={(e) =>
+                              setForm((prev) => ({ ...prev, [item.key]: e.target.value }))
+                            }
+                            className="w-full rounded-lg border px-2 py-1.5 font-mono text-[11px] uppercase"
+                            style={{
+                              backgroundColor: 'var(--fernly-canvas)',
+                              borderColor: 'var(--fernly-border)',
+                              color: 'var(--fernly-text)',
+                            }}
+                          />
+                        </div>
+                      </label>
+                    ))}
+                  </div>
+                  <label
+                    className="flex items-center justify-between gap-3 rounded-xl border p-3 cursor-pointer"
+                    style={{
+                      backgroundColor: 'var(--fernly-canvas)',
+                      borderColor: 'var(--fernly-border)',
+                    }}
+                  >
+                    <div>
+                      <p className="font-bold">Allow Center Admin to Edit Branding</p>
+                      <p className="text-[11px]" style={{ color: 'var(--fernly-text-muted)' }}>
+                        Enables Logo Upload &amp; Hex Color Studio inside this center&apos;s Admin Console.
+                      </p>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={form.canEditBranding}
+                      onChange={(e) =>
+                        setForm((prev) => ({ ...prev, canEditBranding: e.target.checked }))
+                      }
+                      className="w-4 h-4 accent-[#0F5132] shrink-0"
+                    />
+                  </label>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                   <label className="space-y-1">
                     <span className="font-bold">Plan</span>
                     <select
                       value={form.plan}
-                      onChange={(e) =>
-                        setForm((prev) => ({ ...prev, plan: e.target.value as AcademyPlan }))
-                      }
+                      onChange={(e) => {
+                        const nextPlan = e.target.value as AcademyPlan;
+                        const matched = plans.find((p) => p.code === nextPlan);
+                        setForm((prev) => ({
+                          ...prev,
+                          plan: nextPlan,
+                          ...(matched && !prev.id
+                            ? {
+                                studentLimit: matched.maxStudents,
+                                teacherLimit: matched.maxTeachers,
+                                features: { ...DEFAULT_FEATURE_FLAGS, ...matched.defaultFeatures },
+                                gamesLibraryEnabled: matched.defaultFeatures.games_library_enabled !== false,
+                                whatsappAlertsEnabled: matched.defaultFeatures.whatsapp_alerts_enabled !== false,
+                              }
+                            : {}),
+                        }));
+                      }}
                       className="w-full rounded-xl border px-3 py-2.5 text-xs"
                       style={{
                         backgroundColor: 'var(--fernly-canvas)',
@@ -1407,10 +1947,20 @@ export default function SuperAdminPage() {
                         color: 'var(--fernly-text)',
                       }}
                     >
-                      <option value="starter">Starter (₹1,499/mo)</option>
-                      <option value="pro">Pro Plan (₹2,999/mo)</option>
-                      <option value="whitelabel">White-Label (₹5,999/mo)</option>
-                      <option value="flagship">Flagship (Owner — ₹0/mo)</option>
+                      {plans.length > 0 ? (
+                        plans.map((p) => (
+                          <option key={p.id} value={p.code}>
+                            {p.name} (₹{p.monthlyPriceInr.toLocaleString('en-IN')}/mo)
+                          </option>
+                        ))
+                      ) : (
+                        <>
+                          <option value="starter">Starter (₹1,499/mo)</option>
+                          <option value="pro">Pro Plan (₹2,999/mo)</option>
+                          <option value="whitelabel">White-Label (₹5,999/mo)</option>
+                          <option value="flagship">Flagship (Owner — ₹0/mo)</option>
+                        </>
+                      )}
                     </select>
                   </label>
 
@@ -1440,7 +1990,7 @@ export default function SuperAdminPage() {
                   </label>
 
                   <label className="space-y-1">
-                    <span className="font-bold">Student Limit</span>
+                    <span className="font-bold">Max Students</span>
                     <input
                       type="number"
                       min={10}
@@ -1450,6 +2000,28 @@ export default function SuperAdminPage() {
                         setForm((prev) => ({
                           ...prev,
                           studentLimit: Number(e.target.value) || 200,
+                        }))
+                      }
+                      className="w-full rounded-xl border px-3 py-2.5 text-xs tabular-nums"
+                      style={{
+                        backgroundColor: 'var(--fernly-canvas)',
+                        borderColor: 'var(--fernly-border)',
+                        color: 'var(--fernly-text)',
+                      }}
+                    />
+                  </label>
+
+                  <label className="space-y-1">
+                    <span className="font-bold">Max Teachers</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={500}
+                      value={form.teacherLimit}
+                      onChange={(e) =>
+                        setForm((prev) => ({
+                          ...prev,
+                          teacherLimit: Number(e.target.value) || 10,
                         }))
                       }
                       className="w-full rounded-xl border px-3 py-2.5 text-xs tabular-nums"
@@ -1563,51 +2135,53 @@ export default function SuperAdminPage() {
                 </div>
 
                 <div className="pt-2 space-y-2.5">
-                  <label
-                    className="flex items-center justify-between gap-3 rounded-xl border p-3 cursor-pointer"
-                    style={{
-                      backgroundColor: 'var(--fernly-canvas)',
-                      borderColor: 'var(--fernly-border)',
-                    }}
-                  >
-                    <div>
-                      <p className="font-bold">Unlock 200+ Shared ESL Games</p>
-                      <p className="text-[11px]" style={{ color: 'var(--fernly-text-muted)' }}>
-                        Give this coaching center access to the global interactive games library.
-                      </p>
-                    </div>
-                    <input
-                      type="checkbox"
-                      checked={form.gamesLibraryEnabled}
-                      onChange={(e) =>
-                        setForm((prev) => ({ ...prev, gamesLibraryEnabled: e.target.checked }))
-                      }
-                      className="w-4 h-4 accent-[#0F5132]"
-                    />
-                  </label>
-
-                  <label
-                    className="flex items-center justify-between gap-3 rounded-xl border p-3 cursor-pointer"
-                    style={{
-                      backgroundColor: 'var(--fernly-canvas)',
-                      borderColor: 'var(--fernly-border)',
-                    }}
-                  >
-                    <div>
-                      <p className="font-bold">Enable 1-Tap WhatsApp Alerts</p>
-                      <p className="text-[11px]" style={{ color: 'var(--fernly-text-muted)' }}>
-                        Allow faculty to send branded absent, progress &amp; fee reminders.
-                      </p>
-                    </div>
-                    <input
-                      type="checkbox"
-                      checked={form.whatsappAlertsEnabled}
-                      onChange={(e) =>
-                        setForm((prev) => ({ ...prev, whatsappAlertsEnabled: e.target.checked }))
-                      }
-                      className="w-4 h-4 accent-[#0F5132]"
-                    />
-                  </label>
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold">Master Feature Toggles (8)</span>
+                    {loadingFeatures && (
+                      <span
+                        className="inline-flex items-center gap-1 text-[10px]"
+                        style={{ color: 'var(--fernly-text-muted)' }}
+                      >
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                        Loading...
+                      </span>
+                    )}
+                  </div>
+                  {MASTER_FEATURE_ITEMS.map((item) => (
+                    <label
+                      key={item.key}
+                      className="flex items-center justify-between gap-3 rounded-xl border p-3 cursor-pointer"
+                      style={{
+                        backgroundColor: 'var(--fernly-canvas)',
+                        borderColor: 'var(--fernly-border)',
+                      }}
+                    >
+                      <div>
+                        <p className="font-bold">{item.title}</p>
+                        <p className="text-[11px]" style={{ color: 'var(--fernly-text-muted)' }}>
+                          {item.desc}
+                        </p>
+                      </div>
+                      <input
+                        type="checkbox"
+                        checked={form.features[item.key]}
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          setForm((prev) => ({
+                            ...prev,
+                            features: { ...prev.features, [item.key]: checked },
+                            ...(item.key === 'games_library_enabled'
+                              ? { gamesLibraryEnabled: checked }
+                              : {}),
+                            ...(item.key === 'whatsapp_alerts_enabled'
+                              ? { whatsappAlertsEnabled: checked }
+                              : {}),
+                          }));
+                        }}
+                        className="w-4 h-4 accent-[#0F5132] shrink-0"
+                      />
+                    </label>
+                  ))}
                 </div>
               </div>
 
@@ -1640,6 +2214,91 @@ export default function SuperAdminPage() {
           </motion.div>
         )}
       </AnimatePresence>
+
+      {/* Safe Delete / Archive Confirmation Modal */}
+      {deleteTarget && (
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !deletingAcademy) setDeleteTarget(null);
+          }}
+          className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div
+            className="liquid-glass-surface max-w-md w-full rounded-3xl border p-6 shadow-2xl space-y-4 text-xs"
+            style={{
+              backgroundColor: 'var(--fernly-surface)',
+              borderColor: 'var(--fernly-border)',
+              color: 'var(--fernly-text)',
+            }}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-base font-extrabold text-rose-600">
+                  Archive or Delete {deleteTarget.name}
+                </h3>
+                <p className="mt-1" style={{ color: 'var(--fernly-text-muted)' }}>
+                  Archive safely hides and pauses the center while keeping its data intact. Permanent delete removes the center and its login accounts.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                className="p-1.5 rounded-full border cursor-pointer"
+                style={{ borderColor: 'var(--fernly-border)' }}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <button
+              type="button"
+              disabled={deletingAcademy}
+              onClick={() => handleDeleteAcademy(false)}
+              className="w-full py-2.5 px-4 rounded-xl border border-amber-300 bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:border-amber-800/60 dark:text-amber-300 font-bold cursor-pointer disabled:opacity-50"
+            >
+              Archive Center (Soft Delete — Recommended)
+            </button>
+
+            <div className="pt-3 border-t space-y-2.5" style={{ borderColor: 'var(--fernly-border)' }}>
+              <label className="block space-y-1">
+                <span className="font-bold">
+                  Type <code className="font-mono text-rose-600">{deleteTarget.slug}</code> for Permanent Delete
+                </span>
+                <input
+                  type="text"
+                  value={deleteConfirmSlug}
+                  onChange={(e) => setDeleteConfirmSlug(e.target.value)}
+                  placeholder={deleteTarget.slug}
+                  className="w-full rounded-xl border px-3 py-2 font-mono"
+                  style={{
+                    backgroundColor: 'var(--fernly-canvas)',
+                    borderColor: 'var(--fernly-border)',
+                    color: 'var(--fernly-text)',
+                  }}
+                />
+              </label>
+              <button
+                type="button"
+                disabled={
+                  deletingAcademy ||
+                  deleteConfirmSlug.trim().toLowerCase() !== deleteTarget.slug.toLowerCase()
+                }
+                onClick={() => handleDeleteAcademy(true)}
+                className="w-full py-2.5 px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold cursor-pointer disabled:opacity-40"
+              >
+                {deletingAcademy ? 'Deleting...' : 'Permanently Delete Center'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Read-Only Global Center Inspector Drawer */}
+      <CenterInspectorDrawer
+        academyId={inspectAcademyId}
+        onClose={() => setInspectAcademyId(null)}
+        onImpersonate={handleImpersonate}
+      />
     </>
   );
 }

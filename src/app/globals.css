@@ -81,20 +81,24 @@
   }
 
   html.dark {
-    --background: 160 12% 5%;
-    --foreground: 150 10% 94%;
-    --fernly-canvas: #0B0E0D;
-    --fernly-surface: #131715;
-    --fernly-surface-muted: #1A1F1D;
-    --fernly-border: #242B28;
-    --fernly-text: #F1F5F3;
-    --fernly-text-muted: #9CA6A0;
+    --background: 150 25% 3%;
+    --foreground: 150 18% 95%;
+    --fernly-canvas: #060A08;
+    --fernly-surface: rgba(14, 21, 18, 0.72);
+    --fernly-surface-muted: rgba(22, 33, 28, 0.72);
+    --fernly-border: rgba(52, 211, 153, 0.14);
+    --fernly-text: #F0F6F3;
+    --fernly-text-muted: #93A79E;
   }
 
   html.dark[data-accent="forest"] {
-    --accent-soft: rgba(15, 81, 50, 0.28);
-    --fernly-accent-soft: rgba(15, 81, 50, 0.28);
-    --fernly-accent-border: rgba(52, 211, 153, 0.25);
+    --accent: #10B981;
+    --accent-dark: #059669;
+    --accent-soft: rgba(16, 185, 129, 0.16);
+    --fernly-accent: #10B981;
+    --fernly-accent-hover: #059669;
+    --fernly-accent-soft: rgba(16, 185, 129, 0.16);
+    --fernly-accent-border: rgba(52, 211, 153, 0.28);
     --fernly-accent-text: #6EE7B7;
   }
 
@@ -240,8 +244,18 @@ html.dark .fernly-stripes {
    Dark Mode Theme Overrides (activated via html.dark class)
    ========================================================= */
 html.dark body {
-  background-color: #0B0E0D !important;
-  color: #F1F5F3 !important;
+  background-color: #060A08 !important;
+  background-image:
+    radial-gradient(ellipse 80% 50% at 12% -10%, rgba(16, 185, 129, 0.12), transparent 55%),
+    radial-gradient(ellipse 60% 45% at 92% 0%, rgba(5, 150, 105, 0.08), transparent 50%) !important;
+  background-attachment: fixed !important;
+  color: #F0F6F3 !important;
+}
+
+html.dark .liquid-glass-surface {
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 12px 32px rgba(0, 0, 0, 0.45);
 }
 
 html.dark ::-webkit-scrollbar-track {

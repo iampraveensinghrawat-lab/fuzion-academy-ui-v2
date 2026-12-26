@@ -182,14 +182,16 @@ export default function AuthPortalsPage() {
       <main className="lg:col-span-7 flex flex-col justify-between px-5 py-7 sm:px-10 sm:py-10 lg:px-14 lg:py-12">
         {/* Top Bar with Free Level Test & Back Home Pills */}
         <div className="flex flex-wrap items-center justify-end gap-2.5">
-          <Link
-            href={withAcademyParam('/level-test', brand.slug)}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold text-white shadow-2xs transition-opacity hover:opacity-95"
-            style={{ backgroundColor: 'var(--accent, #0F5132)' }}
-          >
-            <GraduationCap className="w-3.5 h-3.5" />
-            <span>Free English Level Test</span>
-          </Link>
+          {brand.features.admissionsTest && (
+            <Link
+              href={withAcademyParam('/level-test', brand.slug)}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold text-white shadow-2xs transition-opacity hover:opacity-95"
+              style={{ backgroundColor: 'var(--accent, #0F5132)' }}
+            >
+              <GraduationCap className="w-3.5 h-3.5" />
+              <span>Free English Level Test</span>
+            </Link>
+          )}
           <Link
             href={homeHref}
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-white dark:bg-[#172019] border border-[#E3E7E4] dark:border-[#243029] text-xs font-semibold text-[#131A15] dark:text-[#E7EEE9] hover:border-[#0F5132] dark:hover:border-emerald-500/40 shadow-2xs transition-colors"
@@ -211,13 +213,14 @@ export default function AuthPortalsPage() {
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-5">
-            {/* 1. STUDENT LOGIN (Featured Forest Accent Border) */}
+            {/* 1. STUDENT LOGIN (Featured Accent Border) */}
             <motion.div
               initial={{ opacity: 0, y: 12 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.3, delay: 0.05 }}
               whileHover={{ y: -2 }}
-              className="rounded-3xl bg-white dark:bg-[#172019] border-2 border-[#0F5132]/40 dark:border-emerald-500/40 p-6 flex flex-col justify-between gap-5 shadow-xs"
+              className="rounded-3xl bg-white dark:bg-[#172019] border-2 p-6 flex flex-col justify-between gap-5 shadow-xs"
+              style={{ borderColor: 'color-mix(in srgb, var(--accent, #0F5132) 40%, transparent)' }}
             >
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
@@ -313,59 +316,65 @@ export default function AuthPortalsPage() {
             </motion.div>
 
             {/* 3. PARENT LOGIN */}
-            <motion.div
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.3, delay: 0.15 }}
-              whileHover={{ y: -2 }}
-              className="rounded-3xl bg-white dark:bg-[#172019] border border-[#E3E7E4] dark:border-[#243029] p-6 flex flex-col justify-between gap-5 shadow-2xs"
-            >
-              <div className="space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-3">
-                    <div
-                      className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
+            {brand.features.parentPortal && (
+              <motion.div
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.3, delay: 0.15 }}
+                whileHover={{ y: -2 }}
+                className="rounded-3xl bg-white dark:bg-[#172019] border border-[#E3E7E4] dark:border-[#243029] p-6 flex flex-col justify-between gap-5 shadow-2xs"
+              >
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-3">
+                      <div
+                        className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
+                        style={{
+                          backgroundColor: 'var(--accent-soft, #ECFDF5)',
+                          color: 'var(--accent, #0F5132)',
+                        }}
+                      >
+                        <Users className="w-5 h-5" />
+                      </div>
+                      <h3 className="text-base font-bold">Parent Login</h3>
+                    </div>
+                    <span
+                      className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full"
                       style={{
                         backgroundColor: 'var(--accent-soft, #ECFDF5)',
                         color: 'var(--accent, #0F5132)',
                       }}
                     >
-                      <Users className="w-5 h-5" />
-                    </div>
-                    <h3 className="text-base font-bold">Parent Login</h3>
+                      Guardian
+                    </span>
                   </div>
-                  <span
-                    className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full"
+                  <p className="text-xs text-[#646D67] dark:text-[#9BA69F] leading-relaxed">
+                    Track your child&apos;s attendance, test marks, XP progress, and fee status.
+                  </p>
+                </div>
+
+                <div className="space-y-2.5">
+                  <Link
+                    href={withAcademyParam('/auth/parent/login', brand.slug)}
+                    className="w-full py-2.5 px-4 rounded-xl border-[1.5px] text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 transition-colors hover:opacity-85"
                     style={{
-                      backgroundColor: 'var(--accent-soft, #ECFDF5)',
+                      borderColor: 'var(--accent, #0F5132)',
                       color: 'var(--accent, #0F5132)',
                     }}
                   >
-                    Guardian
-                  </span>
+                    <span>Parent Login</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </Link>
+                  <Link
+                    href={withAcademyParam('/auth/parent/signup', brand.slug)}
+                    className="w-full py-2 px-4 rounded-xl text-xs font-semibold text-center block transition-colors hover:bg-black/5 dark:hover:bg-white/5"
+                    style={{ color: 'var(--accent, #0F5132)' }}
+                  >
+                    Create Parent Account
+                  </Link>
                 </div>
-                <p className="text-xs text-[#646D67] dark:text-[#9BA69F] leading-relaxed">
-                  Track your child&apos;s attendance, test marks, XP progress, and fee status.
-                </p>
-              </div>
-
-              <div className="space-y-2.5">
-                <Link
-                  href={withAcademyParam('/auth/parent/login', brand.slug)}
-                  className="w-full py-2.5 px-4 rounded-xl border-[1.5px] border-[#0F5132] dark:border-emerald-500/60 text-[#0F5132] dark:text-emerald-300 hover:bg-[#ECFDF5] dark:hover:bg-emerald-950/30 text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 transition-colors"
-                >
-                  <span>Parent Login</span>
-                  <ArrowRight className="w-4 h-4" />
-                </Link>
-                <Link
-                  href={withAcademyParam('/auth/parent/signup', brand.slug)}
-                  className="w-full py-2 px-4 rounded-xl text-xs font-semibold text-center block transition-colors hover:bg-black/5 dark:hover:bg-white/5"
-                  style={{ color: 'var(--accent, #0F5132)' }}
-                >
-                  Create Parent Account
-                </Link>
-              </div>
-            </motion.div>
+              </motion.div>
+            )}
 
             {/* 4. ADMIN LOGIN */}
             <motion.div
@@ -410,52 +419,58 @@ export default function AuthPortalsPage() {
             </motion.div>
 
             {/* 5. ADMISSIONS & CRM PORTAL */}
-            <motion.div
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.3, delay: 0.25 }}
-              whileHover={{ y: -2 }}
-              className="sm:col-span-2 rounded-3xl bg-white dark:bg-[#172019] border border-[#E3E7E4] dark:border-[#243029] p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-5 shadow-2xs"
-            >
-              <div className="space-y-2.5 flex-1">
-                <div className="flex items-center justify-between sm:justify-start gap-3">
-                  <div className="flex items-center gap-3">
-                    <div
-                      className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
+            {brand.features.aiCrm && (
+              <motion.div
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.3, delay: 0.25 }}
+                whileHover={{ y: -2 }}
+                className="sm:col-span-2 rounded-3xl bg-white dark:bg-[#172019] border border-[#E3E7E4] dark:border-[#243029] p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-5 shadow-2xs"
+              >
+                <div className="space-y-2.5 flex-1">
+                  <div className="flex items-center justify-between sm:justify-start gap-3">
+                    <div className="flex items-center gap-3">
+                      <div
+                        className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
+                        style={{
+                          backgroundColor: 'var(--accent-soft, #ECFDF5)',
+                          color: 'var(--accent, #0F5132)',
+                        }}
+                      >
+                        <Briefcase className="w-5 h-5" />
+                      </div>
+                      <h3 className="text-base font-bold">Admissions &amp; CRM Portal</h3>
+                    </div>
+                    <span
+                      className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full"
                       style={{
                         backgroundColor: 'var(--accent-soft, #ECFDF5)',
                         color: 'var(--accent, #0F5132)',
                       }}
                     >
-                      <Briefcase className="w-5 h-5" />
-                    </div>
-                    <h3 className="text-base font-bold">Admissions &amp; CRM Portal</h3>
+                      AI CRM
+                    </span>
                   </div>
-                  <span
-                    className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full"
+                  <p className="text-xs text-[#646D67] dark:text-[#9BA69F] leading-relaxed">
+                    Dedicated Counselor &amp; Lead Automation command center for enquiries, Kanban pipeline, AI scoring &amp; WhatsApp follow-ups.
+                  </p>
+                </div>
+
+                <div className="shrink-0">
+                  <Link
+                    href={withAcademyParam('/auth/crm/login', brand.slug)}
+                    className="w-full sm:w-auto py-2.5 px-5 rounded-xl border-[1.5px] text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 transition-colors whitespace-nowrap hover:opacity-85"
                     style={{
-                      backgroundColor: 'var(--accent-soft, #ECFDF5)',
+                      borderColor: 'var(--accent, #0F5132)',
                       color: 'var(--accent, #0F5132)',
                     }}
                   >
-                    AI CRM
-                  </span>
+                    <span>Counselor / CRM Login</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </Link>
                 </div>
-                <p className="text-xs text-[#646D67] dark:text-[#9BA69F] leading-relaxed">
-                  Dedicated Counselor &amp; Lead Automation command center for enquiries, Kanban pipeline, AI scoring &amp; WhatsApp follow-ups.
-                </p>
-              </div>
-
-              <div className="shrink-0">
-                <Link
-                  href={withAcademyParam('/auth/crm/login', brand.slug)}
-                  className="w-full sm:w-auto py-2.5 px-5 rounded-xl border-[1.5px] border-[#0F5132] dark:border-emerald-500/60 text-[#0F5132] dark:text-emerald-300 hover:bg-[#ECFDF5] dark:hover:bg-emerald-950/30 text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
-                >
-                  <span>Counselor / CRM Login</span>
-                  <ArrowRight className="w-4 h-4" />
-                </Link>
-              </div>
-            </motion.div>
+              </motion.div>
+            )}
           </div>
         </div>
 

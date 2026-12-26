@@ -529,13 +529,13 @@ export default function FernlyShell({
   const menuItems = useMemo(
     () => [
       { id: 'dashboard' as const, label: 'Dashboard', icon: LayoutDashboard },
-      ...(brand.gamesLibraryEnabled
+      ...(brand.features.gamesLibrary
         ? [{ id: 'games' as const, label: '200+ Games', icon: Gamepad2, pill: '200+' }]
         : []),
-      ...(FEATURE_FLAGS.ONLINE_CLASSES_ENABLED
+      ...(FEATURE_FLAGS.ONLINE_CLASSES_ENABLED && brand.features.onlineClasses
         ? [{ id: 'online-classes' as const, label: 'Online Classes', icon: Video, pill: 'Live' }]
         : []),
-      ...(FEATURE_FLAGS.SPEAKING_LAB_ENABLED
+      ...(FEATURE_FLAGS.SPEAKING_LAB_ENABLED && brand.features.aiSpeakingCoach
         ? [{ id: 'speaking' as const, label: 'Speaking Lab', icon: Mic }]
         : []),
       { id: 'materials' as const, label: 'Study Library', icon: BookOpen },
@@ -544,20 +544,25 @@ export default function FernlyShell({
         ? [{ id: 'faculty' as const, label: 'Faculty Portal', icon: ShieldCheck }]
         : []),
     ],
-    [showFacultyPortal, brand.gamesLibraryEnabled]
+    [
+      showFacultyPortal,
+      brand.features.gamesLibrary,
+      brand.features.onlineClasses,
+      brand.features.aiSpeakingCoach,
+    ]
   );
 
   const quickJumpItems: QuickJumpItem[] = useMemo(
     () => [
       { id: 'dashboard', label: 'Dashboard Overview', category: 'Menu', action: () => navigateToTab('dashboard') },
-      ...(brand.gamesLibraryEnabled
+      ...(brand.features.gamesLibrary
         ? [{ id: 'games', label: '200+ Interactive English Games', category: 'Games', action: () => navigateToTab('games') }]
         : []),
-      ...(FEATURE_FLAGS.ONLINE_CLASSES_ENABLED
+      ...(FEATURE_FLAGS.ONLINE_CLASSES_ENABLED && brand.features.onlineClasses
         ? [{ id: 'online-classes', label: 'Online Classes (Google Meet & Zoom)', category: 'Live', action: () => navigateToTab('online-classes') }]
         : []),
       { id: 'quizzes', label: 'Batch Quizzes & Mastery Tests', category: 'Quizzes', action: () => openShellView('quizzes') },
-      ...(FEATURE_FLAGS.SPEAKING_LAB_ENABLED
+      ...(FEATURE_FLAGS.SPEAKING_LAB_ENABLED && brand.features.aiSpeakingCoach
         ? [{ id: 'speaking', label: 'AI Speaking Lab & Pronunciation', category: 'Practice', action: () => navigateToTab('speaking') }]
         : []),
       { id: 'materials', label: 'Study Library (120+ PDFs & Lessons)', category: 'PDFs', action: () => navigateToTab('materials') },
@@ -569,7 +574,14 @@ export default function FernlyShell({
       { id: 'settings', label: 'Settings & Theme Appearance', category: 'General', action: () => openShellView('settings', 'appearance') },
       { id: 'help', label: 'Help & Academy Helpline', category: 'General', action: () => openShellView('help') },
     ],
-    [showFacultyPortal, brand.gamesLibraryEnabled, navigateToTab, openShellView]
+    [
+      showFacultyPortal,
+      brand.features.gamesLibrary,
+      brand.features.onlineClasses,
+      brand.features.aiSpeakingCoach,
+      navigateToTab,
+      openShellView,
+    ]
   );
 
   const filteredQuickJumps = useMemo(() => {
@@ -608,7 +620,7 @@ export default function FernlyShell({
   return (
     <MotionConfig reducedMotion="user">
     <div
-      className="min-h-screen w-full flex flex-col lg:flex-row lg:p-3.5 transition-colors bg-[#EAEAE6] dark:bg-[#070908]"
+      className="min-h-screen w-full flex flex-col lg:flex-row lg:p-3.5 transition-colors bg-[#EAEAE6] dark:bg-[#060A08]"
       style={{ color: 'var(--fernly-text)' }}
     >
       {/* DESKTOP FIXED CURVED LEFT SIDEBAR (220px) */}
@@ -616,7 +628,7 @@ export default function FernlyShell({
         initial={{ opacity: 0, x: -24 }}
         animate={{ opacity: 1, x: 0 }}
         transition={{ duration: 0.65, ease: [0.22, 1, 0.36, 1] }}
-        className="hidden lg:flex fixed top-3.5 bottom-3.5 left-3.5 z-30 w-[220px] flex-col justify-between rounded-3xl border px-3.5 py-4 shadow-xs transition-colors no-print"
+        className="liquid-glass-surface hidden lg:flex fixed top-3.5 bottom-3.5 left-3.5 z-30 w-[220px] flex-col justify-between rounded-3xl border px-3.5 py-4 shadow-xs transition-colors no-print"
         style={{
           backgroundColor: 'var(--fernly-surface)',
           borderColor: 'var(--fernly-border)',
@@ -892,7 +904,7 @@ export default function FernlyShell({
           initial={{ opacity: 0, y: -14 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1], delay: 0.06 }}
-          className="sticky top-0 sm:top-3.5 z-20 h-14 sm:h-16 rounded-2xl sm:rounded-3xl border px-2 sm:px-6 flex items-center justify-between gap-1.5 sm:gap-3 shadow-2xs transition-colors no-print"
+          className="liquid-glass-surface sticky top-0 sm:top-3.5 z-20 h-14 sm:h-16 rounded-2xl sm:rounded-3xl border px-2 sm:px-6 flex items-center justify-between gap-1.5 sm:gap-3 shadow-2xs transition-colors no-print"
           style={{
             backgroundColor: 'var(--fernly-surface)',
             borderColor: 'var(--fernly-border)',
@@ -1517,7 +1529,7 @@ export default function FernlyShell({
                         title: 'Live Hybrid Batch Updates',
                         desc: 'Schedule updates for Pratap Vihar offline & online batches.',
                       },
-                      ...(FEATURE_FLAGS.SPEAKING_LAB_ENABLED
+                      ...(FEATURE_FLAGS.SPEAKING_LAB_ENABLED && brand.features.aiSpeakingCoach
                         ? [
                             {
                               key: 'speakingFeedback' as const,
@@ -1795,7 +1807,7 @@ export default function FernlyShell({
       <div className="lg:hidden fixed bottom-0 inset-x-0 z-40 no-print">
         {mobileMoreOpen && (
           <div
-            className="mx-3 mb-2 rounded-2xl border p-3 shadow-xl space-y-2"
+            className="liquid-glass-surface mx-3 mb-2 rounded-2xl border p-3 shadow-xl space-y-2"
             style={{
               backgroundColor: 'var(--fernly-surface)',
               borderColor: 'var(--fernly-border)',
@@ -1827,7 +1839,7 @@ export default function FernlyShell({
                 <Trophy className="w-4 h-4" />
                 <span>Leaderboard</span>
               </button>
-              {FEATURE_FLAGS.ONLINE_CLASSES_ENABLED && (
+              {FEATURE_FLAGS.ONLINE_CLASSES_ENABLED && brand.features.onlineClasses && (
                 <button
                   type="button"
                   onClick={() => navigateToTab('online-classes')}
@@ -1931,7 +1943,7 @@ export default function FernlyShell({
         )}
 
         <nav
-          className="border-t px-2 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] flex items-center justify-around backdrop-blur-md"
+          className="liquid-glass-surface border-t px-2 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] flex items-center justify-around backdrop-blur-md"
           style={{
             backgroundColor: 'var(--fernly-surface)',
             borderColor: 'var(--fernly-border)',
@@ -1946,10 +1958,10 @@ export default function FernlyShell({
               }))
             : [
                 { id: 'dashboard' as const, label: 'Home', icon: LayoutDashboard },
-                ...(brand.gamesLibraryEnabled
+                ...(brand.features.gamesLibrary
                   ? [{ id: 'games' as const, label: 'Games', icon: Gamepad2 }]
                   : []),
-                ...(FEATURE_FLAGS.SPEAKING_LAB_ENABLED
+                ...(FEATURE_FLAGS.SPEAKING_LAB_ENABLED && brand.features.aiSpeakingCoach
                   ? [{ id: 'speaking' as const, label: 'Speaking', icon: Mic }]
                   : [{ id: 'leaderboard' as const, label: 'Ranks', icon: Trophy }]),
                 { id: 'materials' as const, label: 'Library', icon: BookOpen },

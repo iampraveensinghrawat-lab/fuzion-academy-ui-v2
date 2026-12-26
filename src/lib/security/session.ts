@@ -9,6 +9,7 @@ export interface SessionPayload {
   role: 'student' | 'teacher' | 'admin' | 'parent';
   academyId?: string;
   academySlug?: string;
+  impersonatedBy?: string;
   exp: number;
   sv?: number;
   jti?: string;
@@ -204,6 +205,7 @@ export function signSessionToken(
     role: payload.role,
     ...(payload.academyId ? { academyId: payload.academyId } : {}),
     ...(payload.academySlug ? { academySlug: payload.academySlug } : {}),
+    ...(payload.impersonatedBy ? { impersonatedBy: payload.impersonatedBy } : {}),
     sv,
     jti: crypto.randomBytes(12).toString('hex'),
     exp: Date.now() + ttlMs,
@@ -290,6 +292,9 @@ export function verifySessionToken(token?: string | null): SessionPayload | null
         : {}),
       ...(typeof parsed.academySlug === 'string' && parsed.academySlug
         ? { academySlug: parsed.academySlug }
+        : {}),
+      ...(typeof parsed.impersonatedBy === 'string' && parsed.impersonatedBy
+        ? { impersonatedBy: parsed.impersonatedBy }
         : {}),
       exp: parsed.exp,
       sv: tokenSv,

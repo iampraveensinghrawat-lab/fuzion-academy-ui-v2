@@ -4,10 +4,48 @@ import { useEffect, useState } from 'react';
 import { ACADEMY_CONFIG } from '@/lib/academyConfig';
 import { useAuthStore } from '@/lib/authStore';
 import type { AcademyAccent, PublicAcademyProfile } from '@/lib/academiesStore';
+import type { PlanFeatureDefaults } from '@/lib/saasPlatformStore';
 
 export const DEFAULT_ACADEMY_SLUG = 'fuzion-academy';
 const STORAGE_KEY = 'fa_active_academy_slug';
 const VALID_ACCENTS = new Set<AcademyAccent>(['forest', 'ocean', 'teal', 'ember']);
+const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+
+export const BRAND_CSS_VARS = [
+  '--brand-primary',
+  '--brand-secondary',
+  '--brand-text',
+  '--accent',
+  '--accent-dark',
+  '--fernly-accent',
+  '--fernly-accent-hover',
+  '--fernly-accent-text',
+  '--fernly-accent-soft',
+] as const;
+
+export const BRAND_UPDATED_EVENT = 'tenant-branding-updated';
+
+export interface TenantFeatures {
+  portalAccess: boolean;
+  aiSpeakingCoach: boolean;
+  gamesLibrary: boolean;
+  parentPortal: boolean;
+  onlineClasses: boolean;
+  admissionsTest: boolean;
+  whatsappAlerts: boolean;
+  aiCrm: boolean;
+}
+
+export const DEFAULT_TENANT_FEATURES: TenantFeatures = {
+  portalAccess: true,
+  aiSpeakingCoach: true,
+  gamesLibrary: true,
+  parentPortal: true,
+  onlineClasses: true,
+  admissionsTest: true,
+  whatsappAlerts: true,
+  aiCrm: true,
+};
 
 export interface TenantBrand {
   slug: string;
@@ -18,6 +56,9 @@ export interface TenantBrand {
   logoUrl: string | null;
   accentColor: AcademyAccent;
   primaryHex: string;
+  secondaryHex: string;
+  textHex: string;
+  canEditBranding: boolean;
   location: string;
   helpline: string;
   helplineTel: string;
@@ -30,6 +71,7 @@ export interface TenantBrand {
   currency: string;
   gamesLibraryEnabled: boolean;
   whatsappAlertsEnabled: boolean;
+  features: TenantFeatures;
 }
 
 const DEFAULT_UPI_ID = (process.env.NEXT_PUBLIC_ACADEMY_UPI_ID || 'praveenthedaddy@ybl').trim();
@@ -43,6 +85,9 @@ export const DEFAULT_TENANT_BRAND: TenantBrand = {
   logoUrl: '/fuzion-logo.jpg',
   accentColor: 'forest',
   primaryHex: '#0F5132',
+  secondaryHex: '#082F1E',
+  textHex: '#141816',
+  canEditBranding: false,
   location: ACADEMY_CONFIG.location,
   helpline: ACADEMY_CONFIG.helpline,
   helplineTel: ACADEMY_CONFIG.helplineTel,
@@ -55,18 +100,93 @@ export const DEFAULT_TENANT_BRAND: TenantBrand = {
   currency: 'INR',
   gamesLibraryEnabled: true,
   whatsappAlertsEnabled: true,
+  features: { ...DEFAULT_TENANT_FEATURES },
 };
 
-const brandCache = new Map<string, TenantBrand>([[DEFAULT_ACADEMY_SLUG, DEFAULT_TENANT_BRAND]]);
+const ACCENT_DEFAULT_HEX: Record<AcademyAccent, string> = {
+  forest: '#0F5132',
+  ocean: '#1D4ED8',
+  teal: '#0F766E',
+  ember: '#9A3412',
+};
+
+const brandCache = new Map<string, TenantBrand>();
 const inflightRequests = new Map<string, Promise<TenantBrand | null>>();
 
-function mapPublicProfileToBrand(profile: PublicAcademyProfile): TenantBrand {
+export function invalidateTenantBrandCache(slug?: string): void {
+  if (slug) {
+    brandCache.delete(normalizeClientSlug(slug));
+  } else {
+    brandCache.clear();
+  }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(BRAND_UPDATED_EVENT, { detail: { slug } }));
+  }
+}
+
+export function applyTenantBrandCssVars(brand: TenantBrand): void {
+  if (typeof document === 'undefined') return;
+  const root = document.documentElement;
+  const primary = HEX_COLOR_RE.test(brand.primaryHex) ? brand.primaryHex : '#0F5132';
+  const secondary = HEX_COLOR_RE.test(brand.secondaryHex) ? brand.secondaryHex : '#082F1E';
+  const text = HEX_COLOR_RE.test(brand.textHex) ? brand.textHex : '#141816';
+
+  const hasCustomHex =
+    primary.toUpperCase() !== ACCENT_DEFAULT_HEX[brand.accentColor]?.toUpperCase() ||
+    secondary.toUpperCase() !== '#082F1E' ||
+    text.toUpperCase() !== '#141816';
+
+  if (brand.isDefault && !hasCustomHex) {
+    for (const cssVar of BRAND_CSS_VARS) {
+      root.style.removeProperty(cssVar);
+    }
+    return;
+  }
+
+  root.style.setProperty('--brand-primary', primary);
+  root.style.setProperty('--brand-secondary', secondary);
+  root.style.setProperty('--brand-text', text);
+  root.style.setProperty('--accent', primary);
+  root.style.setProperty('--accent-dark', secondary);
+  root.style.setProperty('--fernly-accent', primary);
+  root.style.setProperty('--fernly-accent-hover', secondary);
+  root.style.setProperty('--fernly-accent-text', primary);
+  root.style.setProperty('--fernly-accent-soft', `color-mix(in srgb, ${primary} 12%, transparent)`);
+}
+
+function mapFeatures(
+  profile: PublicAcademyProfile,
+  rawFeatures?: Partial<PlanFeatureDefaults> | null
+): TenantFeatures {
+  return {
+    portalAccess: rawFeatures?.portal_access_enabled !== false,
+    aiSpeakingCoach: rawFeatures?.ai_speaking_coach_enabled !== false,
+    gamesLibrary:
+      typeof rawFeatures?.games_library_enabled === 'boolean'
+        ? rawFeatures.games_library_enabled
+        : profile.gamesLibraryEnabled !== false,
+    parentPortal: rawFeatures?.parent_portal_enabled !== false,
+    onlineClasses: rawFeatures?.online_classes_enabled !== false,
+    admissionsTest: rawFeatures?.admissions_test_enabled !== false,
+    whatsappAlerts:
+      typeof rawFeatures?.whatsapp_alerts_enabled === 'boolean'
+        ? rawFeatures.whatsapp_alerts_enabled
+        : profile.whatsappAlertsEnabled !== false,
+    aiCrm: rawFeatures?.ai_crm_enabled !== false,
+  };
+}
+
+function mapPublicProfileToBrand(
+  profile: PublicAcademyProfile,
+  rawFeatures?: Partial<PlanFeatureDefaults> | null
+): TenantBrand {
   const isDefault = profile.slug === DEFAULT_ACADEMY_SLUG;
   const helplineDigits = (profile.helpline || '').replace(/\D/g, '');
   const waDigits = (profile.whatsappNumber || helplineDigits).replace(/\D/g, '');
   const accent: AcademyAccent = VALID_ACCENTS.has(profile.accentColor)
     ? profile.accentColor
     : 'forest';
+  const features = mapFeatures(profile, rawFeatures);
 
   return {
     slug: profile.slug,
@@ -76,7 +196,14 @@ function mapPublicProfileToBrand(profile: PublicAcademyProfile): TenantBrand {
     founderName: profile.founderName || (isDefault ? ACADEMY_CONFIG.founder : ''),
     logoUrl: profile.logoUrl || (isDefault ? '/fuzion-logo.jpg' : null),
     accentColor: accent,
-    primaryHex: profile.primaryHex || '#0F5132',
+    primaryHex: HEX_COLOR_RE.test(profile.primaryHex || '') ? profile.primaryHex : '#0F5132',
+    secondaryHex: HEX_COLOR_RE.test(profile.secondaryHex || '')
+      ? (profile.secondaryHex as string)
+      : '#082F1E',
+    textHex: HEX_COLOR_RE.test(profile.textHex || '')
+      ? (profile.textHex as string)
+      : '#141816',
+    canEditBranding: Boolean(profile.canEditBranding),
     location: profile.location || (isDefault ? ACADEMY_CONFIG.location : ''),
     helpline: profile.helpline || (isDefault ? ACADEMY_CONFIG.helpline : ''),
     helplineTel: helplineDigits
@@ -95,8 +222,9 @@ function mapPublicProfileToBrand(profile: PublicAcademyProfile): TenantBrand {
     googleReviewUrl:
       profile.googleReviewUrl || (isDefault ? ACADEMY_CONFIG.googleReviewUrl : null),
     currency: profile.currency || 'INR',
-    gamesLibraryEnabled: profile.gamesLibraryEnabled !== false,
-    whatsappAlertsEnabled: profile.whatsappAlertsEnabled !== false,
+    gamesLibraryEnabled: features.gamesLibrary,
+    whatsappAlertsEnabled: features.whatsappAlerts,
+    features,
   };
 }
 
@@ -114,19 +242,26 @@ function isPublicPreAuthPath(pathname: string): boolean {
   return pathname.startsWith('/auth') || pathname.startsWith('/level-test');
 }
 
-async function fetchTenantBrand(slug: string): Promise<TenantBrand | null> {
-  const cached = brandCache.get(slug);
-  if (cached) return cached;
+async function fetchTenantBrand(slug: string, force = false): Promise<TenantBrand | null> {
+  if (!force) {
+    const cached = brandCache.get(slug);
+    if (cached) return cached;
+  }
 
   const inflight = inflightRequests.get(slug);
-  if (inflight) return inflight;
+  if (inflight && !force) return inflight;
 
-  const promise = fetch(`/api/academies/${encodeURIComponent(slug)}`, { cache: 'no-store' })
+  const promise = fetch(`/api/academies/${encodeURIComponent(slug)}?t=${Date.now()}`, {
+    cache: 'no-store',
+  })
     .then(async (res) => {
       if (!res.ok) return null;
       const data = await res.json();
       if (!data?.academy) return null;
-      const brand = mapPublicProfileToBrand(data.academy as PublicAcademyProfile);
+      const brand = mapPublicProfileToBrand(
+        data.academy as PublicAcademyProfile,
+        (data.features as Partial<PlanFeatureDefaults> | null) || null
+      );
       brandCache.set(slug, brand);
       return brand;
     })
@@ -153,8 +288,14 @@ export function getAcademyInitials(name: string): string {
   return (name.trim().slice(0, 2) || 'AC').toUpperCase();
 }
 
+const DEFAULT_FLAGSHIP_ACADEMY_ID = '00000000-0000-4000-8000-000000000001';
+let inflightMeSync: Promise<string | null> | null = null;
+
 export function useTenantBranding(explicitSlug?: string | null): TenantBrand {
-  const userAcademySlug = useAuthStore((s) => s.currentUser?.academySlug);
+  const currentUser = useAuthStore((s) => s.currentUser);
+  const userAcademySlug = currentUser?.academySlug;
+  const userAcademyId = currentUser?.academyId;
+  const [refreshTick, setRefreshTick] = useState(0);
   const [brand, setBrand] = useState<TenantBrand>(() => {
     const cleanExplicit = normalizeClientSlug(explicitSlug);
     if (cleanExplicit && brandCache.has(cleanExplicit)) {
@@ -166,6 +307,77 @@ export function useTenantBranding(explicitSlug?: string | null): TenantBrand {
     }
     return DEFAULT_TENANT_BRAND;
   });
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handler = () => setRefreshTick((n) => n + 1);
+    window.addEventListener(BRAND_UPDATED_EVENT, handler);
+    return () => window.removeEventListener(BRAND_UPDATED_EVENT, handler);
+  }, []);
+
+  // Self-heal sessions created before login returned academySlug
+  useEffect(() => {
+    if (typeof window === 'undefined' || !currentUser?.id) return;
+    const needsSync =
+      !userAcademySlug ||
+      (Boolean(userAcademyId) &&
+        userAcademyId !== DEFAULT_FLAGSHIP_ACADEMY_ID &&
+        userAcademySlug === DEFAULT_ACADEMY_SLUG);
+    if (!needsSync) return;
+
+    let active = true;
+    if (!inflightMeSync) {
+      inflightMeSync = fetch(`/api/auth/me?t=${Date.now()}`, {
+        credentials: 'include',
+        cache: 'no-store',
+      })
+        .then(async (res) => {
+          if (!res.ok) return null;
+          const data = await res.json().catch(() => null);
+          const serverSlug = normalizeClientSlug(data?.user?.academySlug);
+          const serverId = typeof data?.user?.academyId === 'string' ? data.user.academyId : undefined;
+          if (!serverSlug) return null;
+          useAuthStore.setState((state) => {
+            if (!state.currentUser) return state;
+            if (
+              state.currentUser.academySlug === serverSlug &&
+              state.currentUser.academyId === serverId
+            ) {
+              return state;
+            }
+            return {
+              currentUser: {
+                ...state.currentUser,
+                academyId: serverId || state.currentUser.academyId,
+                academySlug: serverSlug,
+              },
+            };
+          });
+          try {
+            if (serverSlug === DEFAULT_ACADEMY_SLUG) {
+              window.sessionStorage.removeItem(STORAGE_KEY);
+            } else {
+              window.sessionStorage.setItem(STORAGE_KEY, serverSlug);
+            }
+          } catch {
+            // Ignore storage errors
+          }
+          return serverSlug;
+        })
+        .catch(() => null)
+        .finally(() => {
+          inflightMeSync = null;
+        });
+    }
+
+    inflightMeSync.then((slug) => {
+      if (active && slug) setRefreshTick((n) => n + 1);
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [currentUser?.id, userAcademyId, userAcademySlug]);
 
   useEffect(() => {
     let targetSlug = normalizeClientSlug(explicitSlug);
@@ -203,34 +415,35 @@ export function useTenantBranding(explicitSlug?: string | null): TenantBrand {
       targetSlug = DEFAULT_ACADEMY_SLUG;
     }
 
-    if (targetSlug === DEFAULT_ACADEMY_SLUG) {
-      setBrand(DEFAULT_TENANT_BRAND);
-      return;
-    }
-
     let active = true;
-    fetchTenantBrand(targetSlug).then((loaded) => {
-      if (!active || !loaded) return;
+    fetchTenantBrand(targetSlug, refreshTick > 0).then((loaded) => {
+      if (!active) return;
+      if (!loaded) {
+        if (targetSlug === DEFAULT_ACADEMY_SLUG) {
+          setBrand(DEFAULT_TENANT_BRAND);
+          applyTenantBrandCssVars(DEFAULT_TENANT_BRAND);
+        }
+        return;
+      }
       setBrand(loaded);
-      if (typeof document !== 'undefined' && VALID_ACCENTS.has(loaded.accentColor)) {
+      if (typeof document !== 'undefined' && !loaded.isDefault && VALID_ACCENTS.has(loaded.accentColor)) {
         document.documentElement.setAttribute('data-accent', loaded.accentColor);
       }
+      applyTenantBrandCssVars(loaded);
     });
 
     return () => {
       active = false;
     };
-  }, [explicitSlug, userAcademySlug]);
+  }, [explicitSlug, userAcademySlug, refreshTick]);
 
   useEffect(() => {
-    if (
-      typeof document !== 'undefined' &&
-      !brand.isDefault &&
-      VALID_ACCENTS.has(brand.accentColor)
-    ) {
+    if (typeof document === 'undefined') return;
+    if (!brand.isDefault && VALID_ACCENTS.has(brand.accentColor)) {
       document.documentElement.setAttribute('data-accent', brand.accentColor);
     }
-  }, [brand.isDefault, brand.accentColor]);
+    applyTenantBrandCssVars(brand);
+  }, [brand]);
 
   return brand;
 }

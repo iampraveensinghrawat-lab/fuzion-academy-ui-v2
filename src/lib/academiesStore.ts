@@ -19,6 +19,9 @@ export interface AcademyRecord {
   logoUrl: string | null;
   accentColor: AcademyAccent;
   primaryHex: string;
+  secondaryHex?: string;
+  textHex?: string;
+  canEditBranding?: boolean;
   location: string;
   helpline: string;
   whatsappNumber: string;
@@ -30,8 +33,13 @@ export interface AcademyRecord {
   currency: AcademyCurrency;
   timezone: string;
   plan: AcademyPlan;
+  planId?: string | null;
   status: AcademyStatus;
   studentLimit: number;
+  teacherLimit?: number;
+  subscriptionEndsAt?: string | null;
+  gracePeriodDays?: number;
+  deletedAt?: string | null;
   gamesLibraryEnabled: boolean;
   whatsappAlertsEnabled: boolean;
   createdAt: string;
@@ -49,6 +57,10 @@ export interface CreateAcademyInput {
   customDomain?: string | null;
   logoUrl?: string | null;
   accentColor?: AcademyAccent;
+  primaryHex?: string;
+  secondaryHex?: string;
+  textHex?: string;
+  canEditBranding?: boolean;
   location?: string;
   helpline?: string;
   whatsappNumber?: string;
@@ -60,8 +72,12 @@ export interface CreateAcademyInput {
   currency?: AcademyCurrency;
   timezone?: string;
   plan?: AcademyPlan;
+  planId?: string | null;
   status?: AcademyStatus;
   studentLimit?: number;
+  teacherLimit?: number;
+  subscriptionEndsAt?: string | null;
+  gracePeriodDays?: number;
   gamesLibraryEnabled?: boolean;
   whatsappAlertsEnabled?: boolean;
 }
@@ -75,6 +91,10 @@ export interface UpdateAcademyInput {
   customDomain?: string | null;
   logoUrl?: string | null;
   accentColor?: AcademyAccent;
+  primaryHex?: string;
+  secondaryHex?: string;
+  textHex?: string;
+  canEditBranding?: boolean;
   location?: string;
   helpline?: string;
   whatsappNumber?: string;
@@ -86,8 +106,12 @@ export interface UpdateAcademyInput {
   currency?: AcademyCurrency;
   timezone?: string;
   plan?: AcademyPlan;
+  planId?: string | null;
   status?: AcademyStatus;
   studentLimit?: number;
+  teacherLimit?: number;
+  subscriptionEndsAt?: string | null;
+  gracePeriodDays?: number;
   gamesLibraryEnabled?: boolean;
   whatsappAlertsEnabled?: boolean;
 }
@@ -98,6 +122,18 @@ export const ACCENT_HEX_MAP: Record<AcademyAccent, string> = {
   teal: '#0F766E',
   ember: '#9A3412',
 };
+
+const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+
+export function isValidHex(raw: unknown): raw is string {
+  return typeof raw === 'string' && HEX_COLOR_RE.test(raw.trim());
+}
+
+export function normalizeHex(raw: unknown, fallback: string): string {
+  if (typeof raw !== 'string') return fallback;
+  const trimmed = raw.trim();
+  return HEX_COLOR_RE.test(trimmed) ? trimmed.toUpperCase() : fallback;
+}
 
 const RESERVED_SLUGS = new Set([
   'admin',
@@ -214,6 +250,9 @@ interface AcademyDbRow {
   logo_url?: string | null;
   accent_color?: string | null;
   primary_hex?: string | null;
+  secondary_hex?: string | null;
+  text_hex?: string | null;
+  can_edit_branding?: boolean | null;
   location?: string | null;
   helpline?: string | null;
   whatsapp_number?: string | null;
@@ -225,8 +264,13 @@ interface AcademyDbRow {
   currency?: string | null;
   timezone?: string | null;
   plan?: string | null;
+  plan_id?: string | null;
   status?: string | null;
   student_limit?: number | null;
+  teacher_limit?: number | null;
+  subscription_ends_at?: string | null;
+  grace_period_days?: number | null;
+  deleted_at?: string | null;
   games_library_enabled?: boolean | null;
   whatsapp_alerts_enabled?: boolean | null;
   created_at?: string | null;
@@ -259,6 +303,9 @@ function mapDbRowToRecord(row: AcademyDbRow): AcademyRecord {
     logoUrl: row.logo_url ?? null,
     accentColor: accent,
     primaryHex: row.primary_hex || ACCENT_HEX_MAP[accent],
+    secondaryHex: row.secondary_hex || '#082F1E',
+    textHex: row.text_hex || '#141816',
+    canEditBranding: Boolean(row.can_edit_branding),
     location: row.location || '',
     helpline: row.helpline || '',
     whatsappNumber: row.whatsapp_number || '',
@@ -270,9 +317,18 @@ function mapDbRowToRecord(row: AcademyDbRow): AcademyRecord {
     currency,
     timezone: row.timezone || 'Asia/Kolkata',
     plan,
+    planId: row.plan_id ?? null,
     status,
     studentLimit:
       typeof row.student_limit === 'number' && row.student_limit > 0 ? row.student_limit : 200,
+    teacherLimit:
+      typeof row.teacher_limit === 'number' && row.teacher_limit > 0 ? row.teacher_limit : 10,
+    subscriptionEndsAt: row.subscription_ends_at ?? null,
+    gracePeriodDays:
+      typeof row.grace_period_days === 'number' && row.grace_period_days >= 0
+        ? row.grace_period_days
+        : 5,
+    deletedAt: row.deleted_at ?? null,
     gamesLibraryEnabled: row.games_library_enabled !== false,
     whatsappAlertsEnabled: row.whatsapp_alerts_enabled !== false,
     createdAt: row.created_at || now,
@@ -319,10 +375,13 @@ async function readFallbackAcademies(): Promise<AcademyRecord[]> {
   return seeded;
 }
 
-export async function listAcademies(): Promise<{
+export async function listAcademies(options?: {
+  includeDeleted?: boolean;
+}): Promise<{
   academies: AcademyRecord[];
   storageMode: 'postgres' | 'private-storage';
 }> {
+  const includeDeleted = Boolean(options?.includeDeleted);
   if (isSupabaseServerConfigured) {
     const { data, error } = await supabaseServer
       .from('academies')
@@ -333,8 +392,9 @@ export async function listAcademies(): Promise<{
       if (data.length === 0) {
         return { academies: [getSeedFuzionAcademy()], storageMode: 'postgres' };
       }
+      const mapped = (data as AcademyDbRow[]).map(mapDbRowToRecord);
       return {
-        academies: (data as AcademyDbRow[]).map(mapDbRowToRecord),
+        academies: includeDeleted ? mapped : mapped.filter((a) => !a.deletedAt),
         storageMode: 'postgres',
       };
     }
@@ -345,7 +405,17 @@ export async function listAcademies(): Promise<{
   }
 
   const fallback = await readFallbackAcademies();
-  return { academies: fallback, storageMode: 'private-storage' };
+  return {
+    academies: includeDeleted ? fallback : fallback.filter((a) => !a.deletedAt),
+    storageMode: 'private-storage',
+  };
+}
+
+export async function getAcademyById(id: string): Promise<AcademyRecord | null> {
+  const cleanId = id.trim();
+  if (!cleanId) return null;
+  const { academies } = await listAcademies({ includeDeleted: true });
+  return academies.find((a) => a.id === cleanId) ?? null;
 }
 
 export async function getAcademyBySlug(rawSlug: string): Promise<AcademyRecord | null> {
@@ -424,7 +494,7 @@ export async function createAcademy(
     ownerEmail,
     logoUrl: input.logoUrl?.trim() || null,
     accentColor,
-    primaryHex: ACCENT_HEX_MAP[accentColor],
+    primaryHex: normalizeHex(input.primaryHex, ACCENT_HEX_MAP[accentColor]),
     location: input.location?.trim() || '',
     helpline,
     whatsappNumber,
@@ -441,6 +511,19 @@ export async function createAcademy(
       typeof input.studentLimit === 'number' && Number.isFinite(input.studentLimit) && input.studentLimit > 0
         ? Math.round(input.studentLimit)
         : 200,
+    teacherLimit:
+      typeof input.teacherLimit === 'number' && Number.isFinite(input.teacherLimit) && input.teacherLimit > 0
+        ? Math.round(input.teacherLimit)
+        : 10,
+    secondaryHex: normalizeHex(input.secondaryHex, '#082F1E'),
+    textHex: normalizeHex(input.textHex, '#141816'),
+    canEditBranding: Boolean(input.canEditBranding),
+    subscriptionEndsAt: input.subscriptionEndsAt ?? null,
+    gracePeriodDays:
+      typeof input.gracePeriodDays === 'number' && input.gracePeriodDays >= 0
+        ? Math.round(input.gracePeriodDays)
+        : 5,
+    planId: input.planId ?? null,
     gamesLibraryEnabled: input.gamesLibraryEnabled !== false,
     whatsappAlertsEnabled: input.whatsappAlertsEnabled !== false,
     createdAt: now,
@@ -448,11 +531,33 @@ export async function createAcademy(
   };
 
   if (isSupabaseServerConfigured) {
-    const { data, error } = await supabaseServer
+    const basePayload = recordToDbPayload(candidate);
+    const extendedPayload = {
+      ...basePayload,
+      teacher_limit: candidate.teacherLimit,
+      secondary_hex: candidate.secondaryHex,
+      text_hex: candidate.textHex,
+      can_edit_branding: candidate.canEditBranding,
+      subscription_ends_at: candidate.subscriptionEndsAt,
+      grace_period_days: candidate.gracePeriodDays,
+      plan_id: candidate.planId,
+    };
+
+    let { data, error } = await supabaseServer
       .from('academies')
-      .insert(recordToDbPayload(candidate))
+      .insert(extendedPayload)
       .select('*')
       .single();
+
+    if (error && error.message?.toLowerCase().includes('column')) {
+      const retry = await supabaseServer
+        .from('academies')
+        .insert(basePayload)
+        .select('*')
+        .single();
+      data = retry.data;
+      error = retry.error;
+    }
 
     if (!error && data) {
       return {
@@ -519,7 +624,12 @@ export async function updateAcademy(
       input.customDomain !== undefined ? input.customDomain?.trim().toLowerCase() || null : current.customDomain,
     logoUrl: input.logoUrl !== undefined ? input.logoUrl?.trim() || null : current.logoUrl,
     accentColor: nextAccent,
-    primaryHex: ACCENT_HEX_MAP[nextAccent],
+    primaryHex:
+      input.primaryHex !== undefined && isValidHex(input.primaryHex)
+        ? normalizeHex(input.primaryHex, ACCENT_HEX_MAP[nextAccent])
+        : input.accentColor && input.accentColor !== current.accentColor
+          ? ACCENT_HEX_MAP[nextAccent]
+          : current.primaryHex || ACCENT_HEX_MAP[nextAccent],
     location: input.location !== undefined ? input.location.trim() : current.location,
     helpline: input.helpline !== undefined ? input.helpline.trim() : current.helpline,
     whatsappNumber:
@@ -544,6 +654,27 @@ export async function updateAcademy(
       typeof input.studentLimit === 'number' && Number.isFinite(input.studentLimit) && input.studentLimit > 0
         ? Math.round(input.studentLimit)
         : current.studentLimit,
+    teacherLimit:
+      typeof input.teacherLimit === 'number' && Number.isFinite(input.teacherLimit) && input.teacherLimit > 0
+        ? Math.round(input.teacherLimit)
+        : current.teacherLimit ?? 10,
+    secondaryHex:
+      input.secondaryHex !== undefined
+        ? normalizeHex(input.secondaryHex, current.secondaryHex ?? '#082F1E')
+        : current.secondaryHex ?? '#082F1E',
+    textHex:
+      input.textHex !== undefined
+        ? normalizeHex(input.textHex, current.textHex ?? '#141816')
+        : current.textHex ?? '#141816',
+    canEditBranding:
+      typeof input.canEditBranding === 'boolean' ? input.canEditBranding : Boolean(current.canEditBranding),
+    subscriptionEndsAt:
+      input.subscriptionEndsAt !== undefined ? input.subscriptionEndsAt : current.subscriptionEndsAt ?? null,
+    gracePeriodDays:
+      typeof input.gracePeriodDays === 'number' && input.gracePeriodDays >= 0
+        ? Math.round(input.gracePeriodDays)
+        : current.gracePeriodDays ?? 5,
+    planId: input.planId !== undefined ? input.planId : current.planId ?? null,
     gamesLibraryEnabled:
       typeof input.gamesLibraryEnabled === 'boolean'
         ? input.gamesLibraryEnabled
@@ -556,12 +687,35 @@ export async function updateAcademy(
   };
 
   if (storageMode === 'postgres' && isSupabaseServerConfigured) {
-    const { data, error } = await supabaseServer
+    const basePayload = recordToDbPayload(updated);
+    const extendedPayload = {
+      ...basePayload,
+      teacher_limit: updated.teacherLimit,
+      secondary_hex: updated.secondaryHex,
+      text_hex: updated.textHex,
+      can_edit_branding: updated.canEditBranding,
+      subscription_ends_at: updated.subscriptionEndsAt,
+      grace_period_days: updated.gracePeriodDays,
+      plan_id: updated.planId,
+    };
+
+    let { data, error } = await supabaseServer
       .from('academies')
-      .update(recordToDbPayload(updated))
+      .update(extendedPayload)
       .eq('id', id)
       .select('*')
       .single();
+
+    if (error && error.message?.toLowerCase().includes('column')) {
+      const retry = await supabaseServer
+        .from('academies')
+        .update(basePayload)
+        .eq('id', id)
+        .select('*')
+        .single();
+      data = retry.data;
+      error = retry.error;
+    }
 
     if (!error && data) {
       return {
@@ -583,4 +737,78 @@ export async function updateAcademy(
   }
 
   return { ok: true, academy: updated, storageMode: 'private-storage' };
+}
+
+const DEFAULT_FLAGSHIP_ID = '00000000-0000-4000-8000-000000000001';
+
+export async function softDeleteAcademy(
+  id: string
+): Promise<{ ok: true; academy: AcademyRecord } | { ok: false; status: number; error: string }> {
+  const cleanId = id.trim();
+  if (!cleanId) return { ok: false, status: 400, error: 'Academy id is required.' };
+
+  const { academies, storageMode } = await listAcademies({ includeDeleted: true });
+  const target = academies.find((a) => a.id === cleanId);
+  if (!target) return { ok: false, status: 404, error: 'Academy not found.' };
+  if (target.id === DEFAULT_FLAGSHIP_ID || target.slug === 'fuzion-academy') {
+    return { ok: false, status: 400, error: 'Flagship academy cannot be deleted.' };
+  }
+
+  const now = new Date().toISOString();
+  const updated: AcademyRecord = {
+    ...target,
+    status: 'paused',
+    deletedAt: now,
+    updatedAt: now,
+  };
+
+  if (storageMode === 'postgres' && isSupabaseServerConfigured) {
+    const { error } = await supabaseServer
+      .from('academies')
+      .update({ deleted_at: now, status: 'paused' })
+      .eq('id', cleanId);
+    if (!error) return { ok: true, academy: updated };
+    if (error && !isMissingTableError(error)) {
+      return { ok: false, status: 500, error: error.message };
+    }
+  }
+
+  const next = academies.map((a) => (a.id === cleanId ? updated : a));
+  await writePrivateJson(PRIVATE_STORAGE_PATH, next);
+  return { ok: true, academy: updated };
+}
+
+export async function permanentlyDeleteAcademy(
+  id: string,
+  confirmSlug: string
+): Promise<{ ok: true; slug: string } | { ok: false; status: number; error: string }> {
+  const cleanId = id.trim();
+  if (!cleanId) return { ok: false, status: 400, error: 'Academy id is required.' };
+
+  const { academies, storageMode } = await listAcademies({ includeDeleted: true });
+  const target = academies.find((a) => a.id === cleanId);
+  if (!target) return { ok: false, status: 404, error: 'Academy not found.' };
+  if (target.id === DEFAULT_FLAGSHIP_ID || target.slug === 'fuzion-academy') {
+    return { ok: false, status: 400, error: 'Flagship academy cannot be permanently deleted.' };
+  }
+  if (confirmSlug.trim().toLowerCase() !== target.slug.toLowerCase()) {
+    return {
+      ok: false,
+      status: 400,
+      error: `Confirmation slug mismatch. Type "${target.slug}" to confirm permanent deletion.`,
+    };
+  }
+
+  if (storageMode === 'postgres' && isSupabaseServerConfigured) {
+    await supabaseServer.from('user_accounts').delete().eq('academy_id', cleanId);
+    const { error } = await supabaseServer.from('academies').delete().eq('id', cleanId);
+    if (error) {
+      return { ok: false, status: 500, error: error.message };
+    }
+    return { ok: true, slug: target.slug };
+  }
+
+  const next = academies.filter((a) => a.id !== cleanId);
+  await writePrivateJson(PRIVATE_STORAGE_PATH, next);
+  return { ok: true, slug: target.slug };
 }

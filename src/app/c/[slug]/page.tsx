@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { getAcademyBySlug, sanitizePublicAcademy } from '@/lib/academiesStore';
+import { getAcademyFeatureFlags } from '@/lib/saasPlatformStore';
 import TenantPortalClient from './TenantPortalClient';
 
 export const dynamic = 'force-dynamic';
@@ -70,6 +71,13 @@ export default async function TenantPortalPage({
   const { slug } = await params;
   const academy = await getAcademyBySlug(slug);
   const publicProfile = academy ? sanitizePublicAcademy(academy) : null;
+  const initialFeatures = academy ? await getAcademyFeatureFlags(academy.id) : null;
 
-  return <TenantPortalClient slug={slug} initialAcademy={publicProfile} />;
+  return (
+    <TenantPortalClient
+      slug={slug}
+      initialAcademy={publicProfile}
+      initialFeatures={initialFeatures}
+    />
+  );
 }

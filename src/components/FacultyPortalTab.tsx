@@ -1948,6 +1948,9 @@ export default function FacultyPortalTab() {
                               phone,
                               studentName: std.name,
                               batch: std.batch,
+                              academyName: brand.name,
+                              academyLocation: brand.location,
+                              academyHelpline: brand.helpline,
                             });
                             const reportUrl = createWeeklyProgressWhatsAppUrl({
                               phone,
@@ -1957,6 +1960,9 @@ export default function FacultyPortalTab() {
                               gamesPlayed: act?.gamesPlayedCount || 0,
                               quizAvgPct: act?.avgQuizScorePct || 0,
                               xp: std.xp,
+                              academyName: brand.name,
+                              academyLocation: brand.location,
+                              academyHelpline: brand.helpline,
                             });
                             const feeUrl = createFeeReminderWhatsAppUrl({
                               phone,
@@ -1964,6 +1970,9 @@ export default function FacultyPortalTab() {
                               batch: std.batch,
                               feeStatus: currentFeeStatus,
                               pendingAmount,
+                              academyName: brand.name,
+                              academyLocation: brand.location,
+                              academyHelpline: brand.helpline,
                             });
                             const missingPhoneTitle = 'No valid 10-digit Indian mobile number on file';
 
@@ -2470,6 +2479,9 @@ export default function FacultyPortalTab() {
                       phone: resolveStudentPhone(std),
                       studentName: std.name,
                       batch: std.batch,
+                      academyName: brand.name,
+                      academyLocation: brand.location,
+                      academyHelpline: brand.helpline,
                     });
                     return absentUrl ? (
                       <a
