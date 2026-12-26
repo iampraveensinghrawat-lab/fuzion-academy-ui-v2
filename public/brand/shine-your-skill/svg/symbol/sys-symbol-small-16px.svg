@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title">
+  <title id="title">Shine Your Skill — Symbol (16px Small-Size Cut)</title>
+  <g id="symbol">
+    <path id="ribbon-upper" fill="#18224D" d="M86 16.8 H188 A17.5 17.5 0 0 1 188 51.8 H86 A9 9 0 0 0 83.7 69.5 L164.8 91.3 A17.5 17.5 0 0 1 155.7 125.1 L74.6 103.3 A44 44 0 0 1 86 16.8 Z"/>
+    <path id="ribbon-lower" fill="#D97706" d="M170 239.2 H68 A17.5 17.5 0 0 1 68 204.2 H170 A9 9 0 0 0 172.3 186.5 L91.2 164.7 A17.5 17.5 0 0 1 100.3 130.9 L181.4 152.7 A44 44 0 0 1 170 239.2 Z"/>
+  </g>
+</svg>

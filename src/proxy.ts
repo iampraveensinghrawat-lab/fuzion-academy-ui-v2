@@ -10,6 +10,8 @@ import {
 
 export const config = {
   matcher: [
+    '/',
+    '/auth/:path*',
     '/api/:path*',
     '/admin/:path*',
     '/super-admin/:path*',
@@ -19,6 +21,39 @@ export const config = {
     '/crm/:path*',
   ],
 };
+
+const SAAS_ROOT_DOMAIN = 'shineyourskill.com';
+const RESERVED_SUBDOMAINS = new Set(['www', 'app', 'api', 'admin', 'mail', 'smtp', 'cdn']);
+const SUBDOMAIN_SLUG_ALIASES: Record<string, string> = {
+  fuzion: 'fuzion-academy',
+  wisdom: 'wisdom-academy',
+};
+
+function resolveSubdomainSlug(req: NextRequest): string | null {
+  const rawHost = (
+    req.headers.get('x-forwarded-host')?.split(',')[0] ||
+    req.headers.get('host') ||
+    req.nextUrl.host ||
+    ''
+  )
+    .trim()
+    .toLowerCase()
+    .split(':')[0];
+
+  if (!rawHost.endsWith(`.${SAAS_ROOT_DOMAIN}`)) {
+    return null;
+  }
+
+  const sub = rawHost.slice(0, -(SAAS_ROOT_DOMAIN.length + 1));
+  if (!sub || sub.includes('.') || RESERVED_SUBDOMAINS.has(sub)) {
+    return null;
+  }
+  if (!/^[a-z0-9-]+$/.test(sub)) {
+    return null;
+  }
+
+  return SUBDOMAIN_SLUG_ALIASES[sub] || sub;
+}
 
 const SESSION_COOKIE_NAME = 'fa_session';
 const CRM_SESSION_COOKIE_NAME = 'fa_crm_session';
@@ -332,7 +367,15 @@ function isAllowedMutationOrigin(req: NextRequest): boolean {
       if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
         return false;
       }
-      return allowedHosts.has(parsed.host.toLowerCase());
+      const hostLower = parsed.host.toLowerCase();
+      const hostnameLower = hostLower.split(':')[0];
+      if (
+        hostnameLower === SAAS_ROOT_DOMAIN ||
+        hostnameLower.endsWith(`.${SAAS_ROOT_DOMAIN}`)
+      ) {
+        return true;
+      }
+      return allowedHosts.has(hostLower);
     } catch {
       return false;
     }
@@ -525,6 +568,27 @@ async function verifySuperAdminTokenEdge(
 export async function proxy(req: NextRequest) {
   const pathname = req.nextUrl.pathname;
   const methodUpper = req.method.toUpperCase();
+
+  // Tenant subdomain routing on *.shineyourskill.com (keeps /c/[slug] working too)
+  const subdomainSlug = resolveSubdomainSlug(req);
+  if (subdomainSlug) {
+    if (pathname === '/') {
+      return NextResponse.rewrite(new URL(`/c/${subdomainSlug}`, req.url));
+    }
+    if (
+      (pathname === '/auth' || pathname.startsWith('/auth/')) &&
+      !req.nextUrl.searchParams.has('academy')
+    ) {
+      const target = req.nextUrl.clone();
+      target.searchParams.set('academy', subdomainSlug);
+      return NextResponse.rewrite(target);
+    }
+  }
+
+  // Root & /auth paths only need subdomain rewrite above; pass through on apex/other hosts
+  if (pathname === '/' || pathname === '/auth' || pathname.startsWith('/auth/')) {
+    return NextResponse.next();
+  }
 
   if (
     pathname.startsWith('/api/auth/logout') ||

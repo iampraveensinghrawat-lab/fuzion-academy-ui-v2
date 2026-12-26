@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title">
+  <title id="title">Shine Your Skill — Symbol (Dark Mode)</title>
+  <g id="symbol">
+    <path id="ribbon-upper" fill="#FFFFFF" d="M86 20.4 H188 A18 18 0 0 1 188 56.4 H86 A7 7 0 0 0 84.2 70.2 L166.3 92.2 A18 18 0 0 1 157 127 L74.9 105 A43 43 0 0 1 86 20.4 Z"/>
+    <path id="ribbon-lower" fill="#F59E0B" d="M170 235.6 H68 A18 18 0 0 1 68 199.6 H170 A7 7 0 0 0 171.8 185.8 L89.7 163.8 A18 18 0 0 1 99 129 L181.1 151 A43 43 0 0 1 170 235.6 Z"/>
+  </g>
+</svg>

@@ -165,7 +165,7 @@ function getSeedPlans(): SubscriptionPlanRecord[] {
 
 function getDefaultPlatformSettings(): PlatformSettingsRecord {
   return {
-    platformName: 'Fuzion SaaS',
+    platformName: 'Shine Your Skill',
     billingUpiId: (process.env.NEXT_PUBLIC_ACADEMY_UPI_ID || 'praveenthedaddy@ybl').trim(),
     billingUpiPayee: 'Praveen Singh Rawat',
     billingUpiQrUrl: '/upi-qr.jpg',
@@ -439,7 +439,7 @@ export async function getPlatformSettings(): Promise<PlatformSettingsRecord> {
     if (!error && data) {
       const tone = data.broadcast_tone;
       return {
-        platformName: String(data.platform_name || 'Fuzion SaaS'),
+        platformName: String(data.platform_name || 'Shine Your Skill'),
         billingUpiId: data.billing_upi_id ?? null,
         billingUpiPayee: data.billing_upi_payee ?? null,
         billingUpiQrUrl: data.billing_upi_qr_url ?? null,
@@ -467,7 +467,7 @@ export async function updatePlatformSettings(
     ...current,
     platformName:
       patch.platformName !== undefined
-        ? patch.platformName.trim() || 'Fuzion SaaS'
+        ? patch.platformName.trim() || 'Shine Your Skill'
         : current.platformName,
     billingUpiId:
       patch.billingUpiId !== undefined

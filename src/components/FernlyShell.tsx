@@ -103,6 +103,12 @@ export interface FernlyShellProps {
   activeCustomNavId?: string;
   onCustomNavSelect?: (id: string) => void;
   brandSubtitle?: string;
+  brandOverride?: {
+    name: string;
+    logoUrl?: string;
+    darkLogoUrl?: string;
+    noLogoFilter?: boolean;
+  };
   menuLabel?: string;
   searchPlaceholder?: string;
   onSearchChange?: (query: string) => void;
@@ -126,6 +132,7 @@ export default function FernlyShell({
   activeCustomNavId,
   onCustomNavSelect,
   brandSubtitle = 'English Learning Hub',
+  brandOverride,
   menuLabel = 'Menu',
   searchPlaceholder = 'Search...',
   onSearchChange,
@@ -148,9 +155,13 @@ export default function FernlyShell({
   } = useAppStore();
   const { currentUser, logout } = useAuthStore();
   const brand = useTenantBranding();
+  const shellBrandName = brandOverride?.name || brand.name;
+  const shellLogoUrl = brandOverride?.logoUrl ?? brand.logoUrl ?? undefined;
+  const shellDarkLogoUrl = brandOverride?.darkLogoUrl || shellLogoUrl;
+  const shellNoLogoFilter = Boolean(brandOverride?.noLogoFilter);
 
   useEffect(() => {
-    if (typeof document === 'undefined' || brand.isDefault) return;
+    if (typeof document === 'undefined' || brandOverride || brand.isDefault) return;
     const targetTitle = `${brandSubtitle || 'Learning Portal'} | ${brand.name}`;
     document.title = targetTitle;
     const rafId = window.requestAnimationFrame(() => {
@@ -163,7 +174,7 @@ export default function FernlyShell({
       window.cancelAnimationFrame(rafId);
       window.clearTimeout(timerId);
     };
-  }, [brand.isDefault, brand.name, brandSubtitle]);
+  }, [brandOverride, brand.isDefault, brand.name, brandSubtitle]);
 
   const [shellView, setShellView] = useState<ShellView>('tab');
   const [settingsSubTab, setSettingsSubTab] = useState<SettingsSubTab>('appearance');
@@ -644,24 +655,39 @@ export default function FernlyShell({
             <div
               className="w-9 h-9 rounded-xl border p-1 flex items-center justify-center shrink-0 overflow-hidden shadow-sm group-hover:scale-105 transition-transform font-extrabold text-xs"
               style={{
-                backgroundColor: brand.logoUrl ? 'var(--fernly-surface-muted)' : brand.primaryHex,
+                backgroundColor: shellLogoUrl ? 'var(--fernly-surface-muted)' : brand.primaryHex,
                 borderColor: 'var(--fernly-border)',
-                color: brand.logoUrl ? undefined : '#FFFFFF',
+                color: shellLogoUrl ? undefined : '#FFFFFF',
               }}
             >
-              {brand.logoUrl ? (
-                <img
-                  src={brand.logoUrl}
-                  alt={brand.name}
-                  className="w-full h-full object-contain mix-blend-multiply dark:invert dark:mix-blend-screen"
-                />
+              {shellLogoUrl ? (
+                shellNoLogoFilter ? (
+                  <>
+                    <img
+                      src={shellLogoUrl}
+                      alt={shellBrandName}
+                      className="w-full h-full object-contain dark:hidden"
+                    />
+                    <img
+                      src={shellDarkLogoUrl}
+                      alt={shellBrandName}
+                      className="w-full h-full object-contain hidden dark:block"
+                    />
+                  </>
+                ) : (
+                  <img
+                    src={shellLogoUrl}
+                    alt={shellBrandName}
+                    className="w-full h-full object-contain mix-blend-multiply dark:invert dark:mix-blend-screen"
+                  />
+                )
               ) : (
-                getAcademyInitials(brand.name)
+                getAcademyInitials(shellBrandName)
               )}
             </div>
             <div className="min-w-0">
               <p className="text-[15px] font-semibold tracking-tight truncate">
-                {brand.name}
+                {shellBrandName}
               </p>
               <p
                 className="text-[10px] font-semibold truncate"
@@ -915,24 +941,39 @@ export default function FernlyShell({
             type="button"
             onClick={() => navigateToTab('dashboard')}
             className="flex lg:hidden items-center gap-2 shrink-0"
-            aria-label={`${brand.name} Home`}
+            aria-label={`${shellBrandName} Home`}
           >
             <div
               className="w-8 h-8 rounded-lg border p-0.5 overflow-hidden flex items-center justify-center font-extrabold text-[10px]"
               style={{
-                backgroundColor: brand.logoUrl ? 'var(--fernly-surface-muted)' : brand.primaryHex,
+                backgroundColor: shellLogoUrl ? 'var(--fernly-surface-muted)' : brand.primaryHex,
                 borderColor: 'var(--fernly-border)',
-                color: brand.logoUrl ? undefined : '#FFFFFF',
+                color: shellLogoUrl ? undefined : '#FFFFFF',
               }}
             >
-              {brand.logoUrl ? (
-                <img
-                  src={brand.logoUrl}
-                  alt={brand.name}
-                  className="w-full h-full object-contain mix-blend-multiply dark:invert dark:mix-blend-screen"
-                />
+              {shellLogoUrl ? (
+                shellNoLogoFilter ? (
+                  <>
+                    <img
+                      src={shellLogoUrl}
+                      alt={shellBrandName}
+                      className="w-full h-full object-contain dark:hidden"
+                    />
+                    <img
+                      src={shellDarkLogoUrl}
+                      alt={shellBrandName}
+                      className="w-full h-full object-contain hidden dark:block"
+                    />
+                  </>
+                ) : (
+                  <img
+                    src={shellLogoUrl}
+                    alt={shellBrandName}
+                    className="w-full h-full object-contain mix-blend-multiply dark:invert dark:mix-blend-screen"
+                  />
+                )
               ) : (
-                getAcademyInitials(brand.name)
+                getAcademyInitials(shellBrandName)
               )}
             </div>
           </button>
