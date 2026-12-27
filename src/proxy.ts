@@ -23,14 +23,15 @@ export const config = {
 };
 
 const SAAS_ROOT_DOMAIN = 'shineyourskill.com';
-const RESERVED_SUBDOMAINS = new Set(['www', 'app', 'api', 'admin', 'mail', 'smtp', 'cdn']);
+const OWNER_SUBDOMAIN_HOST = `owner.${SAAS_ROOT_DOMAIN}`;
+const RESERVED_SUBDOMAINS = new Set(['www', 'app', 'api', 'admin', 'owner', 'mail', 'smtp', 'cdn']);
 const SUBDOMAIN_SLUG_ALIASES: Record<string, string> = {
   fuzion: 'fuzion-academy',
   wisdom: 'wisdom-academy',
 };
 
-function resolveSubdomainSlug(req: NextRequest): string | null {
-  const rawHost = (
+function getNormalizedHost(req: NextRequest): string {
+  return (
     req.headers.get('x-forwarded-host')?.split(',')[0] ||
     req.headers.get('host') ||
     req.nextUrl.host ||
@@ -39,6 +40,10 @@ function resolveSubdomainSlug(req: NextRequest): string | null {
     .trim()
     .toLowerCase()
     .split(':')[0];
+}
+
+function resolveSubdomainSlug(req: NextRequest): string | null {
+  const rawHost = getNormalizedHost(req);
 
   if (!rawHost.endsWith(`.${SAAS_ROOT_DOMAIN}`)) {
     return null;
@@ -568,6 +573,14 @@ async function verifySuperAdminTokenEdge(
 export async function proxy(req: NextRequest) {
   const pathname = req.nextUrl.pathname;
   const methodUpper = req.method.toUpperCase();
+
+  // Private SaaS Owner subdomain: owner.shineyourskill.com -> /super-admin
+  if (getNormalizedHost(req) === OWNER_SUBDOMAIN_HOST && pathname === '/') {
+    const saToken = req.cookies.get(SUPER_ADMIN_COOKIE_NAME)?.value;
+    const saCheck = await verifySuperAdminTokenEdge(saToken);
+    const dest = saCheck.status === 'invalid' ? '/super-admin/login' : '/super-admin';
+    return NextResponse.redirect(new URL(dest, req.url));
+  }
 
   // Tenant subdomain routing on *.shineyourskill.com (keeps /c/[slug] working too)
   const subdomainSlug = resolveSubdomainSlug(req);
