@@ -4,6 +4,7 @@ import { getSessionFromRequest } from '@/lib/security/session';
 import { getCloudRegistry, patchCloudUser, type SyncedUserRecord } from '@/lib/serverSyncRegistry';
 import { safeErrorResponse } from '@/lib/security/errorHandler';
 import { supabaseServer } from '@/lib/supabaseServer';
+import { isSameAcademy, resolveSessionAcademyId } from '@/lib/tenantContext';
 
 export const dynamic = 'force-dynamic';
 
@@ -316,9 +317,44 @@ export async function GET(req: NextRequest) {
     const idParam = (req.nextUrl.searchParams.get('studentId') || '').trim();
 
     if (session.role === 'admin' || session.role === 'teacher') {
-      const freshActivities = await overlayPerStudentRecords(await readActivities(true));
+      const sessionAcademyId = resolveSessionAcademyId(session);
+      const [cloud, freshActivities] = await Promise.all([
+        getCloudRegistry(),
+        overlayPerStudentRecords(await readActivities(true)),
+      ]);
+
+      const allowedIds = new Set<string>();
+      const allowedEmails = new Set<string>();
+      const allowedCodes = new Set<string>();
+      for (const u of cloud.users) {
+        if (u.role !== 'student' || !isSameAcademy(u.academyId, sessionAcademyId)) continue;
+        if (u.id) allowedIds.add(u.id.trim().toLowerCase());
+        if (u.email) allowedEmails.add(u.email.trim().toLowerCase());
+        if (u.studentCode) allowedCodes.add(u.studentCode.trim().toUpperCase());
+      }
+
+      const belongsToAcademy = (rec: StudentActivityRecord): boolean => {
+        if (rec.studentId && allowedIds.has(rec.studentId.trim().toLowerCase())) return true;
+        if (rec.studentEmail && allowedEmails.has(rec.studentEmail.trim().toLowerCase())) return true;
+        if (rec.studentCode && allowedCodes.has(rec.studentCode.trim().toUpperCase())) return true;
+        if (rec.studentKey) {
+          const keyLower = rec.studentKey.trim().toLowerCase();
+          const keyUpper = rec.studentKey.trim().toUpperCase();
+          if (allowedIds.has(keyLower) || allowedEmails.has(keyLower) || allowedCodes.has(keyUpper)) {
+            return true;
+          }
+        }
+        return false;
+      };
+
       if (!codeParam && !emailParam && !idParam) {
-        const normalizedList = Object.values(freshActivities).map((rec) => {
+        const scopedActivities: Record<string, StudentActivityRecord> = Object.create(null);
+        for (const [key, rec] of Object.entries(freshActivities)) {
+          if (belongsToAcademy(rec)) {
+            scopedActivities[key] = rec;
+          }
+        }
+        const normalizedList = Object.values(scopedActivities).map((rec) => {
           const norm = normalizeTodayRecord(rec);
           return {
             ...norm,
@@ -326,7 +362,7 @@ export async function GET(req: NextRequest) {
           };
         });
         return NextResponse.json(
-          { activities: freshActivities, list: normalizedList },
+          { activities: scopedActivities, list: normalizedList },
           { headers: { 'Cache-Control': 'no-store, max-age=0' } }
         );
       }
@@ -336,11 +372,12 @@ export async function GET(req: NextRequest) {
         email: emailParam || undefined,
         id: idParam || undefined,
       });
+      const scopedMatch = matched && belongsToAcademy(matched) ? matched : null;
 
       return NextResponse.json(
         {
-          activity: matched
-            ? { ...normalizeTodayRecord(matched), totalXpEarned: computeEarnedXp(matched) }
+          activity: scopedMatch
+            ? { ...normalizeTodayRecord(scopedMatch), totalXpEarned: computeEarnedXp(scopedMatch) }
             : null,
         },
         { headers: { 'Cache-Control': 'no-store, max-age=0' } }

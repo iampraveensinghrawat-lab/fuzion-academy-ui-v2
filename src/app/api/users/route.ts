@@ -57,7 +57,11 @@ export async function GET(req: NextRequest) {
       getCloudRegistry(),
     ]);
 
-    const sessionAcademyId = resolveSessionAcademyId(session);
+    const { academyId: sessionAcademyId, academySlug: sessionAcademySlug } =
+      await resolveAcademyBySlugOrId({
+        academyId: session.academyId,
+        academySlug: session.academySlug,
+      });
     const deletedSet = new Set(cloud.deletedKeys);
     const combined: SyncedUserRecord[] = [];
     const seenEmails = new Set<string>();
@@ -69,7 +73,11 @@ export async function GET(req: NextRequest) {
       if (seenEmails.has(emailLower)) continue;
       if (deletedSet.has(m.id) || deletedSet.has(emailLower)) continue;
       seenEmails.add(emailLower);
-      combined.push(sanitizeUserRecord(m));
+      combined.push({
+        ...sanitizeUserRecord(m),
+        academyId: sessionAcademyId,
+        academySlug: sessionAcademySlug,
+      });
     }
 
     // 2. Merge any legacy rows from students table if not already present
@@ -91,6 +99,8 @@ export async function GET(req: NextRequest) {
           cefrLevel: s.cefr_level || 'B1 Intermediate',
           xp: s.xp ?? 0,
           attendanceRate: s.attendance_rate ?? 100,
+          academyId: sessionAcademyId,
+          academySlug: sessionAcademySlug,
         });
       }
     }

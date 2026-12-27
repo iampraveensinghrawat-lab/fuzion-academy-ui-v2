@@ -644,6 +644,10 @@ export const useAuthStore = create<AuthState>()(
           if (r.id) seenIds.add(r.id);
 
           const existing = existingByEmail.get(emailLower);
+          const isCurrentUserMatch =
+            Boolean(state.currentUser) &&
+            (state.currentUser!.email.trim().toLowerCase() === emailLower ||
+              (Boolean(r.id) && state.currentUser!.id === r.id));
 
           reconciled.push({
             id: r.id || existing?.id || `usr-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -667,8 +671,14 @@ export const useAuthStore = create<AuthState>()(
             invitationCodeUsed: r.invitationCodeUsed ?? existing?.invitationCodeUsed,
             relationship: r.relationship ?? existing?.relationship,
             linkedStudentCodes: r.linkedStudentCodes ?? existing?.linkedStudentCodes,
-            academyId: r.academyId ?? existing?.academyId,
-            academySlug: r.academySlug ?? existing?.academySlug,
+            academyId:
+              r.academyId ??
+              existing?.academyId ??
+              (isCurrentUserMatch ? state.currentUser?.academyId : undefined),
+            academySlug:
+              r.academySlug ??
+              existing?.academySlug ??
+              (isCurrentUserMatch ? state.currentUser?.academySlug : undefined),
             createdDate:
               r.createdDate ||
               existing?.createdDate ||
@@ -685,7 +695,13 @@ export const useAuthStore = create<AuthState>()(
             const matched = reconciled.find(
               (u) => u.email.toLowerCase() === currEmail || u.id === nextCurrentUser!.id
             );
-            if (matched) nextCurrentUser = matched;
+            if (matched) {
+              nextCurrentUser = {
+                ...matched,
+                academyId: matched.academyId || nextCurrentUser.academyId,
+                academySlug: matched.academySlug || nextCurrentUser.academySlug,
+              };
+            }
           }
         }
 

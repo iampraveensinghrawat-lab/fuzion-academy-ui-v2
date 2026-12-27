@@ -5,6 +5,7 @@ import { getSessionFromRequest } from '@/lib/security/session';
 import { checkAccountBackoff, recordAuthAttempt } from '@/lib/security/rateLimit';
 import { readPrivateJson, writePrivateJson } from '@/lib/security/privateStorage';
 import { safeErrorResponse } from '@/lib/security/errorHandler';
+import { isSameAcademy, resolveSessionAcademyId } from '@/lib/tenantContext';
 
 export const dynamic = 'force-dynamic';
 
@@ -12,6 +13,7 @@ const PARENT_LINKS_PATH = 'system/fuzion-parent-links.json';
 
 export interface ParentLinkRequest {
   id: string;
+  academyId?: string;
   parentId: string;
   parentName: string;
   parentEmail: string;
@@ -78,13 +80,17 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: 'Forbidden: Parent access required.' }, { status: 403 });
     }
 
+    const sessionAcademyId = resolveSessionAcademyId(session);
     const [cloud, allRequests] = await Promise.all([
       getCloudRegistry(),
       readLinkRequests(),
     ]);
 
     const parentAccount = cloud.users.find(
-      (u) => u.role === 'parent' && u.email.toLowerCase() === session.email.toLowerCase()
+      (u) =>
+        u.role === 'parent' &&
+        isSameAcademy(u.academyId, sessionAcademyId) &&
+        u.email.toLowerCase() === session.email.toLowerCase()
     );
 
     const requestedCodesParam = req.nextUrl.searchParams.get('codes') || '';
@@ -109,6 +115,7 @@ export async function GET(req: NextRequest) {
             .filter(
               (u) =>
                 u.role === 'student' &&
+                isSameAcademy(u.academyId, sessionAcademyId) &&
                 u.studentCode &&
                 codeSet.has(u.studentCode.trim().toUpperCase())
             )
@@ -133,10 +140,13 @@ export async function GET(req: NextRequest) {
 
     const pendingRequests =
       session.role === 'admin'
-        ? allRequests.filter((r) => r.status === 'pending')
+        ? allRequests.filter(
+            (r) => r.status === 'pending' && isSameAcademy(r.academyId, sessionAcademyId)
+          )
         : allRequests.filter(
             (r) =>
               r.status === 'pending' &&
+              isSameAcademy(r.academyId, sessionAcademyId) &&
               (r.parentId === session.userId ||
                 r.parentEmail.toLowerCase() === session.email.toLowerCase())
           );
@@ -182,9 +192,13 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const sessionAcademyId = resolveSessionAcademyId(session);
     const cloud = await getCloudRegistry(true);
     const matchedStudent = cloud.users.find(
-      (u) => u.role === 'student' && u.studentCode?.trim().toUpperCase() === cleanCode
+      (u) =>
+        u.role === 'student' &&
+        isSameAcademy(u.academyId, sessionAcademyId) &&
+        u.studentCode?.trim().toUpperCase() === cleanCode
     );
 
     if (!matchedStudent) {
@@ -243,7 +257,10 @@ export async function POST(req: NextRequest) {
         : session.email.toLowerCase();
 
     const parentAccount = cloud.users.find(
-      (u) => u.role === 'parent' && u.email.toLowerCase() === targetParentEmail
+      (u) =>
+        u.role === 'parent' &&
+        isSameAcademy(u.academyId, sessionAcademyId) &&
+        u.email.toLowerCase() === targetParentEmail
     );
 
     // Admin links immediately without approval queue
@@ -283,6 +300,7 @@ export async function POST(req: NextRequest) {
       const existingPending = existing.find(
         (r) =>
           r.status === 'pending' &&
+          isSameAcademy(r.academyId, sessionAcademyId) &&
           r.parentEmail.toLowerCase() === session.email.toLowerCase() &&
           r.studentCode === cleanCode
       );
@@ -292,6 +310,7 @@ export async function POST(req: NextRequest) {
 
       const nextReq: ParentLinkRequest = {
         id: `plink-${crypto.randomUUID().slice(0, 8)}`,
+        academyId: sessionAcademyId,
         parentId: parentAccount?.id || session.userId,
         parentName: parentAccount?.name || 'Parent Guardian',
         parentEmail: session.email.toLowerCase(),
@@ -348,6 +367,7 @@ export async function PATCH(req: NextRequest) {
       );
     }
 
+    const sessionAcademyId = resolveSessionAcademyId(session);
     const outcome = await withLinksLock(async () => {
       const existing = await readLinkRequests(true);
       const idx = existing.findIndex((r) => r.id === requestId);
@@ -356,6 +376,9 @@ export async function PATCH(req: NextRequest) {
       }
 
       const targetReq = existing[idx];
+      if (!isSameAcademy(targetReq.academyId, sessionAcademyId)) {
+        return { notFound: true as const };
+      }
       const nextStatus: ParentLinkRequest['status'] =
         action === 'approve' ? 'approved' : 'rejected';
 
@@ -374,6 +397,7 @@ export async function PATCH(req: NextRequest) {
         const parentAccount = cloud.users.find(
           (u) =>
             u.role === 'parent' &&
+            isSameAcademy(u.academyId, sessionAcademyId) &&
             (u.id === targetReq.parentId ||
               u.email.toLowerCase() === targetReq.parentEmail.toLowerCase())
         );
@@ -393,7 +417,9 @@ export async function PATCH(req: NextRequest) {
       return {
         notFound: false as const,
         request: updatedReq,
-        pendingRequests: nextList.filter((r) => r.status === 'pending'),
+        pendingRequests: nextList.filter(
+          (r) => r.status === 'pending' && isSameAcademy(r.academyId, sessionAcademyId)
+        ),
       };
     });
 

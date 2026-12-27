@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getSessionFromRequest } from '@/lib/security/session';
 import { isSupabaseServerConfigured, supabaseServer } from '@/lib/supabaseServer';
 import { safeErrorResponse } from '@/lib/security/errorHandler';
+import { DEFAULT_ACADEMY_ID, resolveSessionAcademyId } from '@/lib/tenantContext';
 
 export const dynamic = 'force-dynamic';
 
@@ -69,14 +70,32 @@ export async function GET(req: NextRequest) {
   if (!auth.ok) return auth.response;
 
   try {
+    const sessionAcademyId = resolveSessionAcademyId(auth.session);
+    const isDefault = sessionAcademyId === DEFAULT_ACADEMY_ID;
     let invites: ReturnType<typeof formatInviteRow>[] = [];
 
     if (isSupabaseServerConfigured) {
-      const { data, error } = await supabaseServer
+      let { data, error } = await supabaseServer
         .from('teacher_invitations')
         .select('id, code, is_used, expires_at, created_at')
+        .eq('academy_id', sessionAcademyId)
         .order('created_at', { ascending: false })
         .limit(100);
+
+      if (error && error.message?.toLowerCase().includes('academy_id')) {
+        if (isDefault) {
+          const fallback = await supabaseServer
+            .from('teacher_invitations')
+            .select('id, code, is_used, expires_at, created_at')
+            .order('created_at', { ascending: false })
+            .limit(100);
+          data = fallback.data;
+          error = fallback.error;
+        } else {
+          data = [];
+          error = null;
+        }
+      }
 
       if (error) {
         return safeErrorResponse(error, 'Failed to fetch teacher invitation codes', 500);
@@ -87,7 +106,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json(
       {
         invites,
-        envCodes: getEnvInviteCodes(),
+        envCodes: isDefault ? getEnvInviteCodes() : [],
       },
       { headers: { 'Cache-Control': 'no-store, max-age=0' } }
     );
@@ -108,6 +127,8 @@ export async function POST(req: NextRequest) {
   }
 
   try {
+    const sessionAcademyId = resolveSessionAcademyId(auth.session);
+    const isDefault = sessionAcademyId === DEFAULT_ACADEMY_ID;
     const body = await req.json().catch(() => ({}));
     const rawCustomCode =
       typeof body?.customCode === 'string' ? body.customCode.trim().toUpperCase() : '';
@@ -130,31 +151,49 @@ export async function POST(req: NextRequest) {
     } else {
       const partA = crypto.randomBytes(2).toString('hex').toUpperCase();
       const partB = crypto.randomBytes(2).toString('hex').toUpperCase();
-      code = `FA-TCH-${partA}-${partB}`;
+      const prefix = isDefault ? 'FA-TCH-' : 'TCH-';
+      code = `${prefix}${partA}-${partB}`;
     }
 
     const expiresAt = new Date(Date.now() + expiresInDays * 24 * 60 * 60 * 1000).toISOString();
 
-    const { data, error } = await supabaseServer
+    let { data, error } = await supabaseServer
       .from('teacher_invitations')
       .insert([
         {
           code,
           is_used: false,
           expires_at: expiresAt,
+          academy_id: sessionAcademyId,
         },
       ])
       .select('id, code, is_used, expires_at, created_at')
       .single();
 
-    if (error) {
-      if (error.code === '23505') {
+    if (error && error.message?.toLowerCase().includes('academy_id')) {
+      const retry = await supabaseServer
+        .from('teacher_invitations')
+        .insert([
+          {
+            code,
+            is_used: false,
+            expires_at: expiresAt,
+          },
+        ])
+        .select('id, code, is_used, expires_at, created_at')
+        .single();
+      data = retry.data;
+      error = retry.error;
+    }
+
+    if (error || !data) {
+      if (error?.code === '23505') {
         return NextResponse.json(
           { error: 'This invitation code already exists. Please choose another code.' },
           { status: 409 }
         );
       }
-      return safeErrorResponse(error, 'Failed to create invitation code', 500);
+      return safeErrorResponse(error ?? new Error('No row returned'), 'Failed to create invitation code', 500);
     }
 
     return NextResponse.json(
@@ -186,7 +225,12 @@ export async function DELETE(req: NextRequest) {
       return NextResponse.json({ error: 'Valid invitation code ID is required.' }, { status: 400 });
     }
 
-    const { error } = await supabaseServer.from('teacher_invitations').delete().eq('id', id);
+    const sessionAcademyId = resolveSessionAcademyId(auth.session);
+    const { error } = await supabaseServer
+      .from('teacher_invitations')
+      .delete()
+      .eq('id', id)
+      .eq('academy_id', sessionAcademyId);
     if (error) {
       return safeErrorResponse(error, 'Failed to revoke invitation code', 500);
     }

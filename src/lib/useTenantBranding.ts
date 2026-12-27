@@ -305,6 +305,16 @@ export function useTenantBranding(explicitSlug?: string | null): TenantBrand {
     if (cleanUser && brandCache.has(cleanUser)) {
       return brandCache.get(cleanUser)!;
     }
+    if (typeof window !== 'undefined') {
+      try {
+        const storedSlug = normalizeClientSlug(window.sessionStorage.getItem(STORAGE_KEY));
+        if (storedSlug && brandCache.has(storedSlug)) {
+          return brandCache.get(storedSlug)!;
+        }
+      } catch {
+        // Ignore storage errors
+      }
+    }
     return DEFAULT_TENANT_BRAND;
   });
 
@@ -403,15 +413,21 @@ export function useTenantBranding(explicitSlug?: string | null): TenantBrand {
       targetSlug = normalizeClientSlug(userAcademySlug);
     }
 
-    if (!targetSlug && typeof window !== 'undefined' && isPublicPreAuthPath(window.location.pathname)) {
+    if (!targetSlug && typeof window !== 'undefined') {
       try {
-        targetSlug = normalizeClientSlug(window.sessionStorage.getItem(STORAGE_KEY));
+        const storedSlug = normalizeClientSlug(window.sessionStorage.getItem(STORAGE_KEY));
+        if (storedSlug && (isPublicPreAuthPath(window.location.pathname) || userAcademyId)) {
+          targetSlug = storedSlug;
+        }
       } catch {
         targetSlug = '';
       }
     }
 
     if (!targetSlug) {
+      if (userAcademyId && userAcademyId !== DEFAULT_FLAGSHIP_ACADEMY_ID) {
+        return;
+      }
       targetSlug = DEFAULT_ACADEMY_SLUG;
     }
 
@@ -435,7 +451,7 @@ export function useTenantBranding(explicitSlug?: string | null): TenantBrand {
     return () => {
       active = false;
     };
-  }, [explicitSlug, userAcademySlug, refreshTick]);
+  }, [explicitSlug, userAcademySlug, userAcademyId, refreshTick]);
 
   useEffect(() => {
     if (typeof document === 'undefined') return;
