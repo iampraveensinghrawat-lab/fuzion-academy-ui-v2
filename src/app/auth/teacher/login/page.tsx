@@ -5,11 +5,13 @@ import { useRouter } from 'next/navigation';
 import AuthCardLayout from '@/components/auth/AuthCardLayout';
 import { Login1 } from '@/components/ui/login-1';
 import { useAuthStore } from '@/lib/authStore';
+import { useTenantBranding, withAcademyParam } from '@/lib/useTenantBranding';
 import { AlertCircle, Info } from 'lucide-react';
 
 export default function TeacherLoginPage() {
   const router = useRouter();
   const { loginWithSync } = useAuthStore();
+  const brand = useTenantBranding();
 
   const [emailOrMobile, setEmailOrMobile] = useState('');
   const [password, setPassword] = useState('');
@@ -27,6 +29,13 @@ export default function TeacherLoginPage() {
       const actual = params.get('actual_role') || 'another';
       setErrorMessage(
         `This Google account is registered as a ${actual.toUpperCase()} account. Please use the ${actual} login portal.`
+      );
+    } else if (gErr === 'wrong_academy') {
+      const actualAcademy = params.get('actual_academy');
+      setErrorMessage(
+        actualAcademy
+          ? `This Google account is registered with a different academy (${actualAcademy}). Please sign in through that academy's portal.`
+          : 'This Google account is registered with a different academy. Please sign in through your academy portal.'
       );
     } else if (gErr === 'not_configured') {
       setErrorMessage('Google Sign-In is not configured on this server yet.');
@@ -46,7 +55,7 @@ export default function TeacherLoginPage() {
     setErrorMessage('');
     setIsPendingApproval(false);
 
-    const res = await loginWithSync(emailOrMobile, password, 'teacher');
+    const res = await loginWithSync(emailOrMobile, password, 'teacher', brand.slug || undefined);
     setIsLoading(false);
 
     if (res.success) {
@@ -105,15 +114,15 @@ export default function TeacherLoginPage() {
         passwordPlaceholder="Password"
         passwordValue={password}
         onPasswordChange={setPassword}
-        forgotPasswordHref="/auth/forgot-password?role=teacher"
+        forgotPasswordHref={withAcademyParam('/auth/forgot-password?role=teacher', brand.slug)}
         buttonText="Sign in"
         loadingText="Verifying..."
         isLoading={isLoading}
-        googleHref="/api/auth/google/start?role=teacher&intent=login"
+        googleHref={`/api/auth/google/start?role=teacher&intent=login${brand.slug ? `&academy=${encodeURIComponent(brand.slug)}` : ''}`}
         googleText="Continue with Google"
         footerText="Invited by administration?"
         footerLinkText="Register"
-        footerHref="/auth/teacher/signup"
+        footerHref={withAcademyParam('/auth/teacher/signup', brand.slug)}
         onSubmit={handleSubmit}
         alertSlot={alerts}
       />

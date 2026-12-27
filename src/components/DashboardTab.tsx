@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { AnimatePresence, motion, animate, useMotionValue, useReducedMotion, useSpring } from 'framer-motion';
 import { useAppStore } from '@/lib/store';
 import { useAuthStore } from '@/lib/authStore';
+import { useTenantBranding } from '@/lib/useTenantBranding';
 import { STUDY_MATERIALS } from '@/lib/materialsData';
 import { FEATURE_FLAGS } from '@/lib/featureFlags';
 import { ACADEMY_CONFIG } from '@/lib/academyConfig';
@@ -187,6 +188,7 @@ export default function DashboardTab() {
     speakingHistory,
   } = useAppStore();
   const { currentUser } = useAuthStore();
+  const brand = useTenantBranding();
 
   const isStudentUser = currentUser?.role === 'student';
   const displayName = (isStudentUser ? currentUser?.name : undefined) || studentName;
@@ -774,7 +776,7 @@ export default function DashboardTab() {
         <div className="space-y-1">
           <RiseTitle text="Dashboard" />
           <p className="text-sm text-neutral-500 dark:text-slate-400">
-            Everything you&apos;re learning at Fuzion Academy, in one calm place.
+            Everything you&apos;re learning at {brand.name}, in one calm place.
           </p>
         </div>
 

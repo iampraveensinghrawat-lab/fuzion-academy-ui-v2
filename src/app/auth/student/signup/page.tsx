@@ -90,6 +90,13 @@ export default function StudentSignUpPage() {
         setErrorMessage(
           `This Google account is already registered as a ${actual.toUpperCase()} account. Please sign in through the ${actual} portal.`
         );
+      } else if (gErr === 'wrong_academy') {
+        const actualAcademy = params.get('actual_academy');
+        setErrorMessage(
+          actualAcademy
+            ? `This Google account is registered with a different academy (${actualAcademy}). Please sign in through that academy's portal.`
+            : 'This Google account is registered with a different academy. Please sign in through your academy portal.'
+        );
       } else {
         setErrorMessage(GOOGLE_ERROR_MESSAGES[gErr] || 'Google sign-up could not be completed.');
       }
@@ -168,6 +175,7 @@ export default function StudentSignUpPage() {
           xp: 200,
           attendanceRate: 100,
           status: 'Active',
+          academySlug: brand.slug || undefined,
         }),
       });
 
@@ -198,6 +206,8 @@ export default function StudentSignUpPage() {
         level: 1,
         streak: 1,
         attendanceRate: typeof st.attendanceRate === 'number' ? st.attendanceRate : 100,
+        academyId: st.academyId,
+        academySlug: st.academySlug || brand.slug || undefined,
         createdDate: new Date().toLocaleDateString('en-GB', {
           day: '2-digit',
           month: 'short',
@@ -212,6 +222,15 @@ export default function StudentSignUpPage() {
           ...state.accounts.filter((a) => a.email.toLowerCase() !== userObj.email.toLowerCase()),
         ],
       }));
+      if (typeof window !== 'undefined') {
+        try {
+          if (userObj.academySlug && userObj.academySlug !== 'fuzion-academy') {
+            window.sessionStorage.setItem('fa_active_academy_slug', userObj.academySlug);
+          } else {
+            window.sessionStorage.removeItem('fa_active_academy_slug');
+          }
+        } catch {}
+      }
       useAppStore.getState().setRole('student');
       useAppStore.getState().syncEnrolledStudents([{ ...userObj, status: 'Active' }]);
       useAppStore.setState({
@@ -313,7 +332,7 @@ export default function StudentSignUpPage() {
             <div className="text-center text-sm text-[#646D67] dark:text-[#9BA69F]">
               <span>Already have an account? </span>
               <Link
-                href="/auth/student/login"
+                href={withAcademyParam('/auth/student/login', brand.slug)}
                 className="font-semibold text-[var(--accent,#0F5132)] dark:text-[#6EE7B7] hover:underline"
               >
                 Login
@@ -475,7 +494,7 @@ export default function StudentSignUpPage() {
             <div className="text-center text-sm text-[#646D67] dark:text-[#9BA69F] pt-1">
               <span>Already have an account? </span>
               <Link
-                href="/auth/student/login"
+                href={withAcademyParam('/auth/student/login', brand.slug)}
                 className="font-semibold text-[var(--accent,#0F5132)] dark:text-[#6EE7B7] hover:underline"
               >
                 Login

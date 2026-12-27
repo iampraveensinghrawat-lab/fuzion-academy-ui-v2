@@ -21,15 +21,18 @@ export async function GET(req: NextRequest) {
     : 'student';
   const rawIntent = req.nextUrl.searchParams.get('intent')?.trim().toLowerCase() || 'login';
   const intent: GoogleAuthIntent = rawIntent === 'signup' ? 'signup' : 'login';
+  const rawAcademy = req.nextUrl.searchParams.get('academy')?.trim().toLowerCase() || '';
+  const academySlug = rawAcademy ? rawAcademy.slice(0, 80) : undefined;
 
   if (!isGoogleAuthConfigured()) {
+    const academyQuery = academySlug ? `&academy=${encodeURIComponent(academySlug)}` : '';
     return NextResponse.redirect(
-      `${origin}/auth/${role}/${intent}?google_error=not_configured`
+      `${origin}/auth/${role}/${intent}?google_error=not_configured${academyQuery}`
     );
   }
 
   const nonce = createGoogleOAuthNonce();
-  const state = signGoogleOAuthState({ role, intent, nonce });
+  const state = signGoogleOAuthState({ role, intent, nonce, academySlug });
   const authUrl = buildGoogleSignInUrl(origin, state);
 
   const res = NextResponse.redirect(authUrl);

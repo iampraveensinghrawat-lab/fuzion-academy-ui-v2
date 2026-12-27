@@ -87,7 +87,7 @@ export interface AuthState {
 
   // Actions
   login: (emailOrMobile: string, password: string, requiredRole: UserRole) => { success: boolean; message: string; user?: UserAccount };
-  loginWithSync: (emailOrMobile: string, password: string, requiredRole: UserRole) => Promise<{ success: boolean; message: string; user?: UserAccount }>;
+  loginWithSync: (emailOrMobile: string, password: string, requiredRole: UserRole, academySlug?: string) => Promise<{ success: boolean; message: string; user?: UserAccount }>;
   logout: () => Promise<void>;
   registerStudent: (data: {
     id?: string;
@@ -159,7 +159,7 @@ export const useAuthStore = create<AuthState>()(
         message: 'Server authentication is required. Please sign in through the portal.',
       }),
 
-      loginWithSync: async (emailOrMobile, password, requiredRole) => {
+      loginWithSync: async (emailOrMobile, password, requiredRole, academySlug) => {
         try {
           const authRes = await fetch('/api/auth/login', {
             method: 'POST',
@@ -169,6 +169,7 @@ export const useAuthStore = create<AuthState>()(
               emailOrMobile,
               password,
               role: requiredRole,
+              academySlug: academySlug || undefined,
             }),
           }).catch(() => null);
 
@@ -303,6 +304,16 @@ export const useAuthStore = create<AuthState>()(
                 ...state.auditLogs,
               ],
             }));
+
+            if (typeof window !== 'undefined') {
+              try {
+                if (resolvedUser.academySlug && resolvedUser.academySlug !== 'fuzion-academy') {
+                  window.sessionStorage.setItem('fa_active_academy_slug', resolvedUser.academySlug);
+                } else {
+                  window.sessionStorage.removeItem('fa_active_academy_slug');
+                }
+              } catch {}
+            }
 
             return { success: true, message: 'Login successful!', user: resolvedUser };
           }

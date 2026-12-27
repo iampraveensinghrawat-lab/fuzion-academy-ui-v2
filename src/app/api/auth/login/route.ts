@@ -276,6 +276,8 @@ export async function POST(req: Request) {
     }
 
     const { emailOrMobile, password, role } = validation.data;
+    const requestedSlug =
+      typeof body.academySlug === 'string' ? body.academySlug.trim().toLowerCase() : '';
     const backoffKey = normalizeAccountKey(emailOrMobile);
 
     // 2. Distributed + Local Per-Account Backoff Protection
@@ -375,17 +377,37 @@ export async function POST(req: Request) {
       );
     }
 
+    const resolvedAcademy = await resolveAcademyBySlugOrId({
+      academyId: matchedUser.academyId,
+      academySlug: matchedUser.academySlug,
+    });
+
+    if (requestedSlug) {
+      const requestedAcademy = await resolveAcademyBySlugOrId({
+        academySlug: requestedSlug,
+      });
+      if (requestedAcademy.academyId !== resolvedAcademy.academyId) {
+        return NextResponse.json(
+          {
+            error:
+              'This account belongs to a different coaching center. Please sign in through your academy portal.',
+            code: 'WRONG_ACADEMY',
+            actualAcademySlug: resolvedAcademy.academySlug,
+          },
+          { status: 403 }
+        );
+      }
+    }
+
     // Auth Success: Reset consecutive failure records
     recordAuthAttempt(backoffKey, true);
 
-    const [{ userId: authoritativeId, sessionVersion: authoritativeSv }, resolvedAcademy] =
-      await Promise.all([
-        ensureActiveSqlAccountForLogin(matchedUser),
-        resolveAcademyBySlugOrId({
-          academyId: matchedUser.academyId,
-          academySlug: matchedUser.academySlug,
-        }),
-      ]);
+    const { userId: authoritativeId, sessionVersion: authoritativeSv } =
+      await ensureActiveSqlAccountForLogin({
+        ...matchedUser,
+        academyId: resolvedAcademy.academyId,
+        academySlug: resolvedAcademy.academySlug,
+      });
     const syncedUser: SyncedUserRecord = {
       ...matchedUser,
       id: authoritativeId,

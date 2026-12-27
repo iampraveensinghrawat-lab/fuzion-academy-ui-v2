@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { SESSION_COOKIE_NAME, signSessionToken } from '@/lib/security/session';
 import { getCloudRegistry } from '@/lib/serverSyncRegistry';
 import { isSupabaseServerConfigured, supabaseServer } from '@/lib/supabaseServer';
+import { resolveAcademyBySlugOrId } from '@/lib/tenantContext';
 import {
   ensureActiveSqlAccount,
   exchangeGoogleAuthCode,
@@ -38,10 +39,16 @@ export async function GET(req: NextRequest) {
   const statePayload = verifyGoogleOAuthState(stateParam);
   const fallbackRole = statePayload?.role || 'student';
   const fallbackIntent = statePayload?.intent || 'login';
+  const stateAcademySlug = statePayload?.academySlug;
+  const academyQuery = stateAcademySlug
+    ? `&academy=${encodeURIComponent(stateAcademySlug)}`
+    : '';
 
   if (oauthErr) {
     return clearStateCookie(
-      NextResponse.redirect(`${origin}/auth/${fallbackRole}/${fallbackIntent}?google_error=cancelled`)
+      NextResponse.redirect(
+        `${origin}/auth/${fallbackRole}/${fallbackIntent}?google_error=cancelled${academyQuery}`
+      )
     );
   }
 
@@ -52,7 +59,9 @@ export async function GET(req: NextRequest) {
     !safeTimingEqual(statePayload.nonce, cookieNonce)
   ) {
     return clearStateCookie(
-      NextResponse.redirect(`${origin}/auth/${fallbackRole}/${fallbackIntent}?google_error=invalid_state`)
+      NextResponse.redirect(
+        `${origin}/auth/${fallbackRole}/${fallbackIntent}?google_error=invalid_state${academyQuery}`
+      )
     );
   }
 
@@ -65,7 +74,9 @@ export async function GET(req: NextRequest) {
 
     if (!profile) {
       return clearStateCookie(
-        NextResponse.redirect(`${origin}/auth/${role}/${intent}?google_error=email_unverified`)
+        NextResponse.redirect(
+          `${origin}/auth/${role}/${intent}?google_error=email_unverified${academyQuery}`
+        )
       );
     }
 
@@ -75,13 +86,24 @@ export async function GET(req: NextRequest) {
     );
 
     if (!existing && isSupabaseServerConfigured) {
-      const { data: uaRows } = await supabaseServer
+      const { data: initialUaRows, error: uaErr } = await supabaseServer
         .from('user_accounts')
-        .select('id, full_name, email, mobile, role, status, avatar_url, password_hash, session_version')
+        .select('id, full_name, email, mobile, role, status, avatar_url, password_hash, session_version, academy_id')
         .ilike('email', profile.email)
         .limit(1);
+
+      let uaRows = initialUaRows;
+      if (uaErr && uaErr.message?.toLowerCase().includes('academy_id')) {
+        const retry = await supabaseServer
+          .from('user_accounts')
+          .select('id, full_name, email, mobile, role, status, avatar_url, password_hash, session_version')
+          .ilike('email', profile.email)
+          .limit(1);
+        uaRows = retry.data as typeof uaRows;
+      }
+
       if (Array.isArray(uaRows) && uaRows.length > 0) {
-        const row = uaRows[0];
+        const row = uaRows[0] as Record<string, any>;
         existing = {
           id: String(row.id),
           name: row.full_name || row.email,
@@ -92,6 +114,7 @@ export async function GET(req: NextRequest) {
           avatar: row.avatar_url ?? undefined,
           passwordHash: row.password_hash || undefined,
           sessionVersion: typeof row.session_version === 'number' ? row.session_version : 1,
+          academyId: row.academy_id || undefined,
         };
       }
     }
@@ -101,7 +124,7 @@ export async function GET(req: NextRequest) {
       if (existing.role !== role) {
         return clearStateCookie(
           NextResponse.redirect(
-            `${origin}/auth/${role}/${intent}?google_error=wrong_role&actual_role=${encodeURIComponent(existing.role)}`
+            `${origin}/auth/${role}/${intent}?google_error=wrong_role&actual_role=${encodeURIComponent(existing.role)}${academyQuery}`
           )
         );
       }
@@ -109,27 +132,57 @@ export async function GET(req: NextRequest) {
       const statusLower = (existing.status || '').trim().toLowerCase();
       if (statusLower === 'pending_approval') {
         return clearStateCookie(
-          NextResponse.redirect(`${origin}/auth/${role}/login?google_error=pending_approval`)
+          NextResponse.redirect(
+            `${origin}/auth/${role}/login?google_error=pending_approval${academyQuery}`
+          )
         );
       }
       if (statusLower !== 'active') {
         return clearStateCookie(
-          NextResponse.redirect(`${origin}/auth/${role}/login?google_error=account_disabled`)
+          NextResponse.redirect(
+            `${origin}/auth/${role}/login?google_error=account_disabled${academyQuery}`
+          )
         );
       }
 
+      const resolved = await resolveAcademyBySlugOrId({
+        academyId: existing.academyId,
+        academySlug: existing.academySlug,
+      });
+
+      if (stateAcademySlug) {
+        const requestedAcademy = await resolveAcademyBySlugOrId({
+          academySlug: stateAcademySlug,
+        });
+        if (requestedAcademy.academyId !== resolved.academyId) {
+          return clearStateCookie(
+            NextResponse.redirect(
+              `${origin}/auth/${role}/${intent}?academy=${encodeURIComponent(stateAcademySlug)}&google_error=wrong_academy&actual_academy=${encodeURIComponent(resolved.academySlug)}`
+            )
+          );
+        }
+      }
+
       const { userId: authoritativeId, sessionVersion: authoritativeSv } =
-        await ensureActiveSqlAccount(existing);
+        await ensureActiveSqlAccount({
+          ...existing,
+          academyId: resolved.academyId,
+          academySlug: resolved.academySlug,
+        });
 
       const sessionToken = signSessionToken({
         userId: authoritativeId,
         email: existing.email,
         role: existing.role,
+        academyId: resolved.academyId,
+        academySlug: resolved.academySlug,
         sv: authoritativeSv,
       });
 
       const res = clearStateCookie(
-        NextResponse.redirect(`${origin}/auth/google/complete?role=${role}`)
+        NextResponse.redirect(
+          `${origin}/auth/google/complete?role=${role}&academy=${encodeURIComponent(resolved.academySlug)}`
+        )
       );
       res.cookies.set(GOOGLE_SIGNUP_COOKIE, '', {
         httpOnly: true,
@@ -154,10 +207,13 @@ export async function GET(req: NextRequest) {
       name: profile.name,
       picture: profile.picture,
       role,
+      academySlug: stateAcademySlug,
     });
 
     const res = clearStateCookie(
-      NextResponse.redirect(`${origin}/auth/${role}/signup?google=verified`)
+      NextResponse.redirect(
+        `${origin}/auth/${role}/signup?google=verified${academyQuery}`
+      )
     );
     res.cookies.set(GOOGLE_SIGNUP_COOKIE, signupToken, {
       httpOnly: true,
@@ -169,7 +225,9 @@ export async function GET(req: NextRequest) {
     return res;
   } catch {
     return clearStateCookie(
-      NextResponse.redirect(`${origin}/auth/${role}/${intent}?google_error=oauth_failed`)
+      NextResponse.redirect(
+        `${origin}/auth/${role}/${intent}?google_error=oauth_failed${academyQuery}`
+      )
     );
   }
 }

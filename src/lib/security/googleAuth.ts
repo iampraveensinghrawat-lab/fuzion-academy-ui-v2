@@ -18,6 +18,7 @@ export interface GoogleOAuthStatePayload {
   role: GoogleAuthRole;
   intent: GoogleAuthIntent;
   nonce: string;
+  academySlug?: string;
   exp: number;
 }
 
@@ -26,6 +27,7 @@ export interface GoogleSignupTokenPayload {
   name: string;
   picture?: string;
   role: GoogleAuthRole;
+  academySlug?: string;
   purpose: 'google_signup_verified';
   exp: number;
 }
@@ -131,11 +133,17 @@ export function signGoogleOAuthState(input: {
   role: GoogleAuthRole;
   intent: GoogleAuthIntent;
   nonce: string;
+  academySlug?: string;
 }): string {
+  const academySlug =
+    typeof input.academySlug === 'string' && input.academySlug.trim()
+      ? input.academySlug.trim().toLowerCase().slice(0, 80)
+      : undefined;
   return signPayload('fuzion-google-state', {
     role: input.role,
     intent: input.intent,
     nonce: input.nonce,
+    ...(academySlug ? { academySlug } : {}),
     exp: Date.now() + OAUTH_STATE_TTL_MS,
   });
 }
@@ -158,10 +166,15 @@ export function verifyGoogleOAuthState(token?: unknown): GoogleOAuthStatePayload
   ) {
     return null;
   }
+  const academySlug =
+    typeof parsed.academySlug === 'string' && parsed.academySlug.trim()
+      ? parsed.academySlug.trim().toLowerCase().slice(0, 80)
+      : undefined;
   return {
     role: parsed.role,
     intent: parsed.intent,
     nonce: parsed.nonce,
+    ...(academySlug ? { academySlug } : {}),
     exp: parsed.exp,
   };
 }
@@ -171,12 +184,18 @@ export function signGoogleSignupToken(input: {
   name: string;
   picture?: string;
   role: GoogleAuthRole;
+  academySlug?: string;
 }): string {
+  const academySlug =
+    typeof input.academySlug === 'string' && input.academySlug.trim()
+      ? input.academySlug.trim().toLowerCase().slice(0, 80)
+      : undefined;
   const payload: GoogleSignupTokenPayload = {
     email: input.email.trim().toLowerCase(),
     name: input.name.trim().slice(0, 100),
     ...(input.picture ? { picture: input.picture.trim().slice(0, 500) } : {}),
     role: input.role,
+    ...(academySlug ? { academySlug } : {}),
     purpose: 'google_signup_verified',
     exp: Date.now() + SIGNUP_TOKEN_TTL_MS,
   };
@@ -214,11 +233,17 @@ export function verifyGoogleSignupToken(
     return null;
   }
 
+  const academySlug =
+    typeof parsed.academySlug === 'string' && parsed.academySlug.trim()
+      ? parsed.academySlug.trim().toLowerCase().slice(0, 80)
+      : undefined;
+
   return {
     email: normalizedEmail,
     name: typeof parsed.name === 'string' && parsed.name.trim() ? parsed.name.trim() : normalizedEmail.split('@')[0],
     ...(typeof parsed.picture === 'string' && parsed.picture.trim() ? { picture: parsed.picture.trim() } : {}),
     role: parsed.role,
+    ...(academySlug ? { academySlug } : {}),
     purpose: 'google_signup_verified',
     exp: parsed.exp,
   };
@@ -347,26 +372,41 @@ export async function ensureActiveSqlAccount(user: SyncedUserRecord): Promise<{
       return { userId: existingId, sessionVersion: existingSv };
     }
 
-    const { data: upsertedRows, error: upsertErr } = await supabaseServer
+    const baseUpsertRow = {
+      id: candidateId,
+      full_name: user.name || normalizedEmail.split('@')[0],
+      email: normalizedEmail,
+      mobile: user.mobile || user.phone || null,
+      password_hash: user.passwordHash || '',
+      role: user.role,
+      status: 'active',
+      avatar_url: user.avatar || null,
+      session_version: fallbackSv,
+    };
+
+    let { data: upsertedRows, error: upsertErr } = await supabaseServer
       .from('user_accounts')
       .upsert(
         [
           {
-            id: candidateId,
-            full_name: user.name || normalizedEmail.split('@')[0],
-            email: normalizedEmail,
-            mobile: user.mobile || user.phone || null,
-            password_hash: user.passwordHash || '',
-            role: user.role,
-            status: 'active',
-            avatar_url: user.avatar || null,
-            session_version: fallbackSv,
+            ...baseUpsertRow,
+            academy_id: user.academyId || '00000000-0000-4000-8000-000000000001',
           },
         ],
         { onConflict: 'email' }
       )
       .select('id, session_version')
       .limit(1);
+
+    if (upsertErr && upsertErr.message?.toLowerCase().includes('academy_id')) {
+      const retry = await supabaseServer
+        .from('user_accounts')
+        .upsert([baseUpsertRow], { onConflict: 'email' })
+        .select('id, session_version')
+        .limit(1);
+      upsertedRows = retry.data;
+      upsertErr = retry.error;
+    }
 
     if (!upsertErr && Array.isArray(upsertedRows) && upsertedRows.length > 0) {
       const row = upsertedRows[0];

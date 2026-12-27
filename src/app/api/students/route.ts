@@ -105,6 +105,8 @@ function mapCloudStudent(u: SyncedUserRecord) {
     feeStatus: u.feeStatus || 'Unpaid',
     feeHistory: Array.isArray(u.feeHistory) ? u.feeHistory : [],
     status: normalizeStudentStatus(u.status),
+    academyId: u.academyId,
+    academySlug: u.academySlug,
   };
 }
 
@@ -286,6 +288,7 @@ export async function POST(req: NextRequest) {
 
     // Enforce 1 Email = 1 User and 1 ID = 1 User on signup
     let verifiedGooglePicture: string | undefined;
+    let verifiedGoogleAcademySlug: string | undefined;
     if (isSignup) {
       const rawGoogleCookie = req.cookies.get(GOOGLE_SIGNUP_COOKIE)?.value;
       const googlePayload = verifyGoogleSignupToken(
@@ -303,6 +306,7 @@ export async function POST(req: NextRequest) {
         );
       }
       verifiedGooglePicture = googlePayload.picture;
+      verifiedGoogleAcademySlug = googlePayload.academySlug;
 
       if (
         typeof body.password === 'string' &&
@@ -358,7 +362,10 @@ export async function POST(req: NextRequest) {
           academySlug: postSessionAcademySlug || '',
         }
       : await resolveAcademyBySlugOrId({
-          academySlug: typeof body.academySlug === 'string' ? body.academySlug : undefined,
+          academySlug:
+            (typeof body.academySlug === 'string' && body.academySlug.trim()) ||
+            verifiedGoogleAcademySlug ||
+            undefined,
         });
 
     const quota = await checkStudentQuota(resolvedAcademy.academyId);

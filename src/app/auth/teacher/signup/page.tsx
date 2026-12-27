@@ -75,6 +75,13 @@ export default function TeacherSignUpPage() {
         setErrorMessage(
           `This Google account is already registered as a ${actual.toUpperCase()} account. Please sign in through the ${actual} portal.`
         );
+      } else if (gErr === 'wrong_academy') {
+        const actualAcademy = params.get('actual_academy');
+        setErrorMessage(
+          actualAcademy
+            ? `This Google account is registered with a different academy (${actualAcademy}). Please sign in through that academy's portal.`
+            : 'This Google account is registered with a different academy. Please sign in through your academy portal.'
+        );
       } else {
         setErrorMessage(GOOGLE_ERROR_MESSAGES[gErr] || 'Google sign-up could not be completed.');
       }
@@ -146,6 +153,7 @@ export default function TeacherSignUpPage() {
           experienceYears: experienceYears.trim(),
           specialisation,
           invitationCodeUsed: invitationCode.trim().toUpperCase(),
+          academySlug: brand.slug || undefined,
         }),
       });
 
@@ -233,7 +241,7 @@ export default function TeacherSignUpPage() {
             </div>
 
             <Link
-              href="/auth/teacher/login"
+              href={withAcademyParam('/auth/teacher/login', brand.slug)}
               className="inline-flex h-11 w-full items-center justify-center rounded-lg bg-[var(--accent,#0F5132)] text-white text-sm font-medium hover:opacity-92 transition-opacity"
             >
               Back to Teacher Login
@@ -274,7 +282,7 @@ export default function TeacherSignUpPage() {
             <div className="text-center text-sm text-[#646D67] dark:text-[#9BA69F]">
               <span>Already approved? </span>
               <Link
-                href="/auth/teacher/login"
+                href={withAcademyParam('/auth/teacher/login', brand.slug)}
                 className="font-semibold text-[var(--accent,#0F5132)] dark:text-[#6EE7B7] hover:underline"
               >
                 Login
@@ -416,7 +424,7 @@ export default function TeacherSignUpPage() {
             <div className="text-center text-sm text-[#646D67] dark:text-[#9BA69F] pt-1">
               <span>Already approved? </span>
               <Link
-                href="/auth/teacher/login"
+                href={withAcademyParam('/auth/teacher/login', brand.slug)}
                 className="font-semibold text-[var(--accent,#0F5132)] dark:text-[#6EE7B7] hover:underline"
               >
                 Login

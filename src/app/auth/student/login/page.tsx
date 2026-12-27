@@ -5,11 +5,13 @@ import { useRouter } from 'next/navigation';
 import AuthCardLayout from '@/components/auth/AuthCardLayout';
 import { Login1 } from '@/components/ui/login-1';
 import { useAuthStore } from '@/lib/authStore';
+import { useTenantBranding, withAcademyParam } from '@/lib/useTenantBranding';
 import { AlertCircle } from 'lucide-react';
 
 export default function StudentLoginPage() {
   const router = useRouter();
   const { loginWithSync } = useAuthStore();
+  const brand = useTenantBranding();
 
   const [emailOrMobile, setEmailOrMobile] = useState('');
   const [password, setPassword] = useState('');
@@ -24,6 +26,13 @@ export default function StudentLoginPage() {
       const actual = params.get('actual_role') || 'another';
       setErrorMessage(
         `This Google account is registered as a ${actual.toUpperCase()} account. Please use the ${actual} login portal.`
+      );
+    } else if (gErr === 'wrong_academy') {
+      const actualAcademy = params.get('actual_academy');
+      setErrorMessage(
+        actualAcademy
+          ? `This Google account is registered with a different academy (${actualAcademy}). Please sign in through that academy's portal.`
+          : 'This Google account is registered with a different academy. Please sign in through your academy portal.'
       );
     } else if (gErr === 'not_configured') {
       setErrorMessage('Google Sign-In is not configured on this server yet.');
@@ -42,7 +51,7 @@ export default function StudentLoginPage() {
     setIsLoading(true);
     setErrorMessage('');
 
-    const res = await loginWithSync(emailOrMobile, password, 'student');
+    const res = await loginWithSync(emailOrMobile, password, 'student', brand.slug || undefined);
     setIsLoading(false);
 
     if (res.success) {
@@ -74,15 +83,15 @@ export default function StudentLoginPage() {
         passwordPlaceholder="Password"
         passwordValue={password}
         onPasswordChange={setPassword}
-        forgotPasswordHref="/auth/forgot-password?role=student"
+        forgotPasswordHref={withAcademyParam('/auth/forgot-password?role=student', brand.slug)}
         buttonText="Sign in"
         loadingText="Signing in..."
         isLoading={isLoading}
-        googleHref="/api/auth/google/start?role=student&intent=login"
+        googleHref={`/api/auth/google/start?role=student&intent=login${brand.slug ? `&academy=${encodeURIComponent(brand.slug)}` : ''}`}
         googleText="Continue with Google"
         footerText="Don't have an account?"
         footerLinkText="Sign up"
-        footerHref="/auth/student/signup"
+        footerHref={withAcademyParam('/auth/student/signup', brand.slug)}
         onSubmit={handleSubmit}
         alertSlot={
           errorMessage ? (

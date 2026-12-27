@@ -31,6 +31,15 @@ export default function GoogleAuthCompletePage() {
         }
 
         const user = data.user;
+        if (typeof window !== 'undefined') {
+          try {
+            if (user.academySlug && user.academySlug !== 'fuzion-academy') {
+              window.sessionStorage.setItem('fa_active_academy_slug', user.academySlug);
+            } else {
+              window.sessionStorage.removeItem('fa_active_academy_slug');
+            }
+          } catch {}
+        }
         useAuthStore.setState((state) => {
           const exists = state.accounts.some(
             (a) => a.email.toLowerCase() === String(user.email || '').toLowerCase()

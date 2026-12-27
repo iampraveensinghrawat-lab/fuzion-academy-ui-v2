@@ -166,6 +166,7 @@ export async function POST(req: NextRequest) {
 
     // Enforce 1 Email = 1 User and 1 ID = 1 User on signup
     let verifiedGooglePicture: string | undefined;
+    let verifiedGoogleAcademySlug: string | undefined;
     if (isSignup) {
       if (!isAdmin) {
         const rawGoogleCookie = req.cookies.get(GOOGLE_SIGNUP_COOKIE)?.value;
@@ -184,6 +185,7 @@ export async function POST(req: NextRequest) {
           );
         }
         verifiedGooglePicture = googlePayload.picture;
+        verifiedGoogleAcademySlug = googlePayload.academySlug;
       }
 
       if (
@@ -272,7 +274,10 @@ export async function POST(req: NextRequest) {
           academySlug: session?.academySlug,
         })
       : await resolveAcademyBySlugOrId({
-          academySlug: typeof body.academySlug === 'string' ? body.academySlug : undefined,
+          academySlug:
+            (typeof body.academySlug === 'string' && body.academySlug.trim()) ||
+            verifiedGoogleAcademySlug ||
+            undefined,
         });
 
     const record: SyncedUserRecord = {
@@ -370,7 +375,14 @@ export async function POST(req: NextRequest) {
       throw upsertErr;
     }
 
-    const res = NextResponse.json({ success: true, user: sanitizeUserRecord(saved) });
+    const res = NextResponse.json({
+      success: true,
+      user: {
+        ...sanitizeUserRecord(saved),
+        academyId: saved.academyId || targetAcademy.academyId,
+        academySlug: saved.academySlug || targetAcademy.academySlug,
+      },
+    });
     if (isSignup && !isAdmin) {
       res.cookies.set(GOOGLE_SIGNUP_COOKIE, '', {
         httpOnly: true,

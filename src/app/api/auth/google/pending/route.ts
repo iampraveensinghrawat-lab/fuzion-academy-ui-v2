@@ -40,6 +40,7 @@ export async function GET(req: NextRequest) {
       name: payload.name,
       picture: payload.picture || null,
       role: payload.role,
+      academySlug: payload.academySlug || null,
     },
     { headers: { 'Cache-Control': 'no-store, max-age=0' } }
   );

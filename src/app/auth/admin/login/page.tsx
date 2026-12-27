@@ -25,7 +25,7 @@ export default function AdminLoginPage() {
     setIsLoading(true);
     setErrorMessage('');
 
-    const res = await loginWithSync(email, password, 'admin');
+    const res = await loginWithSync(email, password, 'admin', brand.slug || undefined);
     setIsLoading(false);
 
     if (res.success) {

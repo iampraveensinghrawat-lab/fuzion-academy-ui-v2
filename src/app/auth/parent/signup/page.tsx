@@ -76,6 +76,13 @@ export default function ParentSignUpPage() {
         setErrorMessage(
           `This Google account is already registered as a ${actual.toUpperCase()} account. Please sign in through the ${actual} portal.`
         );
+      } else if (gErr === 'wrong_academy') {
+        const actualAcademy = params.get('actual_academy');
+        setErrorMessage(
+          actualAcademy
+            ? `This Google account is registered with a different academy (${actualAcademy}). Please sign in through that academy's portal.`
+            : 'This Google account is registered with a different academy. Please sign in through your academy portal.'
+        );
       } else {
         setErrorMessage(GOOGLE_ERROR_MESSAGES[gErr] || 'Google sign-up could not be completed.');
       }
@@ -173,6 +180,7 @@ export default function ParentSignUpPage() {
           mobile: mobile.trim(),
           role: 'parent',
           relationship,
+          academySlug: brand.slug || undefined,
         }),
       });
 
@@ -189,6 +197,8 @@ export default function ParentSignUpPage() {
         ...userSyncData.user,
         relationship,
         linkedStudentCodes: [verifyData.student.studentCode],
+        academyId: userSyncData.user.academyId,
+        academySlug: userSyncData.user.academySlug || brand.slug || undefined,
       };
 
       // Also link the child code via authenticated parent endpoint if available
@@ -206,6 +216,15 @@ export default function ParentSignUpPage() {
           ...state.accounts.filter((a) => a.email.toLowerCase() !== savedUser.email.toLowerCase()),
         ],
       }));
+      if (typeof window !== 'undefined') {
+        try {
+          if (savedUser.academySlug && savedUser.academySlug !== 'fuzion-academy') {
+            window.sessionStorage.setItem('fa_active_academy_slug', savedUser.academySlug);
+          } else {
+            window.sessionStorage.removeItem('fa_active_academy_slug');
+          }
+        } catch {}
+      }
 
       setSuccessMessage('Parent account created with your verified Google email! Redirecting...');
       setTimeout(() => {
@@ -298,7 +317,7 @@ export default function ParentSignUpPage() {
             <div className="text-center text-sm text-[#646D67] dark:text-[#9BA69F]">
               <span>Already registered? </span>
               <Link
-                href="/auth/parent/login"
+                href={withAcademyParam('/auth/parent/login', brand.slug)}
                 className="font-semibold text-[var(--accent,#0F5132)] dark:text-[#6EE7B7] hover:underline"
               >
                 Login
@@ -423,7 +442,7 @@ export default function ParentSignUpPage() {
             <div className="text-center text-sm text-[#646D67] dark:text-[#9BA69F] pt-1">
               <span>Already registered? </span>
               <Link
-                href="/auth/parent/login"
+                href={withAcademyParam('/auth/parent/login', brand.slug)}
                 className="font-semibold text-[var(--accent,#0F5132)] dark:text-[#6EE7B7] hover:underline"
               >
                 Login
