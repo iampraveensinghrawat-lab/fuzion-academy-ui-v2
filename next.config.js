@@ -29,8 +29,10 @@ const nextConfig = {
   },
 
   images: {
+    formats: ['image/avif', 'image/webp'],
+    minimumCacheTTL: 2592000,
     dangerouslyAllowSVG: false, // Mitigates SVG XSS / RCE vulnerabilities
-    contentDispositionType: 'attachment',
+    contentDispositionType: 'inline',
     contentSecurityPolicy: "default-src 'self'; script-src 'none'; sandbox;",
     remotePatterns: [
       { protocol: 'https', hostname: 'placehold.co' },

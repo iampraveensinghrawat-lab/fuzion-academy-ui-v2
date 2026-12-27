@@ -1,9 +1,9 @@
 'use client';
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { motion } from 'framer-motion';
 import {
   ArrowRight,
   ArrowUpRight,
@@ -27,7 +27,6 @@ import {
   Users,
 } from 'lucide-react';
 import { PLATFORM_CONFIG } from '@/lib/platformConfig';
-import { useAuthStore } from '@/lib/authStore';
 
 const WHATSAPP_BASE = 'https://wa.me/919582774387';
 const WHATSAPP_DEMO_URL =
@@ -251,10 +250,13 @@ function HeroArcCard({ kind }: { kind: (typeof HERO_ARC_CARDS)[number]['kind'] }
   if (kind === 'classroom') {
     return (
       <div className="w-[166px] h-[188px] rounded-2xl overflow-hidden relative border border-white/40 shadow-[0_18px_38px_rgba(6,35,75,0.2)] select-none bg-[#0B4A8C]">
-        <img
+        <Image
           src="/landing/coaching-studio.jpg"
           alt="Coaching session"
-          className="w-full h-full object-cover"
+          fill
+          sizes="180px"
+          quality={70}
+          className="object-cover"
         />
         <div className="absolute inset-x-2 bottom-2 rounded-xl bg-white/95 backdrop-blur-sm p-2.5 grid grid-cols-2 gap-2 text-[#0D1117]">
           <div>
@@ -374,7 +376,7 @@ function HeroArcCard({ kind }: { kind: (typeof HERO_ARC_CARDS)[number]['kind'] }
   }
 
   return (
-    <div className="w-[188px] h-[214px] rounded-2xl bg-white p-3.5 text-[#0D1117] flex flex-col justify-between border border-white/80 shadow-[0_18px_38px_rgba(6,35,75,0.18)] select-none">
+    <div className="w-[166px] h-[188px] rounded-2xl bg-white p-3 text-[#0D1117] flex flex-col justify-between border border-white/80 shadow-[0_18px_38px_rgba(6,35,75,0.18)] select-none">
       <div className="rounded-xl bg-[#0D1117] text-white p-2.5 flex items-center justify-between">
         <div>
           <p className="text-[9px] text-white/65">WhatsApp Alerts</p>
@@ -392,59 +394,102 @@ function HeroArcCard({ kind }: { kind: (typeof HERO_ARC_CARDS)[number]['kind'] }
   );
 }
 
+function computeArcStyle(rel: number): { transform: string; opacity: string; zIndex: string } {
+  const abs = Math.abs(rel);
+  const xPx = rel * 194;
+  const yPx = Math.pow(abs, 1.8) * 11;
+  const zPx = -Math.pow(abs, 1.55) * 32;
+  const rotY = rel * -14;
+  const rotZ = rel * 2.6;
+  const opacity = abs > 3.45 ? 0 : abs > 2.95 ? Math.max(0, 1 - (abs - 2.95) * 2) : 1;
+  return {
+    transform: `translate3d(${xPx.toFixed(1)}px, ${yPx.toFixed(1)}px, ${zPx.toFixed(1)}px) rotateY(${rotY.toFixed(2)}deg) rotateZ(${rotZ.toFixed(2)}deg)`,
+    opacity: opacity.toFixed(3),
+    zIndex: String(Math.round(20 - abs * 4)),
+  };
+}
+
 export default function ShineYourSkillFlooLanding() {
   const router = useRouter();
-  const { currentUser } = useAuthStore();
+  const [dashboardHref, setDashboardHref] = useState<string | null>(null);
   const [activePillar, setActivePillar] = useState<string>('lms');
   const [slugInput, setSlugInput] = useState('');
   const [callbackInput, setCallbackInput] = useState('');
-  const [arcOffset, setArcOffset] = useState(0);
   const arcPausedRef = useRef(false);
+  const arcCardRefs = useRef<Array<HTMLDivElement | null>>([]);
   const orbitPillRefs = useRef<Array<HTMLDivElement | null>>([]);
   const orbitRingOuterRef = useRef<HTMLDivElement | null>(null);
   const orbitRingInnerRef = useRef<HTMLDivElement | null>(null);
 
-  const dashboardHref = useMemo(() => {
-    if (!currentUser) return null;
-    if (currentUser.role === 'admin') return '/admin/dashboard';
-    if (currentUser.role === 'teacher') return '/teacher/dashboard';
-    if (currentUser.role === 'parent') return '/parent/dashboard';
-    return '/student/dashboard';
-  }, [currentUser]);
+  // Read lightweight persisted auth role without bundling authStore + appStore into homepage
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem('fuzion-auth-storage');
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as { state?: { currentUser?: { role?: string } | null } };
+      const role = parsed?.state?.currentUser?.role;
+      if (!role) return;
+      if (role === 'admin') setDashboardHref('/admin/dashboard');
+      else if (role === 'teacher') setDashboardHref('/teacher/dashboard');
+      else if (role === 'parent') setDashboardHref('/parent/dashboard');
+      else setDashboardHref('/student/dashboard');
+    } catch {
+      // Ignore malformed storage
+    }
+  }, []);
 
-  // Smooth continuous 3D curved arc rotation (respects prefers-reduced-motion & hover pause)
+  // Zero-rerender 60fps DOM animation loop (updates transforms directly via refs, pauses in hidden tabs)
   useEffect(() => {
     const prefersReduced =
       typeof window !== 'undefined' &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (prefersReduced) return;
 
+    const n = HERO_ARC_CARDS.length;
     let raf = 0;
     let last = performance.now();
+    let arcOffsetVal = 0;
     let orbitRad = 0;
+
     const loop = (now: number) => {
       const dt = Math.min(64, now - last);
       last = now;
-      if (!arcPausedRef.current) {
-        setArcOffset((prev) => (prev + dt * 0.00028) % HERO_ARC_CARDS.length);
-      }
-      orbitRad = (orbitRad + dt * 0.00032) % (Math.PI * 2);
-      if (orbitRingOuterRef.current) {
-        orbitRingOuterRef.current.style.transform = `rotate(${((orbitRad * 180) / Math.PI).toFixed(2)}deg)`;
-      }
-      if (orbitRingInnerRef.current) {
-        orbitRingInnerRef.current.style.transform = `rotate(${((-orbitRad * 180) / Math.PI * 1.35).toFixed(2)}deg)`;
-      }
-      for (let i = 0; i < 5; i++) {
-        const pillEl = orbitPillRefs.current[i];
-        if (!pillEl) continue;
-        const angle = orbitRad + (i * Math.PI * 2) / 5;
+
+      if (!document.hidden) {
+        if (!arcPausedRef.current) {
+          arcOffsetVal = (arcOffsetVal + dt * 0.00028) % n;
+          for (let i = 0; i < n; i++) {
+            const cardEl = arcCardRefs.current[i];
+            if (!cardEl) continue;
+            let rel = i - arcOffsetVal;
+            while (rel > n / 2) rel -= n;
+            while (rel < -n / 2) rel += n;
+            const st = computeArcStyle(rel);
+            cardEl.style.transform = st.transform;
+            cardEl.style.opacity = st.opacity;
+            cardEl.style.zIndex = st.zIndex;
+          }
+        }
+
+        orbitRad = (orbitRad + dt * 0.00032) % (Math.PI * 2);
+        if (orbitRingOuterRef.current) {
+          orbitRingOuterRef.current.style.transform = `rotate(${((orbitRad * 180) / Math.PI).toFixed(2)}deg)`;
+        }
+        if (orbitRingInnerRef.current) {
+          orbitRingInnerRef.current.style.transform = `rotate(${((-orbitRad * 180) / Math.PI * 1.35).toFixed(2)}deg)`;
+        }
         const rx = window.innerWidth < 480 ? 86 : 114;
         const ry = 74;
-        const x = Math.cos(angle) * rx;
-        const y = Math.sin(angle) * ry;
-        pillEl.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
+        for (let i = 0; i < 5; i++) {
+          const pillEl = orbitPillRefs.current[i];
+          if (!pillEl) continue;
+          const angle = orbitRad + (i * Math.PI * 2) / 5;
+          const x = Math.cos(angle) * rx;
+          const y = Math.sin(angle) * ry;
+          pillEl.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
+        }
       }
+
       raf = requestAnimationFrame(loop);
     };
     raf = requestAnimationFrame(loop);
@@ -474,28 +519,6 @@ export default function ShineYourSkillFlooLanding() {
     window.open(`${WHATSAPP_BASE}?text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
   };
 
-  // Compute visible 7 slots along the curved 3D arc (-3 .. +3)
-  const arcSlots = useMemo(() => {
-    const n = HERO_ARC_CARDS.length;
-    const slots: Array<{
-      key: string;
-      kind: (typeof HERO_ARC_CARDS)[number]['kind'];
-      rel: number;
-    }> = [];
-
-    for (let i = 0; i < n; i++) {
-      let rel = i - arcOffset;
-      while (rel > n / 2) rel -= n;
-      while (rel < -n / 2) rel += n;
-      slots.push({
-        key: HERO_ARC_CARDS[i].id,
-        kind: HERO_ARC_CARDS[i].kind,
-        rel,
-      });
-    }
-    return slots;
-  }, [arcOffset]);
-
   return (
     <div className="min-h-screen bg-white text-[#0D1117] selection:bg-[#D7F952] selection:text-[#0D1117] overflow-x-clip">
       {/* =====================================================================
@@ -503,12 +526,16 @@ export default function ShineYourSkillFlooLanding() {
          ===================================================================== */}
       <div className="max-w-[1380px] mx-auto px-2.5 sm:px-4 lg:px-6 pt-2.5 sm:pt-4 lg:pt-5">
         <section className="relative rounded-[28px] sm:rounded-[36px] overflow-hidden bg-[#0A6EC2] text-white min-h-[710px] sm:min-h-[760px] flex flex-col justify-between">
-          {/* Photographic Sky + Billowing Cumulus Clouds Backdrop */}
-          <img
+          {/* Photographic Sky + Billowing Cumulus Clouds Backdrop (Priority Optimized AVIF/WebP) */}
+          <Image
             src="/landing/hero-sky-clouds.jpg"
             alt=""
             aria-hidden="true"
-            className="absolute inset-0 w-full h-full object-cover object-bottom pointer-events-none select-none"
+            fill
+            priority
+            sizes="(max-width: 1400px) 100vw, 1380px"
+            quality={76}
+            className="object-cover object-bottom pointer-events-none select-none"
           />
           <div
             aria-hidden="true"
@@ -581,13 +608,8 @@ export default function ShineYourSkillFlooLanding() {
             </div>
           </header>
 
-          {/* Centered Hero Headline + Dual Pill CTAs */}
-          <motion.div
-            initial={{ opacity: 0, y: 18 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.65, ease: [0.16, 1, 0.3, 1] }}
-            className="relative z-20 max-w-4xl mx-auto px-5 text-center pt-7 sm:pt-10"
-          >
+          {/* Centered Hero Headline + Dual Pill CTAs (Visible immediately on SSR HTML without waiting on JS) */}
+          <div className="relative z-20 max-w-4xl mx-auto px-5 text-center pt-7 sm:pt-10">
             <h1 className="text-[clamp(2.15rem,4.5vw,3.75rem)] leading-[1.08] tracking-[-0.035em] font-semibold text-white">
               Run your coaching center
               <span className="block text-white/80 font-normal mt-1">
@@ -619,7 +641,7 @@ export default function ShineYourSkillFlooLanding() {
                 </span>
               </a>
             </div>
-          </motion.div>
+          </div>
 
           {/* 3D Curved Horizontal Card Carousel */}
           <div
@@ -636,28 +658,27 @@ export default function ShineYourSkillFlooLanding() {
               className="relative w-full h-full flex items-center justify-center"
               style={{ transformStyle: 'preserve-3d' }}
             >
-              {arcSlots.map((slot) => {
-                const abs = Math.abs(slot.rel);
-                const visible = abs <= 3.45;
-                if (!visible) return null;
-                const xPx = slot.rel * 194;
-                const yPx = Math.pow(abs, 1.8) * 11;
-                const zPx = -Math.pow(abs, 1.55) * 32;
-                const rotY = slot.rel * -14;
-                const rotZ = slot.rel * 2.6;
-                const opacity = abs > 2.95 ? Math.max(0, 1 - (abs - 2.95) * 2) : 1;
+              {HERO_ARC_CARDS.map((card, i) => {
+                const n = HERO_ARC_CARDS.length;
+                let initRel = i;
+                while (initRel > n / 2) initRel -= n;
+                while (initRel < -n / 2) initRel += n;
+                const initStyle = computeArcStyle(initRel);
 
                 return (
                   <div
-                    key={slot.key}
+                    key={card.id}
+                    ref={(el) => {
+                      arcCardRefs.current[i] = el;
+                    }}
                     className="absolute will-change-transform"
                     style={{
-                      transform: `translate3d(${xPx.toFixed(1)}px, ${yPx.toFixed(1)}px, ${zPx.toFixed(1)}px) rotateY(${rotY.toFixed(2)}deg) rotateZ(${rotZ.toFixed(2)}deg)`,
-                      opacity,
-                      zIndex: Math.round(20 - abs * 4),
+                      transform: initStyle.transform,
+                      opacity: Number(initStyle.opacity),
+                      zIndex: Number(initStyle.zIndex),
                     }}
                   >
-                    <HeroArcCard kind={slot.kind} />
+                    <HeroArcCard kind={card.kind} />
                   </div>
                 );
               })}
@@ -721,10 +742,14 @@ export default function ShineYourSkillFlooLanding() {
           {/* Left Sky-Blue Photo + Metric Card */}
           <div className="lg:col-span-4 rounded-2xl bg-[#1C88E5] p-3.5 flex flex-col justify-between gap-3 overflow-hidden">
             <div className="relative rounded-xl overflow-hidden h-52">
-              <img
+              <Image
                 src="/landing/coaching-studio.jpg"
                 alt="Interactive classroom"
-                className="w-full h-full object-cover"
+                fill
+                loading="lazy"
+                sizes="(max-width: 1024px) 100vw, 380px"
+                quality={74}
+                className="object-cover"
               />
               <div className="absolute top-3 left-3 px-2.5 py-1 rounded-full bg-[#0D1117]/75 backdrop-blur-sm text-white font-[family-name:var(--font-geist-mono)] text-[10px] uppercase tracking-[0.1em]">
                 XP Arcade
@@ -878,10 +903,14 @@ export default function ShineYourSkillFlooLanding() {
 
                   {isExpanded && (
                     <div className="lg:w-[235px] h-48 lg:h-auto rounded-xl overflow-hidden relative shrink-0 bg-[#0A6EC2]">
-                      <img
+                      <Image
                         src={pillar.image}
                         alt={pillar.title}
-                        className="w-full h-full object-cover"
+                        fill
+                        loading="lazy"
+                        sizes="(max-width: 1024px) 100vw, 240px"
+                        quality={74}
+                        className="object-cover"
                       />
                       <div className="absolute inset-x-2.5 bottom-2.5 rounded-lg bg-[#0D1117]/80 backdrop-blur-sm px-3 py-2 text-white">
                         <p className="font-[family-name:var(--font-geist-mono)] text-[10px] uppercase tracking-[0.08em] text-[#D7F952] truncate">
@@ -1220,6 +1249,7 @@ export default function ShineYourSkillFlooLanding() {
           </div>
           <Link
             href="/auth"
+            prefetch={false}
             className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#0D1117] hover:bg-[#1C2432] text-white font-[family-name:var(--font-geist-mono)] text-[11px] font-medium uppercase tracking-[0.12em] self-start sm:self-auto"
           >
             <span>All Role Logins</span>
@@ -1230,10 +1260,14 @@ export default function ShineYourSkillFlooLanding() {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
           {/* Flagship Photo Spotlight Card */}
           <div className="lg:col-span-7 rounded-2xl overflow-hidden relative min-h-[360px] flex flex-col justify-end p-6 sm:p-8 text-white bg-[#0D1117]">
-            <img
+            <Image
               src="/landing/coaching-studio.jpg"
               alt="Fuzion Academy classroom"
-              className="absolute inset-0 w-full h-full object-cover opacity-75"
+              fill
+              loading="lazy"
+              sizes="(max-width: 1024px) 100vw, 680px"
+              quality={75}
+              className="object-cover opacity-75"
             />
             <div
               aria-hidden="true"
@@ -1326,12 +1360,14 @@ export default function ShineYourSkillFlooLanding() {
               <span className="text-[#697386] font-medium">Live portals:</span>
               <Link
                 href="/c/fuzion-academy"
+                prefetch={false}
                 className="px-3 py-1 rounded-full bg-white border border-[#DCE1EA] font-semibold text-[#0D1117] hover:border-[#0969BE]"
               >
                 fuzion-academy
               </Link>
               <Link
                 href="/c/wisdom-academy"
+                prefetch={false}
                 className="px-3 py-1 rounded-full bg-white border border-[#DCE1EA] font-semibold text-[#0D1117] hover:border-[#0969BE]"
               >
                 wisdom-academy
@@ -1346,11 +1382,15 @@ export default function ShineYourSkillFlooLanding() {
          ===================================================================== */}
       <div className="max-w-[1380px] mx-auto px-2.5 sm:px-4 lg:px-6 pt-4 pb-3">
         <section className="relative rounded-[28px] sm:rounded-[34px] overflow-hidden min-h-[370px] sm:min-h-[410px] flex items-center px-6 sm:px-12 lg:px-16 py-12 text-white bg-[#0B72C6]">
-          <img
+          <Image
             src="/landing/cta-sky-meadow.jpg"
             alt=""
             aria-hidden="true"
-            className="absolute inset-0 w-full h-full object-cover object-bottom pointer-events-none select-none"
+            fill
+            loading="lazy"
+            sizes="(max-width: 1400px) 100vw, 1380px"
+            quality={75}
+            className="object-cover object-bottom pointer-events-none select-none"
           />
           <div
             aria-hidden="true"
@@ -1492,17 +1532,17 @@ export default function ShineYourSkillFlooLanding() {
                 </p>
                 <ul className="space-y-2.5 text-white/80">
                   <li>
-                    <Link href="/c/fuzion-academy" className="hover:text-[#D7F952] transition-colors">
+                    <Link href="/c/fuzion-academy" prefetch={false} className="hover:text-[#D7F952] transition-colors">
                       Fuzion Academy
                     </Link>
                   </li>
                   <li>
-                    <Link href="/c/wisdom-academy" className="hover:text-[#D7F952] transition-colors">
+                    <Link href="/c/wisdom-academy" prefetch={false} className="hover:text-[#D7F952] transition-colors">
                       Wisdom Academy
                     </Link>
                   </li>
                   <li>
-                    <Link href="/level-test" className="hover:text-[#D7F952] transition-colors">
+                    <Link href="/level-test" prefetch={false} className="hover:text-[#D7F952] transition-colors">
                       Free English Test
                     </Link>
                   </li>
@@ -1515,22 +1555,22 @@ export default function ShineYourSkillFlooLanding() {
                 </p>
                 <ul className="space-y-2.5 text-white/80">
                   <li>
-                    <Link href="/auth/student/login" className="hover:text-[#D7F952] transition-colors">
+                    <Link href="/auth/student/login" prefetch={false} className="hover:text-[#D7F952] transition-colors">
                       Student Login
                     </Link>
                   </li>
                   <li>
-                    <Link href="/auth/teacher/login" className="hover:text-[#D7F952] transition-colors">
+                    <Link href="/auth/teacher/login" prefetch={false} className="hover:text-[#D7F952] transition-colors">
                       Teacher Login
                     </Link>
                   </li>
                   <li>
-                    <Link href="/auth/parent/login" className="hover:text-[#D7F952] transition-colors">
+                    <Link href="/auth/parent/login" prefetch={false} className="hover:text-[#D7F952] transition-colors">
                       Parent Portal
                     </Link>
                   </li>
                   <li>
-                    <Link href="/auth/admin/login" className="hover:text-[#D7F952] transition-colors">
+                    <Link href="/auth/admin/login" prefetch={false} className="hover:text-[#D7F952] transition-colors">
                       Academy Owner
                     </Link>
                   </li>

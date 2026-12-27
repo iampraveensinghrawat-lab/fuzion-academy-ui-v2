@@ -1,9 +1,12 @@
+import { cache } from 'react';
 import type { Metadata } from 'next';
 import { getAcademyBySlug, sanitizePublicAcademy } from '@/lib/academiesStore';
 import { getAcademyFeatureFlags } from '@/lib/saasPlatformStore';
 import TenantPortalClient from './TenantPortalClient';
 
 export const dynamic = 'force-dynamic';
+
+const getCachedAcademyBySlug = cache(async (slug: string) => getAcademyBySlug(slug));
 
 interface TenantPortalPageProps {
   params: Promise<{ slug: string }>;
@@ -13,7 +16,7 @@ export async function generateMetadata({
   params,
 }: TenantPortalPageProps): Promise<Metadata> {
   const { slug } = await params;
-  const academy = await getAcademyBySlug(slug);
+  const academy = await getCachedAcademyBySlug(slug);
 
   if (!academy) {
     return {
@@ -69,7 +72,7 @@ export default async function TenantPortalPage({
   params,
 }: TenantPortalPageProps) {
   const { slug } = await params;
-  const academy = await getAcademyBySlug(slug);
+  const academy = await getCachedAcademyBySlug(slug);
   const publicProfile = academy ? sanitizePublicAcademy(academy) : null;
   const initialFeatures = academy ? await getAcademyFeatureFlags(academy.id) : null;
 
