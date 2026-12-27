@@ -48,7 +48,19 @@ import {
 
 type ShellView = 'tab' | 'quizzes' | 'settings' | 'help';
 type SettingsSubTab = 'profile' | 'notifications' | 'appearance';
-type AccentId = 'forest' | 'ocean' | 'teal' | 'ember';
+type AccentId =
+  | 'forest'
+  | 'ocean'
+  | 'teal'
+  | 'ember'
+  | 'indigo'
+  | 'amber'
+  | 'sapphire'
+  | 'crimson'
+  | 'gold'
+  | 'slate'
+  | 'olive'
+  | 'burgundy';
 
 interface AccentOption {
   id: AccentId;
@@ -57,12 +69,44 @@ interface AccentOption {
   description: string;
 }
 
+const VALID_ACCENT_IDS: readonly AccentId[] = [
+  'forest',
+  'ocean',
+  'teal',
+  'ember',
+  'indigo',
+  'amber',
+  'sapphire',
+  'crimson',
+  'gold',
+  'slate',
+  'olive',
+  'burgundy',
+];
+
 const ACCENT_OPTIONS: AccentOption[] = [
+  { id: 'indigo', label: 'Midnight Indigo', hex: '#18224D', description: 'Shine Your Skill flagship' },
+  { id: 'amber', label: 'Solar Amber', hex: '#D97706', description: 'Energetic warm gold' },
   { id: 'forest', label: 'Forest', hex: '#0F5132', description: 'Calm botanical emerald' },
   { id: 'ocean', label: 'Ocean', hex: '#1D4ED8', description: 'Crisp academic cobalt' },
   { id: 'teal', label: 'Teal', hex: '#0F766E', description: 'Balanced studio cyan' },
   { id: 'ember', label: 'Ember', hex: '#9A3412', description: 'Warm terracotta clay' },
+  { id: 'sapphire', label: 'Sapphire', hex: '#0369A1', description: 'Bright sky authority' },
+  { id: 'crimson', label: 'Crimson', hex: '#B91C1C', description: 'Bold coaching red' },
+  { id: 'gold', label: 'Ochre Gold', hex: '#A16207', description: 'Classic medal brass' },
+  { id: 'slate', label: 'Slate Ink', hex: '#1E293B', description: 'Executive charcoal' },
+  { id: 'olive', label: 'Olive', hex: '#3F6212', description: 'Natural campus green' },
+  { id: 'burgundy', label: 'Burgundy', hex: '#881337', description: 'Deep academic maroon' },
 ];
+
+const CUSTOM_HEX_RE = /^#[0-9a-fA-F]{6}$/;
+
+export interface ShellNotificationPrefItem {
+  key: string;
+  title: string;
+  desc: string;
+  defaultEnabled?: boolean;
+}
 
 const ACADEMY_FAQS = [
   {
@@ -113,6 +157,11 @@ export interface FernlyShellProps {
   searchPlaceholder?: string;
   onSearchChange?: (query: string) => void;
   hideQuizzesItem?: boolean;
+  customNotificationBell?: React.ReactNode;
+  customProfilePanel?: React.ReactNode;
+  customNotificationPrefs?: ShellNotificationPrefItem[];
+  notificationStorageKey?: string;
+  notificationUpdateEvent?: string;
   customUserBadge?: {
     name: string;
     roleLabel: string;
@@ -137,6 +186,11 @@ export default function FernlyShell({
   searchPlaceholder = 'Search...',
   onSearchChange,
   hideQuizzesItem = false,
+  customNotificationBell,
+  customProfilePanel,
+  customNotificationPrefs,
+  notificationStorageKey,
+  notificationUpdateEvent,
   customUserBadge,
   promoCard,
 }: FernlyShellProps) {
@@ -177,8 +231,17 @@ export default function FernlyShell({
   }, [brandOverride, brand.isDefault, brand.name, brandSubtitle]);
 
   const [shellView, setShellView] = useState<ShellView>('tab');
+  const prevCustomNavIdRef = useRef(activeCustomNavId);
+  useEffect(() => {
+    if (prevCustomNavIdRef.current !== activeCustomNavId) {
+      prevCustomNavIdRef.current = activeCustomNavId;
+      setShellView('tab');
+    }
+  }, [activeCustomNavId]);
   const [settingsSubTab, setSettingsSubTab] = useState<SettingsSubTab>('appearance');
   const [accent, setAccent] = useState<AccentId>('forest');
+  const [customHex, setCustomHex] = useState<string>('#18224D');
+  const [customHexActive, setCustomHexActive] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchFocused, setSearchFocused] = useState(false);
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
@@ -195,6 +258,7 @@ export default function FernlyShell({
     batchAnnouncements: true,
     speakingFeedback: true,
   });
+  const [customNotifState, setCustomNotifState] = useState<Record<string, boolean>>({});
 
   const searchInputRef = useRef<HTMLInputElement>(null);
   const searchBoxRef = useRef<HTMLDivElement>(null);
@@ -404,17 +468,48 @@ export default function FernlyShell({
     }
   };
 
+  const applyCustomBrandHex = useCallback((hex: string) => {
+    if (typeof document === 'undefined' || !CUSTOM_HEX_RE.test(hex)) return;
+    const root = document.documentElement;
+    root.style.setProperty('--accent', hex);
+    root.style.setProperty('--fernly-accent', hex);
+    root.style.setProperty('--fernly-accent-hover', hex);
+    root.style.setProperty('--fernly-accent-text', hex);
+    root.style.setProperty('--fernly-accent-soft', `color-mix(in srgb, ${hex} 14%, transparent)`);
+    root.style.setProperty('--fernly-accent-border', `color-mix(in srgb, ${hex} 34%, transparent)`);
+  }, []);
+
+  const clearCustomBrandHex = useCallback(() => {
+    if (typeof document === 'undefined') return;
+    const root = document.documentElement;
+    root.style.removeProperty('--accent');
+    root.style.removeProperty('--fernly-accent');
+    root.style.removeProperty('--fernly-accent-hover');
+    root.style.removeProperty('--fernly-accent-text');
+    root.style.removeProperty('--fernly-accent-soft');
+    root.style.removeProperty('--fernly-accent-border');
+  }, []);
+
   // Hydrate accent & notification preferences on mount (respect tenant brand accent for non-default centers)
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    if (brand.isDefault) {
+    if (brand.isDefault || brandOverride) {
       const savedAccent = window.localStorage.getItem('fuzion_accent') as AccentId | null;
       const validAccent: AccentId =
-        savedAccent && ['forest', 'ocean', 'teal', 'ember'].includes(savedAccent)
+        savedAccent && VALID_ACCENT_IDS.includes(savedAccent)
           ? savedAccent
-          : 'forest';
+          : brandOverride
+            ? 'indigo'
+            : 'forest';
       setAccent(validAccent);
       document.documentElement.setAttribute('data-accent', validAccent);
+
+      const savedHex = window.localStorage.getItem('sys_custom_accent_hex');
+      if (savedHex && CUSTOM_HEX_RE.test(savedHex)) {
+        setCustomHex(savedHex);
+        setCustomHexActive(true);
+        applyCustomBrandHex(savedHex);
+      }
     }
 
     try {
@@ -425,16 +520,35 @@ export default function FernlyShell({
     } catch {
       // Ignore malformed localStorage
     }
-  }, [brand.isDefault]);
+  }, [applyCustomBrandHex, brand.isDefault, brandOverride]);
+
+  // Hydrate custom notification toggles when provided (e.g. Super Admin operational alerts)
+  useEffect(() => {
+    if (typeof window === 'undefined' || !customNotificationPrefs || !notificationStorageKey) return;
+    const defaults: Record<string, boolean> = {};
+    for (const item of customNotificationPrefs) {
+      defaults[item.key] = item.defaultEnabled !== false;
+    }
+    try {
+      const raw = window.localStorage.getItem(notificationStorageKey);
+      if (raw) {
+        setCustomNotifState({ ...defaults, ...JSON.parse(raw) });
+        return;
+      }
+    } catch {
+      // Ignore malformed localStorage
+    }
+    setCustomNotifState(defaults);
+  }, [customNotificationPrefs, notificationStorageKey]);
 
   useEffect(() => {
-    if (typeof window === 'undefined' || brand.isDefault) return;
-    const validAccent: AccentId = ['forest', 'ocean', 'teal', 'ember'].includes(brand.accentColor)
-      ? brand.accentColor
+    if (typeof window === 'undefined' || brand.isDefault || brandOverride) return;
+    const validAccent: AccentId = VALID_ACCENT_IDS.includes(brand.accentColor as AccentId)
+      ? (brand.accentColor as AccentId)
       : 'forest';
     setAccent(validAccent);
     document.documentElement.setAttribute('data-accent', validAccent);
-  }, [brand.isDefault, brand.accentColor]);
+  }, [brand.isDefault, brand.accentColor, brandOverride]);
 
   // Keyboard shortcut: Cmd+F / Ctrl+F focuses top search bar
   useEffect(() => {
@@ -472,12 +586,51 @@ export default function FernlyShell({
 
   const handleSelectAccent = (nextAccent: AccentId) => {
     setAccent(nextAccent);
+    setCustomHexActive(false);
+    clearCustomBrandHex();
     if (typeof document !== 'undefined') {
       document.documentElement.setAttribute('data-accent', nextAccent);
     }
     if (typeof window !== 'undefined') {
       window.localStorage.setItem('fuzion_accent', nextAccent);
+      window.localStorage.removeItem('sys_custom_accent_hex');
     }
+  };
+
+  const handleApplyCustomHex = (rawHex?: string) => {
+    const candidate = (rawHex ?? customHex).trim();
+    if (!CUSTOM_HEX_RE.test(candidate)) return;
+    const upper = candidate.toUpperCase();
+    setCustomHex(upper);
+    setCustomHexActive(true);
+    applyCustomBrandHex(upper);
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem('sys_custom_accent_hex', upper);
+    }
+  };
+
+  const handleResetCustomHex = () => {
+    setCustomHexActive(false);
+    clearCustomBrandHex();
+    if (typeof window !== 'undefined') {
+      window.localStorage.removeItem('sys_custom_accent_hex');
+    }
+    if (typeof document !== 'undefined') {
+      document.documentElement.setAttribute('data-accent', accent);
+    }
+  };
+
+  const handleToggleCustomNotifPref = (key: string) => {
+    setCustomNotifState((prev) => {
+      const updated = { ...prev, [key]: !(prev[key] !== false) };
+      if (typeof window !== 'undefined' && notificationStorageKey) {
+        window.localStorage.setItem(notificationStorageKey, JSON.stringify(updated));
+        if (notificationUpdateEvent) {
+          window.dispatchEvent(new CustomEvent(notificationUpdateEvent));
+        }
+      }
+      return updated;
+    });
   };
 
   const handleToggleNotifPref = (key: keyof typeof notifPrefs) => {
@@ -1082,7 +1235,7 @@ export default function FernlyShell({
               </AnimatePresence>
             </button>
 
-            <NotificationBell />
+            {customNotificationBell ?? <NotificationBell />}
 
             {customUserBadge ? (
               <div
@@ -1396,7 +1549,7 @@ export default function FernlyShell({
                 <div>
                   <h1 className="text-2xl font-extrabold tracking-tight">Settings</h1>
                   <p className="text-xs mt-0.5" style={{ color: 'var(--fernly-text-muted)' }}>
-                    Manage your profile, notification preferences, and Fernly appearance.
+                    Manage your profile, notification preferences, and workspace appearance.
                   </p>
                 </div>
                 <button
@@ -1452,7 +1605,71 @@ export default function FernlyShell({
               </div>
 
               {/* Sub-tab 1: Profile */}
-              {settingsSubTab === 'profile' && (
+              {settingsSubTab === 'profile' &&
+                (customProfilePanel ? (
+                  customProfilePanel
+                ) : currentUser && currentUser.role !== 'student' ? (
+                  <div
+                    className="rounded-2xl border p-6 space-y-5"
+                    style={{
+                      backgroundColor: 'var(--fernly-surface)',
+                      borderColor: 'var(--fernly-border)',
+                    }}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-4">
+                      <div className="flex items-center gap-3.5">
+                        <ProfilePhotoPicker name={displayName} size="lg" showButton />
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h2 className="text-base font-extrabold">{displayName}</h2>
+                            <span
+                              className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider"
+                              style={{
+                                backgroundColor: 'var(--fernly-accent-soft)',
+                                color: 'var(--fernly-accent-text)',
+                              }}
+                            >
+                              {currentUser.role}
+                            </span>
+                          </div>
+                          <p className="text-xs mt-0.5" style={{ color: 'var(--fernly-text-muted)' }}>
+                            {currentUser.email}
+                          </p>
+                        </div>
+                      </div>
+                      <Link
+                        href={portalUrl}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white"
+                        style={{ backgroundColor: 'var(--fernly-accent)' }}
+                      >
+                        <span>Open Portal</span>
+                        <ExternalLink className="w-3.5 h-3.5" />
+                      </Link>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+                      {[
+                        { label: 'Academy', value: brand.name },
+                        { label: 'Role Access', value: currentUser.role.toUpperCase() },
+                        { label: 'Account Status', value: (currentUser.status || 'active').toUpperCase() },
+                      ].map((stat) => (
+                        <div
+                          key={stat.label}
+                          className="rounded-xl border p-3.5"
+                          style={{
+                            backgroundColor: 'var(--fernly-canvas)',
+                            borderColor: 'var(--fernly-border)',
+                          }}
+                        >
+                          <p className="text-[11px]" style={{ color: 'var(--fernly-text-muted)' }}>
+                            {stat.label}
+                          </p>
+                          <p className="text-sm font-extrabold mt-0.5 truncate">{stat.value}</p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ) : (
                 <div
                   className="rounded-2xl border p-6 space-y-5"
                   style={{
@@ -1542,7 +1759,7 @@ export default function FernlyShell({
                     ))}
                   </div>
                 </div>
-              )}
+                ))}
 
               {/* Sub-tab 2: Notifications */}
               {settingsSubTab === 'notifications' && (
@@ -1553,7 +1770,43 @@ export default function FernlyShell({
                     borderColor: 'var(--fernly-border)',
                   }}
                 >
-                  {(
+                  {customNotificationPrefs
+                    ? customNotificationPrefs.map((pref) => {
+                        const enabled = customNotifState[pref.key] !== false;
+                        return (
+                          <div
+                            key={pref.key}
+                            className="flex items-center justify-between gap-4 py-2.5 border-b last:border-b-0"
+                            style={{ borderColor: 'var(--fernly-border)' }}
+                          >
+                            <div>
+                              <p className="text-sm font-bold">{pref.title}</p>
+                              <p className="text-xs" style={{ color: 'var(--fernly-text-muted)' }}>
+                                {pref.desc}
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              role="switch"
+                              aria-checked={enabled}
+                              onClick={() => handleToggleCustomNotifPref(pref.key)}
+                              className="w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 cursor-pointer"
+                              style={{
+                                backgroundColor: enabled
+                                  ? 'var(--fernly-accent)'
+                                  : 'var(--fernly-border)',
+                              }}
+                            >
+                              <span
+                                className={`block w-5 h-5 rounded-full bg-white shadow transition-transform ${
+                                  enabled ? 'translate-x-5' : 'translate-x-0'
+                                }`}
+                              />
+                            </button>
+                          </div>
+                        );
+                      })
+                    : (
                     [
                       {
                         key: 'sessionReminders',
@@ -1599,7 +1852,7 @@ export default function FernlyShell({
                           role="switch"
                           aria-checked={enabled}
                           onClick={() => handleToggleNotifPref(pref.key)}
-                          className="w-11 h-6 rounded-full p-0.5 transition-colors shrink-0"
+                          className="w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 cursor-pointer"
                           style={{
                             backgroundColor: enabled
                               ? 'var(--fernly-accent)'
@@ -1692,30 +1945,46 @@ export default function FernlyShell({
                   </div>
 
                   <div
-                    className="rounded-2xl border p-6 space-y-4"
+                    className="rounded-2xl border p-6 space-y-5"
                     style={{
                       backgroundColor: 'var(--fernly-surface)',
                       borderColor: 'var(--fernly-border)',
                     }}
                   >
-                    <div>
-                      <h2 className="text-sm font-extrabold">Fernly Accent Palette</h2>
-                      <p className="text-xs" style={{ color: 'var(--fernly-text-muted)' }}>
-                        Personalize active pills, progress indicators, and highlights.
-                      </p>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h2 className="text-sm font-extrabold">Brand Accent Palette</h2>
+                        <p className="text-xs" style={{ color: 'var(--fernly-text-muted)' }}>
+                          Personalize active pills, progress indicators, and highlights to match your academy brand color.
+                        </p>
+                      </div>
+                      {customHexActive && (
+                        <span
+                          className="px-2.5 py-1 rounded-full text-[10px] font-bold font-mono border"
+                          style={{
+                            backgroundColor: 'var(--fernly-accent-soft)',
+                            borderColor: 'var(--fernly-accent-border)',
+                            color: 'var(--fernly-accent-text)',
+                          }}
+                        >
+                          Custom: {customHex}
+                        </span>
+                      )}
                     </div>
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
                       {ACCENT_OPTIONS.map((opt) => {
-                        const selected = accent === opt.id;
+                        const selected = !customHexActive && accent === opt.id;
                         return (
                           <button
                             key={opt.id}
                             type="button"
                             onClick={() => handleSelectAccent(opt.id)}
-                            className="p-3.5 rounded-2xl border text-left transition-all space-y-2"
+                            className="p-3.5 rounded-2xl border text-left transition-all space-y-2 cursor-pointer"
                             style={{
                               backgroundColor: 'var(--fernly-canvas)',
                               borderColor: selected ? opt.hex : 'var(--fernly-border)',
+                              boxShadow: selected ? `0 0 0 1px ${opt.hex}` : 'none',
                             }}
                           >
                             <div className="flex items-center justify-between">
@@ -1723,8 +1992,15 @@ export default function FernlyShell({
                                 className="w-6 h-6 rounded-full inline-block shadow-sm"
                                 style={{ backgroundColor: opt.hex }}
                               />
-                              {selected && (
+                              {selected ? (
                                 <Check className="w-4 h-4" style={{ color: opt.hex }} />
+                              ) : (
+                                <span
+                                  className="text-[10px] font-mono"
+                                  style={{ color: 'var(--fernly-text-muted)' }}
+                                >
+                                  {opt.hex}
+                                </span>
                               )}
                             </div>
                             <div>
@@ -1739,6 +2015,103 @@ export default function FernlyShell({
                           </button>
                         );
                       })}
+                    </div>
+
+                    {/* Custom Hex Picker + Live Preview Strip */}
+                    <div
+                      className="rounded-2xl border p-4 space-y-4"
+                      style={{
+                        backgroundColor: 'var(--fernly-canvas)',
+                        borderColor: 'var(--fernly-border)',
+                      }}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                          <p className="text-xs font-extrabold">Custom Brand Hex Color</p>
+                          <p className="text-[11px]" style={{ color: 'var(--fernly-text-muted)' }}>
+                            Enter any academy brand hex code to preview instantly across pills, buttons &amp; bars.
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="color"
+                            aria-label="Pick custom brand color"
+                            value={CUSTOM_HEX_RE.test(customHex) ? customHex : '#18224D'}
+                            onChange={(e) => handleApplyCustomHex(e.target.value)}
+                            className="w-9 h-9 rounded-lg border cursor-pointer bg-transparent p-0.5"
+                            style={{ borderColor: 'var(--fernly-border)' }}
+                          />
+                          <input
+                            type="text"
+                            value={customHex}
+                            onChange={(e) => setCustomHex(e.target.value)}
+                            placeholder="#18224D"
+                            maxLength={7}
+                            className="w-24 px-2.5 py-2 rounded-lg border text-xs font-mono uppercase focus:outline-none"
+                            style={{
+                              backgroundColor: 'var(--fernly-surface)',
+                              borderColor: 'var(--fernly-border)',
+                              color: 'var(--fernly-text)',
+                            }}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => handleApplyCustomHex()}
+                            className="px-3 py-2 rounded-lg text-xs font-bold text-white cursor-pointer"
+                            style={{ backgroundColor: 'var(--fernly-accent)' }}
+                          >
+                            Apply
+                          </button>
+                          {customHexActive && (
+                            <button
+                              type="button"
+                              onClick={handleResetCustomHex}
+                              className="px-2.5 py-2 rounded-lg border text-xs font-semibold cursor-pointer"
+                              style={{ borderColor: 'var(--fernly-border)' }}
+                            >
+                              Reset
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Live Preview Bar */}
+                      <div
+                        className="pt-3 border-t flex flex-wrap items-center gap-4"
+                        style={{ borderColor: 'var(--fernly-border)' }}
+                      >
+                        <span
+                          className="px-3 py-1.5 rounded-full text-[11px] font-bold text-white"
+                          style={{ backgroundColor: 'var(--fernly-accent)' }}
+                        >
+                          Active Pill Preview
+                        </span>
+                        <span
+                          className="px-3 py-1.5 rounded-full text-[11px] font-bold border"
+                          style={{
+                            backgroundColor: 'var(--fernly-accent-soft)',
+                            borderColor: 'var(--fernly-accent-border)',
+                            color: 'var(--fernly-accent-text)',
+                          }}
+                        >
+                          Highlight Badge
+                        </span>
+                        <div className="flex-1 min-w-[140px] space-y-1">
+                          <div className="flex items-center justify-between text-[10px] font-semibold">
+                            <span style={{ color: 'var(--fernly-text-muted)' }}>Progress Indicator</span>
+                            <span style={{ color: 'var(--fernly-accent-text)' }}>78%</span>
+                          </div>
+                          <div
+                            className="h-2 rounded-full overflow-hidden"
+                            style={{ backgroundColor: 'var(--fernly-border)' }}
+                          >
+                            <div
+                              className="h-full w-[78%] rounded-full transition-all"
+                              style={{ backgroundColor: 'var(--fernly-accent)' }}
+                            />
+                          </div>
+                        </div>
+                      </div>
                     </div>
                   </div>
                 </div>

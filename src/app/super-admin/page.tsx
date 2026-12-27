@@ -20,12 +20,14 @@ import {
   KeyRound,
   LayoutDashboard,
   Loader2,
+  LogOut,
   PauseCircle,
   Pencil,
   PlayCircle,
   Plus,
   RefreshCw,
   ShieldAlert,
+  ShieldCheck,
   Trash2,
   Upload,
   Users,
@@ -35,6 +37,10 @@ import FernlyShell, { FernlyCustomNavItem } from '@/components/FernlyShell';
 import PlansBillingPanel from '@/components/super-admin/PlansBillingPanel';
 import CenterInspectorDrawer from '@/components/super-admin/CenterInspectorDrawer';
 import AuditLogsPanel from '@/components/super-admin/AuditLogsPanel';
+import SuperAdminAlertBell, {
+  SA_NOTIF_PREFS_EVENT,
+  SA_NOTIF_PREFS_STORAGE_KEY,
+} from '@/components/super-admin/SuperAdminAlertBell';
 import { useAuthStore, type UserAccount } from '@/lib/authStore';
 import type {
   AcademyAccent,
@@ -732,6 +738,159 @@ export default function SuperAdminPage() {
         searchPlaceholder="Search coaching centers, slugs, emails, plans..."
         onSearchChange={(q) => setSearchQuery(q)}
         hideQuizzesItem
+        customNotificationBell={
+          <SuperAdminAlertBell
+            academies={academies}
+            storageMode={storageMode}
+            onOpenPlansBilling={() => setActiveSection('plans')}
+            onInspectAcademy={(id) => setInspectAcademyId(id)}
+            onOpenAuditLogs={() => setActiveSection('audit')}
+          />
+        }
+        notificationStorageKey={SA_NOTIF_PREFS_STORAGE_KEY}
+        notificationUpdateEvent={SA_NOTIF_PREFS_EVENT}
+        customNotificationPrefs={[
+          {
+            key: 'renewalAlerts',
+            title: 'Subscription Renewal & Expiry Alerts',
+            desc: 'Notify when any coaching center is paused, on trial, or within 7 days of expiry.',
+          },
+          {
+            key: 'quotaWarnings',
+            title: 'Plan Quota & Setup Warnings',
+            desc: 'Alert when a center is missing owner credentials or UPI fee collection details.',
+          },
+          {
+            key: 'onboardingPayments',
+            title: 'New Center & UPI Payment Alerts',
+            desc: 'Show recent center launches and subscription renewal confirmations.',
+          },
+          {
+            key: 'securityAudit',
+            title: 'Security & Platform Health Alerts',
+            desc: 'Monitor Supabase Postgres RLS status, password resets, and impersonation audits.',
+          },
+        ]}
+        customProfilePanel={
+          <div
+            className="rounded-2xl border p-6 space-y-5"
+            style={{
+              backgroundColor: 'var(--fernly-surface)',
+              borderColor: 'var(--fernly-border)',
+            }}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div className="flex items-center gap-3.5">
+                <div
+                  className="w-14 h-14 rounded-2xl border p-2 flex items-center justify-center shrink-0"
+                  style={{
+                    backgroundColor: 'var(--fernly-canvas)',
+                    borderColor: 'var(--fernly-border)',
+                  }}
+                >
+                  <img
+                    src="/brand/shine-your-skill/svg/symbol/sys-symbol-color.svg"
+                    alt="Shine Your Skill"
+                    className="w-full h-full object-contain dark:hidden"
+                  />
+                  <img
+                    src="/brand/shine-your-skill/svg/symbol/sys-symbol-color-dark.svg"
+                    alt="Shine Your Skill"
+                    className="w-full h-full object-contain hidden dark:block"
+                  />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="text-base font-extrabold truncate">
+                      {ownerEmail || 'Platform Owner'}
+                    </h2>
+                    <span
+                      className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider"
+                      style={{
+                        backgroundColor: 'var(--fernly-accent-soft)',
+                        color: 'var(--fernly-accent-text)',
+                      }}
+                    >
+                      <ShieldCheck className="w-3 h-3" />
+                      SUPER ADMIN
+                    </span>
+                  </div>
+                  <p className="text-xs mt-0.5" style={{ color: 'var(--fernly-text-muted)' }}>
+                    Isolated SaaS Owner session • Separate from all academy admin, teacher &amp; student logins
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleNavSelect('plans')}
+                  className="px-3.5 py-2 rounded-xl text-xs font-bold text-white cursor-pointer"
+                  style={{ backgroundColor: 'var(--fernly-accent)' }}
+                >
+                  Plans &amp; Billing
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleNavSelect('audit')}
+                  className="px-3.5 py-2 rounded-xl border text-xs font-semibold cursor-pointer"
+                  style={{ borderColor: 'var(--fernly-border)' }}
+                >
+                  Audit Logs
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSignOut}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-rose-200 dark:border-rose-500/30 text-rose-600 dark:text-rose-400 text-xs font-bold cursor-pointer"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>Sign Out</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
+              {[
+                {
+                  label: 'Active Centers',
+                  value: `${summary.activeCenters} / ${summary.totalCenters}`,
+                },
+                {
+                  label: 'Monthly Revenue',
+                  value: `₹${(typeof summary.monthlyRevenueInr === 'number'
+                    ? summary.monthlyRevenueInr
+                    : academies.reduce(
+                        (sum, a) => sum + (a.status === 'active' ? PLAN_MONTHLY_INR[a.plan] || 0 : 0),
+                        0
+                      )
+                  ).toLocaleString('en-IN')}`,
+                },
+                {
+                  label: 'Storage & RLS',
+                  value: storageMode === 'postgres' ? 'Postgres + RLS' : 'Private Storage',
+                },
+                {
+                  label: 'Platform Domain',
+                  value: 'shineyourskill.com',
+                },
+              ].map((stat) => (
+                <div
+                  key={stat.label}
+                  className="rounded-xl border p-3.5"
+                  style={{
+                    backgroundColor: 'var(--fernly-canvas)',
+                    borderColor: 'var(--fernly-border)',
+                  }}
+                >
+                  <p className="text-[11px]" style={{ color: 'var(--fernly-text-muted)' }}>
+                    {stat.label}
+                  </p>
+                  <p className="text-sm font-extrabold mt-0.5 truncate">{stat.value}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        }
         customUserBadge={{
           name: ownerEmail || 'Platform Owner',
           roleLabel: 'SUPER ADMIN',
