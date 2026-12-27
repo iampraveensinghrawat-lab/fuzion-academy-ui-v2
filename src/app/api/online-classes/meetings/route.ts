@@ -5,6 +5,7 @@ import { getSessionFromRequest } from '@/lib/security/session';
 import { safeErrorResponse } from '@/lib/security/errorHandler';
 import { validateMeetingUrl } from '@/lib/security/oauthCrypto';
 import { getCloudRegistry } from '@/lib/serverSyncRegistry';
+import { isSameAcademy, resolveSessionAcademyId } from '@/lib/tenantContext';
 import {
   createOrUpsertMeeting,
   listMeetingsForStaff,
@@ -25,11 +26,14 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
     }
 
+    const sessionAcademyId = resolveSessionAcademyId(session);
+
     if (session.role === 'admin' || session.role === 'teacher') {
       const { meetings, storageMode } = await listMeetingsForStaff({
         userId: session.userId,
         email: session.email,
         role: session.role,
+        academyId: sessionAcademyId,
       });
       return NextResponse.json(
         { role: session.role, meetings, storageMode },
@@ -42,6 +46,7 @@ export async function GET(req: NextRequest) {
       const studentMatch = registry?.users.find(
         (u) =>
           u.role === 'student' &&
+          isSameAcademy(u.academyId, sessionAcademyId) &&
           (u.id === session.userId || u.email.toLowerCase() === session.email.toLowerCase())
       );
 
@@ -49,6 +54,7 @@ export async function GET(req: NextRequest) {
       const { meetings, storageMode } = await listMeetingsForStudent({
         userId: studentMatch?.id || session.userId,
         email: studentMatch?.email || session.email,
+        academyId: sessionAcademyId,
         studentCode: studentMatch?.studentCode,
         batch: studentMatch?.batch,
       });
@@ -135,6 +141,7 @@ export async function POST(req: NextRequest) {
           }))
       : [];
 
+    const sessionAcademyId = resolveSessionAcademyId(session);
     const registry = await getCloudRegistry().catch(() => null);
     let teacherId = session.userId;
     let teacherEmail = session.email;
@@ -143,17 +150,26 @@ export async function POST(req: NextRequest) {
     if (session.role === 'admin' && typeof body.teacherEmail === 'string' && body.teacherEmail.trim()) {
       const targetEmail = body.teacherEmail.trim().toLowerCase();
       const targetUser = registry?.users.find((u) => u.email.toLowerCase() === targetEmail);
+      if (targetUser && !isSameAcademy(targetUser.academyId, sessionAcademyId)) {
+        return NextResponse.json(
+          { error: 'Forbidden: cross-academy teacher assignment denied' },
+          { status: 403 }
+        );
+      }
       teacherId = targetUser?.id || (typeof body.teacherId === 'string' && body.teacherId.trim()) || session.userId;
       teacherEmail = targetUser?.email || targetEmail;
       teacherName = targetUser?.name || (typeof body.teacherName === 'string' ? body.teacherName.trim() : targetEmail);
     } else {
       const selfUser = registry?.users.find(
-        (u) => u.id === session.userId || u.email.toLowerCase() === session.email.toLowerCase()
+        (u) =>
+          isSameAcademy(u.academyId, sessionAcademyId) &&
+          (u.id === session.userId || u.email.toLowerCase() === session.email.toLowerCase())
       );
       teacherName = selfUser?.name || session.email;
     }
 
     const meeting = await createOrUpsertMeeting({
+      academyId: sessionAcademyId,
       teacherId,
       teacherEmail,
       teacherName,

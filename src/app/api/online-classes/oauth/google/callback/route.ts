@@ -4,6 +4,7 @@ import { getSessionFromRequest } from '@/lib/security/session';
 import { safeTimingEqual, verifyOAuthState } from '@/lib/security/oauthCrypto';
 import { getCloudRegistry } from '@/lib/serverSyncRegistry';
 import { upsertTeacherIntegration } from '@/lib/onlineClassesStore';
+import { resolveSessionAcademyId } from '@/lib/tenantContext';
 import {
   exchangeGoogleCodeForTokens,
   fetchGoogleUserProfile,
@@ -73,6 +74,7 @@ export async function GET(req: NextRequest) {
     );
 
     const integration = await upsertTeacherIntegration({
+      academyId: resolveSessionAcademyId(session),
       teacherId: session.userId,
       teacherEmail: session.email,
       teacherName: userMatch?.name || session.email,

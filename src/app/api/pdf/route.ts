@@ -4,6 +4,11 @@ import path from 'path';
 import { supabaseServer } from '@/lib/supabaseServer';
 import { getSessionFromRequest } from '@/lib/security/session';
 import { safeErrorResponse } from '@/lib/security/errorHandler';
+import {
+  DEFAULT_ACADEMY_ID,
+  isSameAcademy,
+  resolveSessionAcademyId,
+} from '@/lib/tenantContext';
 
 export const dynamic = 'force-dynamic';
 
@@ -176,38 +181,62 @@ export async function GET(req: NextRequest) {
     // If file does not exist on local disk, check Supabase Cloud Storage & Database
     if (!targetPath) {
       try {
+        const sessionAcademyId = resolveSessionAcademyId(session);
+        const isDefault = sessionAcademyId === DEFAULT_ACADEMY_ID;
+
         // 1. Exact case-insensitive lookup in study_materials (escape LIKE wildcards %, _, \)
         const escapedFileName = fileName.replace(/[\\%_]/g, (ch) => `\\${ch}`);
-        const { data: dbMatches } = await supabaseServer
+        const { data: initialDbMatches, error: dbErr } = await supabaseServer
           .from('study_materials')
-          .select('file_url')
+          .select('file_url, academy_id')
           .ilike('file_name', escapedFileName)
-          .limit(1);
+          .limit(10);
+        let dbMatches = initialDbMatches;
 
-        if (
-          dbMatches &&
-          dbMatches.length > 0 &&
-          dbMatches[0].file_url &&
-          isAllowedPdfRedirectUrl(dbMatches[0].file_url)
-        ) {
-          const proxied = await proxyCloudPdf(dbMatches[0].file_url, fileName, isDownload);
+        if (dbErr && dbErr.message?.toLowerCase().includes('academy_id')) {
+          if (isDefault) {
+            const legacy = await supabaseServer
+              .from('study_materials')
+              .select('file_url')
+              .ilike('file_name', escapedFileName)
+              .limit(1);
+            dbMatches = (legacy.data || []).map((row: any) => ({
+              file_url: row.file_url,
+              academy_id: DEFAULT_ACADEMY_ID,
+            }));
+          } else {
+            dbMatches = [];
+          }
+        }
+
+        const ownedMatch = (dbMatches || []).find((m: any) =>
+          isSameAcademy(m.academy_id, sessionAcademyId)
+        );
+        const belongsToOtherAcademy =
+          !ownedMatch &&
+          (dbMatches || []).some((m: any) => !isSameAcademy(m.academy_id, sessionAcademyId));
+
+        if (ownedMatch?.file_url && isAllowedPdfRedirectUrl(ownedMatch.file_url)) {
+          const proxied = await proxyCloudPdf(ownedMatch.file_url, fileName, isDownload);
           if (proxied) return proxied;
         }
 
-        // 2. Exact case-insensitive PDF lookup in study-materials bucket root
-        const { data: storageFiles } = await supabaseServer.storage.from('study-materials').list();
-        if (storageFiles && storageFiles.length > 0) {
-          const found = storageFiles.find(
-            (f: any) =>
-              typeof f.name === 'string' &&
-              f.name.toLowerCase().endsWith('.pdf') &&
-              f.name.toLowerCase() === fileName.toLowerCase()
-          );
-          if (found) {
-            const { data: pUrl } = supabaseServer.storage.from('study-materials').getPublicUrl(found.name);
-            if (pUrl?.publicUrl && isAllowedPdfRedirectUrl(pUrl.publicUrl)) {
-              const proxied = await proxyCloudPdf(pUrl.publicUrl, found.name, isDownload);
-              if (proxied) return proxied;
+        // 2. Exact case-insensitive PDF lookup in study-materials bucket root (default academy fallback only, never cross-tenant)
+        if (!belongsToOtherAcademy && isDefault) {
+          const { data: storageFiles } = await supabaseServer.storage.from('study-materials').list();
+          if (storageFiles && storageFiles.length > 0) {
+            const found = storageFiles.find(
+              (f: any) =>
+                typeof f.name === 'string' &&
+                f.name.toLowerCase().endsWith('.pdf') &&
+                f.name.toLowerCase() === fileName.toLowerCase()
+            );
+            if (found) {
+              const { data: pUrl } = supabaseServer.storage.from('study-materials').getPublicUrl(found.name);
+              if (pUrl?.publicUrl && isAllowedPdfRedirectUrl(pUrl.publicUrl)) {
+                const proxied = await proxyCloudPdf(pUrl.publicUrl, found.name, isDownload);
+                if (proxied) return proxied;
+              }
             }
           }
         }

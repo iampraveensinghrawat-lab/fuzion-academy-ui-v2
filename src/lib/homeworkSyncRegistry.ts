@@ -2,6 +2,7 @@ import { readPrivateJson, writePrivateJson } from '@/lib/security/privateStorage
 
 export interface CloudHomeworkItem {
   id: string;
+  academyId?: string;
   title: string;
   description?: string;
   batch: string;

@@ -17,8 +17,17 @@ import {
   SyncedGameRecord,
   upsertCloudGame,
 } from '@/lib/gamesSyncRegistry';
+import {
+  DEFAULT_ACADEMY_ID,
+  isSameAcademy,
+  resolveSessionAcademyId,
+} from '@/lib/tenantContext';
 
 export const dynamic = 'force-dynamic';
+
+function isMissingAcademyIdColumn(error: { message?: string } | null | undefined): boolean {
+  return Boolean(error?.message?.toLowerCase().includes('academy_id'));
+}
 
 async function uploadGameHtmlToStorage(
   buffer: Buffer,
@@ -72,19 +81,44 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
     }
 
-    const [dbRes, cloudRegistry] = await Promise.all([
-      supabaseServer.from('games').select('*').order('created_at', { ascending: false }),
-      getCloudGamesRegistry(),
-    ]);
+    const sessionAcademyId = resolveSessionAcademyId(session);
+    const isDefault = sessionAcademyId === DEFAULT_ACADEMY_ID;
+
+    const dbRes = await supabaseServer
+      .from('games')
+      .select('*')
+      .eq('academy_id', sessionAcademyId)
+      .order('created_at', { ascending: false });
+
+    let dbData: any[] | null = dbRes.data;
+    let dbError: { message?: string } | null = dbRes.error;
+
+    if (isMissingAcademyIdColumn(dbError)) {
+      if (isDefault) {
+        const legacy = await supabaseServer
+          .from('games')
+          .select('*')
+          .order('created_at', { ascending: false });
+        dbData = legacy.data;
+        dbError = legacy.error;
+      } else {
+        dbData = [];
+        dbError = null;
+      }
+    }
+
+    const cloudRegistry = await getCloudGamesRegistry();
 
     const deletedSet = new Set(cloudRegistry.deletedIds);
     const mergedMap = new Map<string, SyncedGameRecord>();
 
-    if (!dbRes.error && Array.isArray(dbRes.data)) {
-      for (const g of dbRes.data) {
+    if (!dbError && Array.isArray(dbData)) {
+      for (const g of dbData) {
         if (!g?.id || deletedSet.has(g.id)) continue;
+        if (!isSameAcademy(g.academy_id, sessionAcademyId)) continue;
         mergedMap.set(g.id, {
           id: g.id,
+          academyId: g.academy_id || sessionAcademyId,
           title: g.title,
           category: g.category,
           cefrLevel: g.cefr_level || 'B1 Intermediate',
@@ -98,9 +132,10 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    // Cloud storage overrides/additions take precedence
+    // Cloud storage overrides/additions take precedence (strictly scoped to caller's academy)
     for (const cg of cloudRegistry.games) {
       if (!cg?.id || deletedSet.has(cg.id)) continue;
+      if (!isSameAcademy(cg.academyId, sessionAcademyId)) continue;
       mergedMap.set(cg.id, cg);
     }
 
@@ -183,9 +218,11 @@ export async function POST(req: NextRequest) {
       const { title, category, cefrLevel, description, questionsCount, xpReward, fileUrl } =
         validation.data;
 
+      const sessionAcademyId = resolveSessionAcademyId(session);
       const gameId = `game-${Date.now()}`;
       const newGame: SyncedGameRecord = {
         id: gameId,
+        academyId: sessionAcademyId,
         title,
         category,
         cefrLevel,
@@ -199,9 +236,10 @@ export async function POST(req: NextRequest) {
 
       await upsertCloudGame(newGame);
 
-      await supabaseServer.from('games').insert([
+      const { error: insertErr } = await supabaseServer.from('games').insert([
         {
           id: gameId,
+          academy_id: sessionAcademyId,
           title,
           category,
           cefr_level: cefrLevel,
@@ -212,6 +250,21 @@ export async function POST(req: NextRequest) {
           is_custom: true,
         },
       ]);
+      if (isMissingAcademyIdColumn(insertErr) && sessionAcademyId === DEFAULT_ACADEMY_ID) {
+        await supabaseServer.from('games').insert([
+          {
+            id: gameId,
+            title,
+            category,
+            cefr_level: cefrLevel,
+            description: newGame.description,
+            questions_count: questionsCount,
+            xp_reward: xpReward,
+            file_url: fileUrl,
+            is_custom: true,
+          },
+        ]);
+      }
 
       return NextResponse.json({
         success: true,
@@ -286,11 +339,13 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const sessionAcademyId = resolveSessionAcademyId(session);
     const publicUrl = await uploadGameHtmlToStorage(buffer, file.name);
     const gameId = `game-${Date.now()}`;
 
     const newGame: SyncedGameRecord = {
       id: gameId,
+      academyId: sessionAcademyId,
       title: metaValidation.data.title,
       category: metaValidation.data.category,
       cefrLevel: metaValidation.data.cefrLevel,
@@ -304,9 +359,10 @@ export async function POST(req: NextRequest) {
 
     await upsertCloudGame(newGame);
 
-    await supabaseServer.from('games').insert([
+    const { error: insertErr } = await supabaseServer.from('games').insert([
       {
         id: gameId,
+        academy_id: sessionAcademyId,
         title: newGame.title,
         category: newGame.category,
         cefr_level: newGame.cefrLevel,
@@ -317,6 +373,21 @@ export async function POST(req: NextRequest) {
         is_custom: true,
       },
     ]);
+    if (isMissingAcademyIdColumn(insertErr) && sessionAcademyId === DEFAULT_ACADEMY_ID) {
+      await supabaseServer.from('games').insert([
+        {
+          id: gameId,
+          title: newGame.title,
+          category: newGame.category,
+          cefr_level: newGame.cefrLevel,
+          description: newGame.description,
+          questions_count: newGame.questionsCount,
+          xp_reward: newGame.xpReward,
+          file_url: publicUrl,
+          is_custom: true,
+        },
+      ]);
+    }
 
     return NextResponse.json({
       success: true,
@@ -402,11 +473,23 @@ export async function PUT(req: NextRequest) {
       );
     }
 
+    const sessionAcademyId = resolveSessionAcademyId(session);
     const { id, title, category, cefrLevel, description, questionsCount, xpReward, fileUrl } =
       validation.data;
 
+    // Prevent cross-academy overwrite of another academy's custom game
+    const existingRegistry = await getCloudGamesRegistry();
+    const existingCloud = existingRegistry.games.find((g) => g.id === id!);
+    if (existingCloud && !isSameAcademy(existingCloud.academyId, sessionAcademyId)) {
+      return NextResponse.json(
+        { error: 'Forbidden: cross-academy access denied' },
+        { status: 403 }
+      );
+    }
+
     const updatedGame: SyncedGameRecord = {
       id: id!,
+      academyId: sessionAcademyId,
       title,
       category,
       cefrLevel,
@@ -420,11 +503,12 @@ export async function PUT(req: NextRequest) {
 
     await upsertCloudGame(updatedGame);
 
-    await supabaseServer
+    const { error: upsertErr } = await supabaseServer
       .from('games')
       .upsert([
         {
           id: id!,
+          academy_id: sessionAcademyId,
           title,
           category,
           cefr_level: cefrLevel,
@@ -435,6 +519,23 @@ export async function PUT(req: NextRequest) {
           is_custom: true,
         },
       ]);
+    if (isMissingAcademyIdColumn(upsertErr) && sessionAcademyId === DEFAULT_ACADEMY_ID) {
+      await supabaseServer
+        .from('games')
+        .upsert([
+          {
+            id: id!,
+            title,
+            category,
+            cefr_level: cefrLevel,
+            description,
+            questions_count: questionsCount,
+            xp_reward: xpReward,
+            file_url: fileUrl,
+            is_custom: true,
+          },
+        ]);
+    }
 
     return NextResponse.json({
       success: true,
@@ -466,8 +567,39 @@ export async function DELETE(req: NextRequest) {
       return NextResponse.json({ error: 'Valid Game ID required' }, { status: 400 });
     }
 
+    const sessionAcademyId = resolveSessionAcademyId(session);
+    const existingRegistry = await getCloudGamesRegistry();
+    const existingCloud = existingRegistry.games.find((g) => g.id === id);
+    if (existingCloud && !isSameAcademy(existingCloud.academyId, sessionAcademyId)) {
+      return NextResponse.json(
+        { error: 'Forbidden: cross-academy access denied' },
+        { status: 403 }
+      );
+    }
+
+    const { data: existingDb, error: dbLookupErr } = await supabaseServer
+      .from('games')
+      .select('id, academy_id')
+      .eq('id', id)
+      .maybeSingle();
+
+    if (!isMissingAcademyIdColumn(dbLookupErr) && existingDb) {
+      if (!isSameAcademy((existingDb as { academy_id?: string | null }).academy_id, sessionAcademyId)) {
+        return NextResponse.json(
+          { error: 'Forbidden: cross-academy access denied' },
+          { status: 403 }
+        );
+      }
+    }
+
     const next = await deleteCloudGame(id);
-    await supabaseServer.from('games').delete().eq('id', id);
+    if (isMissingAcademyIdColumn(dbLookupErr)) {
+      if (sessionAcademyId === DEFAULT_ACADEMY_ID) {
+        await supabaseServer.from('games').delete().eq('id', id);
+      }
+    } else {
+      await supabaseServer.from('games').delete().eq('id', id).eq('academy_id', sessionAcademyId);
+    }
 
     return NextResponse.json({
       success: true,

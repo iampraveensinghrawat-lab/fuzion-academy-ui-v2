@@ -11,6 +11,7 @@ import {
   syncTeacherGoogleCalendar,
   syncTeacherZoomMeetings,
 } from '@/lib/onlineClassesOAuthSync';
+import { resolveSessionAcademyId } from '@/lib/tenantContext';
 
 export const dynamic = 'force-dynamic';
 
@@ -34,12 +35,13 @@ export async function POST(req: NextRequest) {
         ? body.teacherId.trim()
         : undefined;
 
+    const sessionAcademyId = resolveSessionAcademyId(session);
     const filter =
       session.role === 'admin'
         ? requestedTeacherId
-          ? { teacherId: requestedTeacherId }
-          : undefined
-        : { teacherId: session.userId, teacherEmail: session.email };
+          ? { academyId: sessionAcademyId, teacherId: requestedTeacherId }
+          : { academyId: sessionAcademyId }
+        : { academyId: sessionAcademyId, teacherId: session.userId, teacherEmail: session.email };
 
     const { integrations } = await listTeacherIntegrations(filter);
     const targets = integrations.filter((i) => {
@@ -78,6 +80,7 @@ export async function POST(req: NextRequest) {
       userId: session.userId,
       email: session.email,
       role: session.role,
+      academyId: sessionAcademyId,
     });
 
     return NextResponse.json({

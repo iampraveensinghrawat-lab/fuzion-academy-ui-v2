@@ -428,10 +428,12 @@ export async function GET(req: NextRequest) {
     }
 
     if (session.role === 'parent') {
+      const sessionAcademyId = resolveSessionAcademyId(session);
       const cloud = await getCloudRegistry();
       const parentAccount = cloud.users.find(
         (u) =>
           u.role === 'parent' &&
+          isSameAcademy(u.academyId, sessionAcademyId) &&
           (u.id === session.userId || u.email.toLowerCase() === session.email.toLowerCase())
       );
       const linkedCodes = new Set(
@@ -440,6 +442,7 @@ export async function GET(req: NextRequest) {
       const linkedStudents = cloud.users.filter(
         (u) =>
           u.role === 'student' &&
+          isSameAcademy(u.academyId, sessionAcademyId) &&
           u.studentCode &&
           linkedCodes.has(u.studentCode.trim().toUpperCase())
       );
@@ -537,6 +540,7 @@ export async function POST(req: NextRequest) {
       studentCode = studentRecord?.studentCode?.trim().toUpperCase() || undefined;
       studentName = studentRecord?.name?.trim().slice(0, 120) || undefined;
     } else {
+      const sessionAcademyId = resolveSessionAcademyId(session);
       studentCode =
         typeof body.studentCode === 'string' && body.studentCode.trim()
           ? body.studentCode.trim().toUpperCase().slice(0, 40)
@@ -553,6 +557,21 @@ export async function POST(req: NextRequest) {
         typeof body.studentName === 'string' && body.studentName.trim()
           ? body.studentName.trim().slice(0, 120)
           : undefined;
+
+      const cloud = await getCloudRegistry();
+      const targetMatch = cloud.users.find(
+        (u) =>
+          u.role === 'student' &&
+          ((studentId && u.id === studentId) ||
+            (studentEmail && u.email.toLowerCase() === studentEmail) ||
+            (studentCode && u.studentCode?.trim().toUpperCase() === studentCode))
+      );
+      if (targetMatch && !isSameAcademy(targetMatch.academyId, sessionAcademyId)) {
+        return NextResponse.json(
+          { error: 'Forbidden: cross-academy access denied' },
+          { status: 403 }
+        );
+      }
     }
 
     const key = resolveStudentKey({ studentCode, studentEmail, studentId });

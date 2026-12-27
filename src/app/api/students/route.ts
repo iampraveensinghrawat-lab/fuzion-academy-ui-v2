@@ -484,10 +484,11 @@ export async function POST(req: NextRequest) {
       throw upsertErr;
     }
 
-    await supabaseServer.from('students').upsert(
+    const { error: legacyUpsertErr } = await supabaseServer.from('students').upsert(
       [
         {
           id: saved.id,
+          academy_id: saved.academyId || resolvedAcademy.academyId,
           name: saved.name,
           email: saved.email,
           mobile: saved.mobile,
@@ -500,6 +501,24 @@ export async function POST(req: NextRequest) {
       ],
       { onConflict: 'email' }
     );
+    if (legacyUpsertErr && legacyUpsertErr.message?.toLowerCase().includes('academy_id')) {
+      await supabaseServer.from('students').upsert(
+        [
+          {
+            id: saved.id,
+            name: saved.name,
+            email: saved.email,
+            mobile: saved.mobile,
+            batch: saved.batch,
+            cefr_level: saved.cefrLevel,
+            xp: saved.xp,
+            attendance_rate: saved.attendanceRate,
+            status: saved.status,
+          },
+        ],
+        { onConflict: 'email' }
+      );
+    }
 
     const res = NextResponse.json({ success: true, student: mapCloudStudent(saved) });
     if (isSignup) {
@@ -694,13 +713,27 @@ export async function PATCH(req: NextRequest) {
     let dbError: unknown = null;
     if (Object.keys(dbUpdates).length > 0) {
       if (canonicalId) {
-        const res = await supabaseServer.from('students').update(dbUpdates).eq('id', canonicalId);
-        dbError = res.error;
-      } else if (canonicalEmail) {
-        const res = await supabaseServer
+        let res = await supabaseServer
           .from('students')
           .update(dbUpdates)
-          .eq('email', canonicalEmail);
+          .eq('id', canonicalId)
+          .eq('academy_id', sessionAcademyId);
+        if (res.error && res.error.message?.toLowerCase().includes('academy_id')) {
+          res = await supabaseServer.from('students').update(dbUpdates).eq('id', canonicalId);
+        }
+        dbError = res.error;
+      } else if (canonicalEmail) {
+        let res = await supabaseServer
+          .from('students')
+          .update(dbUpdates)
+          .eq('email', canonicalEmail)
+          .eq('academy_id', sessionAcademyId);
+        if (res.error && res.error.message?.toLowerCase().includes('academy_id')) {
+          res = await supabaseServer
+            .from('students')
+            .update(dbUpdates)
+            .eq('email', canonicalEmail);
+        }
         dbError = res.error;
       }
     }
@@ -776,16 +809,36 @@ export async function DELETE(req: NextRequest) {
     const { deletedKeys } = await deleteCloudUser({ id: deleteId, email: deleteEmail });
 
     if (deleteId) {
-      const stdDel = supabaseServer.from('students').delete().eq('id', deleteId);
-      const acctDel = supabaseServer.from('user_accounts').delete().eq('id', deleteId);
-      await stdDel;
-      await (session.role === 'teacher' ? acctDel.eq('role', 'student') : acctDel);
+      const stdRes = await supabaseServer
+        .from('students')
+        .delete()
+        .eq('id', deleteId)
+        .eq('academy_id', sessionAcademyId);
+      if (stdRes.error && stdRes.error.message?.toLowerCase().includes('academy_id')) {
+        await supabaseServer.from('students').delete().eq('id', deleteId);
+      }
+      const acctBase = supabaseServer
+        .from('user_accounts')
+        .delete()
+        .eq('id', deleteId)
+        .eq('academy_id', sessionAcademyId);
+      await (session.role === 'teacher' ? acctBase.eq('role', 'student') : acctBase);
     }
     if (deleteEmail) {
-      const stdDel = supabaseServer.from('students').delete().eq('email', deleteEmail);
-      const acctDel = supabaseServer.from('user_accounts').delete().eq('email', deleteEmail);
-      await stdDel;
-      await (session.role === 'teacher' ? acctDel.eq('role', 'student') : acctDel);
+      const stdRes = await supabaseServer
+        .from('students')
+        .delete()
+        .eq('email', deleteEmail)
+        .eq('academy_id', sessionAcademyId);
+      if (stdRes.error && stdRes.error.message?.toLowerCase().includes('academy_id')) {
+        await supabaseServer.from('students').delete().eq('email', deleteEmail);
+      }
+      const acctBase = supabaseServer
+        .from('user_accounts')
+        .delete()
+        .eq('email', deleteEmail)
+        .eq('academy_id', sessionAcademyId);
+      await (session.role === 'teacher' ? acctBase.eq('role', 'student') : acctBase);
     }
 
     return NextResponse.json({

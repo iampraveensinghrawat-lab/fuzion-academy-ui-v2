@@ -12,8 +12,17 @@ import {
   validatePdfContent,
   sanitizeUploadFilename,
 } from '@/lib/security/fileUploadSecurity';
+import {
+  DEFAULT_ACADEMY_ID,
+  isSameAcademy,
+  resolveSessionAcademyId,
+} from '@/lib/tenantContext';
 
 export const dynamic = 'force-dynamic';
+
+function isMissingAcademyIdColumn(error: { message?: string } | null | undefined): boolean {
+  return Boolean(error?.message?.toLowerCase().includes('academy_id'));
+}
 
 function isAllowedMaterialUrl(rawUrl: string): boolean {
   const trimmed = rawUrl.trim();
@@ -59,28 +68,48 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
     }
 
-    const { data, error } = await supabaseServer
+    const sessionAcademyId = resolveSessionAcademyId(session);
+    const isDefault = sessionAcademyId === DEFAULT_ACADEMY_ID;
+
+    let { data, error } = await supabaseServer
       .from('study_materials')
       .select('*')
+      .eq('academy_id', sessionAcademyId)
       .order('created_at', { ascending: false });
+
+    if (isMissingAcademyIdColumn(error)) {
+      if (isDefault) {
+        const legacy = await supabaseServer
+          .from('study_materials')
+          .select('*')
+          .order('created_at', { ascending: false });
+        data = legacy.data;
+        error = legacy.error;
+      } else {
+        data = [];
+        error = null;
+      }
+    }
 
     if (error) {
       console.warn('Supabase study_materials GET notice:', error.message);
-      return NextResponse.json({ materials: [] });
+      return NextResponse.json({ materials: [] }, { headers: { 'Cache-Control': 'no-store, max-age=0' } });
     }
 
-    const mapped = (data || []).map((m: any) => ({
-      id: m.id,
-      title: m.title,
-      fileName: m.file_name,
-      filePath: m.file_url,
-      level: m.cefr_level || 'A1-A2',
-      category: m.category || 'Speaking & Discussion',
-      description: m.description,
-      isCustom: true,
-    }));
+    const mapped = (data || [])
+      .filter((m: any) => isSameAcademy(m.academy_id, sessionAcademyId))
+      .map((m: any) => ({
+        id: m.id,
+        title: m.title,
+        fileName: m.file_name,
+        filePath: m.file_url,
+        level: m.cefr_level || 'A1-A2',
+        category: m.category || 'Speaking & Discussion',
+        description: m.description,
+        isCustom: true,
+      }));
 
-    return NextResponse.json({ materials: mapped });
+    return NextResponse.json({ materials: mapped }, { headers: { 'Cache-Control': 'no-store, max-age=0' } });
   } catch (err: any) {
     return safeErrorResponse(err, 'Failed to fetch study materials', 500);
   }
@@ -119,12 +148,14 @@ export async function POST(req: NextRequest) {
           { status: 400 }
         );
       }
+      const sessionAcademyId = resolveSessionAcademyId(session);
       const timestamp = Date.now();
       const materialId = `mat-upload-${timestamp}`;
 
-      const { error: dbError } = await supabaseServer.from('study_materials').insert([
+      let { error: dbError } = await supabaseServer.from('study_materials').insert([
         {
           id: materialId,
+          academy_id: sessionAcademyId,
           title,
           file_name: fileName,
           file_url: fileUrl,
@@ -133,6 +164,28 @@ export async function POST(req: NextRequest) {
           description: description || `Uploaded by faculty on ${new Date().toLocaleDateString()}`,
         },
       ]);
+
+      if (isMissingAcademyIdColumn(dbError)) {
+        if (sessionAcademyId === DEFAULT_ACADEMY_ID) {
+          const legacy = await supabaseServer.from('study_materials').insert([
+            {
+              id: materialId,
+              title,
+              file_name: fileName,
+              file_url: fileUrl,
+              category,
+              cefr_level: level,
+              description: description || `Uploaded by faculty on ${new Date().toLocaleDateString()}`,
+            },
+          ]);
+          dbError = legacy.error;
+        } else {
+          return NextResponse.json(
+            { error: 'Multi-tenant study materials schema migration is pending.' },
+            { status: 503 }
+          );
+        }
+      }
 
       if (dbError) {
         console.warn('Supabase study_materials insert notice:', dbError.message);
@@ -226,10 +279,13 @@ export async function POST(req: NextRequest) {
     const materialId = `mat-upload-${timestamp}`;
     const cleanTitle = title.trim() || file.name.replace(/\.[^/.]+$/, '');
 
+    const sessionAcademyId = resolveSessionAcademyId(session);
+
     // 3. Save to Supabase 'study_materials' table
-    const { error: dbError } = await supabaseServer.from('study_materials').insert([
+    let { error: dbError } = await supabaseServer.from('study_materials').insert([
       {
         id: materialId,
+        academy_id: sessionAcademyId,
         title: cleanTitle,
         file_name: cleanName,
         file_url: publicUrl,
@@ -238,6 +294,28 @@ export async function POST(req: NextRequest) {
         description: description.trim() || `Uploaded by faculty on ${new Date().toLocaleDateString()}`,
       },
     ]);
+
+    if (isMissingAcademyIdColumn(dbError)) {
+      if (sessionAcademyId === DEFAULT_ACADEMY_ID) {
+        const legacy = await supabaseServer.from('study_materials').insert([
+          {
+            id: materialId,
+            title: cleanTitle,
+            file_name: cleanName,
+            file_url: publicUrl,
+            category,
+            cefr_level: level,
+            description: description.trim() || `Uploaded by faculty on ${new Date().toLocaleDateString()}`,
+          },
+        ]);
+        dbError = legacy.error;
+      } else {
+        return NextResponse.json(
+          { error: 'Multi-tenant study materials schema migration is pending.' },
+          { status: 503 }
+        );
+      }
+    }
 
     if (dbError) {
       console.warn('Supabase study_materials insert notice:', dbError.message);
@@ -294,6 +372,37 @@ export async function PUT(req: NextRequest) {
       );
     }
 
+    const sessionAcademyId = resolveSessionAcademyId(session);
+
+    const { data: existing, error: lookupError } = await supabaseServer
+      .from('study_materials')
+      .select('id, academy_id')
+      .eq('id', id!)
+      .maybeSingle();
+
+    const legacySchema = isMissingAcademyIdColumn(lookupError);
+    if (legacySchema) {
+      if (sessionAcademyId !== DEFAULT_ACADEMY_ID) {
+        return NextResponse.json(
+          { error: 'Forbidden: cross-academy access denied' },
+          { status: 403 }
+        );
+      }
+    } else {
+      if (lookupError) {
+        return safeErrorResponse(lookupError, 'Failed to verify study material ownership', 500);
+      }
+      if (!existing) {
+        return NextResponse.json({ error: 'Study material not found' }, { status: 404 });
+      }
+      if (!isSameAcademy((existing as { academy_id?: string | null }).academy_id, sessionAcademyId)) {
+        return NextResponse.json(
+          { error: 'Forbidden: cross-academy access denied' },
+          { status: 403 }
+        );
+      }
+    }
+
     const updates: any = {
       title,
       file_name: fileName,
@@ -303,10 +412,14 @@ export async function PUT(req: NextRequest) {
       description,
     };
 
-    const { data, error } = await supabaseServer
+    const updateQuery = supabaseServer
       .from('study_materials')
       .update(updates)
-      .eq('id', id!)
+      .eq('id', id!);
+    const { data, error } = await (legacySchema
+      ? updateQuery
+      : updateQuery.eq('academy_id', sessionAcademyId)
+    )
       .select()
       .maybeSingle();
 
@@ -355,7 +468,46 @@ export async function DELETE(req: NextRequest) {
       return NextResponse.json({ error: 'Valid Material ID required' }, { status: 400 });
     }
 
-    const { error } = await supabaseServer.from('study_materials').delete().eq('id', id);
+    const sessionAcademyId = resolveSessionAcademyId(session);
+
+    const { data: existing, error: lookupError } = await supabaseServer
+      .from('study_materials')
+      .select('id, academy_id')
+      .eq('id', id)
+      .maybeSingle();
+
+    if (isMissingAcademyIdColumn(lookupError)) {
+      if (sessionAcademyId !== DEFAULT_ACADEMY_ID) {
+        return NextResponse.json(
+          { error: 'Forbidden: cross-academy access denied' },
+          { status: 403 }
+        );
+      }
+      const { error } = await supabaseServer.from('study_materials').delete().eq('id', id);
+      if (error) {
+        return safeErrorResponse(error, 'Failed to remove material from cloud catalog', 500);
+      }
+      return NextResponse.json({ success: true, message: 'Material removed from cloud catalog' });
+    }
+
+    if (lookupError) {
+      return safeErrorResponse(lookupError, 'Failed to verify study material ownership', 500);
+    }
+    if (!existing) {
+      return NextResponse.json({ error: 'Study material not found' }, { status: 404 });
+    }
+    if (!isSameAcademy((existing as { academy_id?: string | null }).academy_id, sessionAcademyId)) {
+      return NextResponse.json(
+        { error: 'Forbidden: cross-academy access denied' },
+        { status: 403 }
+      );
+    }
+
+    const { error } = await supabaseServer
+      .from('study_materials')
+      .delete()
+      .eq('id', id)
+      .eq('academy_id', sessionAcademyId);
     if (error) {
       return safeErrorResponse(error, 'Failed to remove material from cloud catalog', 500);
     }

@@ -9,6 +9,8 @@ import {
   toPublicIntegrationDTO,
 } from '@/lib/onlineClassesStore';
 import { getOAuthConfigStatus, resolveRequestOrigin } from '@/lib/onlineClassesOAuthSync';
+import { isSameAcademy, resolveSessionAcademyId } from '@/lib/tenantContext';
+import { getCloudRegistry } from '@/lib/serverSyncRegistry';
 
 export const dynamic = 'force-dynamic';
 
@@ -26,10 +28,11 @@ export async function GET(req: NextRequest) {
     }
 
     const origin = resolveRequestOrigin(req);
+    const sessionAcademyId = resolveSessionAcademyId(session);
     const filter =
       session.role === 'admin'
-        ? undefined
-        : { teacherId: session.userId, teacherEmail: session.email };
+        ? { academyId: sessionAcademyId }
+        : { academyId: sessionAcademyId, teacherId: session.userId, teacherEmail: session.email };
 
     const { integrations, storageMode } = await listTeacherIntegrations(filter);
     return NextResponse.json(
@@ -63,6 +66,7 @@ export async function DELETE(req: NextRequest) {
       return NextResponse.json({ error: 'Valid provider (google_meet or zoom) is required.' }, { status: 400 });
     }
 
+    const sessionAcademyId = resolveSessionAcademyId(session);
     const targetTeacherId =
       session.role === 'admin'
         ? req.nextUrl.searchParams.get('teacherId')?.trim() || session.userId
@@ -72,7 +76,27 @@ export async function DELETE(req: NextRequest) {
         ? req.nextUrl.searchParams.get('teacherEmail')?.trim() || session.email
         : session.email;
 
-    await disconnectTeacherIntegration(targetTeacherId, targetTeacherEmail, providerParam);
+    if (session.role === 'admin') {
+      const registry = await getCloudRegistry().catch(() => null);
+      const targetUser = registry?.users.find(
+        (u) =>
+          (targetTeacherId && u.id === targetTeacherId) ||
+          (targetTeacherEmail && u.email.toLowerCase() === targetTeacherEmail.toLowerCase())
+      );
+      if (targetUser && !isSameAcademy(targetUser.academyId, sessionAcademyId)) {
+        return NextResponse.json(
+          { error: 'Forbidden: cross-academy access denied' },
+          { status: 403 }
+        );
+      }
+    }
+
+    await disconnectTeacherIntegration(
+      targetTeacherId,
+      targetTeacherEmail,
+      providerParam,
+      sessionAcademyId
+    );
     return NextResponse.json({ success: true, provider: providerParam });
   } catch (err: any) {
     return safeErrorResponse(err, 'Failed to disconnect integration', 500);

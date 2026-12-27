@@ -2,6 +2,7 @@ import { readPrivateJson, writePrivateJson } from '@/lib/security/privateStorage
 
 export interface SyncedGameRecord {
   id: string;
+  academyId?: string;
   title: string;
   category: string;
   cefrLevel: string;

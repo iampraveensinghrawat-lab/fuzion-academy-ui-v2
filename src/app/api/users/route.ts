@@ -555,10 +555,18 @@ export async function PATCH(req: NextRequest) {
 
     if (Object.keys(dbUpdates).length > 0) {
       if (id) {
-        await supabaseServer.from('user_accounts').update(dbUpdates).eq('id', id);
+        await supabaseServer
+          .from('user_accounts')
+          .update(dbUpdates)
+          .eq('id', id)
+          .eq('academy_id', sessionAcademyId);
       }
       if (email && STRICT_EMAIL_RE.test(email)) {
-        await supabaseServer.from('user_accounts').update(dbUpdates).eq('email', email);
+        await supabaseServer
+          .from('user_accounts')
+          .update(dbUpdates)
+          .eq('email', email)
+          .eq('academy_id', sessionAcademyId);
       }
     }
 
@@ -607,12 +615,34 @@ export async function DELETE(req: NextRequest) {
     const { deletedKeys } = await deleteCloudUser({ id, email });
 
     if (id) {
-      await supabaseServer.from('user_accounts').delete().eq('id', id);
-      await supabaseServer.from('students').delete().eq('id', id);
+      await supabaseServer
+        .from('user_accounts')
+        .delete()
+        .eq('id', id)
+        .eq('academy_id', sessionAcademyId);
+      const stdRes = await supabaseServer
+        .from('students')
+        .delete()
+        .eq('id', id)
+        .eq('academy_id', sessionAcademyId);
+      if (stdRes.error && stdRes.error.message?.toLowerCase().includes('academy_id')) {
+        await supabaseServer.from('students').delete().eq('id', id);
+      }
     }
     if (email) {
-      await supabaseServer.from('user_accounts').delete().eq('email', email);
-      await supabaseServer.from('students').delete().eq('email', email);
+      await supabaseServer
+        .from('user_accounts')
+        .delete()
+        .eq('email', email)
+        .eq('academy_id', sessionAcademyId);
+      const stdRes = await supabaseServer
+        .from('students')
+        .delete()
+        .eq('email', email)
+        .eq('academy_id', sessionAcademyId);
+      if (stdRes.error && stdRes.error.message?.toLowerCase().includes('academy_id')) {
+        await supabaseServer.from('students').delete().eq('email', email);
+      }
     }
 
     return NextResponse.json({

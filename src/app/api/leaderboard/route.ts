@@ -6,6 +6,7 @@ import {
   findMatchingActivity,
   readActivityMapFresh,
 } from '@/lib/xpEngine';
+import { isSameAcademy, resolveSessionAcademyId } from '@/lib/tenantContext';
 
 export const dynamic = 'force-dynamic';
 
@@ -29,6 +30,7 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
     }
 
+    const sessionAcademyId = resolveSessionAcademyId(session);
     const isStaff = session.role === 'admin' || session.role === 'teacher';
     const [cloud, activityMap] = await Promise.all([
       getCloudRegistry(),
@@ -38,6 +40,7 @@ export async function GET(req: NextRequest) {
 
     const enriched = cloud.users
       .filter((u) => u.role === 'student')
+      .filter((u) => isSameAcademy(u.academyId, sessionAcademyId))
       .filter((u) => !deletedSet.has(u.id) && !(u.email && deletedSet.has(u.email.toLowerCase())))
       .map((u) => {
         const matched = findMatchingActivity(activityMap, {
@@ -95,11 +98,11 @@ export async function GET(req: NextRequest) {
     });
 
     return NextResponse.json(
-      { students: entries },
+      { students: entries, totalStudents: entries.length },
       { headers: { 'Cache-Control': 'no-store, max-age=0' } }
     );
   } catch (error) {
     console.error('[api/leaderboard] GET failed:', error);
-    return NextResponse.json({ students: [] }, { status: 200 });
+    return NextResponse.json({ students: [], totalStudents: 0 }, { status: 200 });
   }
 }

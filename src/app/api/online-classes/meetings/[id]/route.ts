@@ -3,6 +3,7 @@ import { FEATURE_FLAGS } from '@/lib/featureFlags';
 import { getSessionFromRequest } from '@/lib/security/session';
 import { safeErrorResponse } from '@/lib/security/errorHandler';
 import { validateMeetingUrl } from '@/lib/security/oauthCrypto';
+import { resolveSessionAcademyId } from '@/lib/tenantContext';
 import {
   deleteMeetingById,
   MeetingParticipantInput,
@@ -119,9 +120,15 @@ export async function PATCH(
       patch.sharing = { batches, students };
     }
 
+    const sessionAcademyId = resolveSessionAcademyId(session);
     const result = await updateMeetingById(
       id.trim(),
-      { userId: session.userId, email: session.email, role: session.role },
+      {
+        userId: session.userId,
+        email: session.email,
+        role: session.role,
+        academyId: sessionAcademyId,
+      },
       patch
     );
 
@@ -159,10 +166,12 @@ export async function DELETE(
       return NextResponse.json({ error: 'Meeting ID is required.' }, { status: 400 });
     }
 
+    const sessionAcademyId = resolveSessionAcademyId(session);
     const result = await deleteMeetingById(id.trim(), {
       userId: session.userId,
       email: session.email,
       role: session.role,
+      academyId: sessionAcademyId,
     });
 
     if (result === 'not_found') {

@@ -4,11 +4,13 @@ import { getSessionFromRequest } from '@/lib/security/session';
 import { getCloudRegistry } from '@/lib/serverSyncRegistry';
 import { safeErrorResponse } from '@/lib/security/errorHandler';
 import { ACADEMY_CONFIG } from '@/lib/academyConfig';
+import { isSameAcademy, resolveSessionAcademyId } from '@/lib/tenantContext';
 
 export const dynamic = 'force-dynamic';
 
 export interface FeeReminderRecord {
   id: string;
+  academyId?: string;
   studentId: string;
   studentName: string;
   studentEmail?: string;
@@ -101,7 +103,10 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
     }
 
-    const reminders = await readReminders();
+    const sessionAcademyId = resolveSessionAcademyId(session);
+    const reminders = (await readReminders()).filter((r) =>
+      isSameAcademy(r.academyId, sessionAcademyId)
+    );
 
     if (session.role === 'admin' || session.role === 'teacher') {
       return NextResponse.json(
@@ -131,6 +136,7 @@ export async function GET(req: NextRequest) {
       const parentAccount = cloud.users.find(
         (u) =>
           u.role === 'parent' &&
+          isSameAcademy(u.academyId, sessionAcademyId) &&
           (u.id === session.userId || u.email.toLowerCase() === session.email.toLowerCase())
       );
       const linkedCodes = new Set(
@@ -139,6 +145,7 @@ export async function GET(req: NextRequest) {
       const linkedStudents = cloud.users.filter(
         (u) =>
           u.role === 'student' &&
+          isSameAcademy(u.academyId, sessionAcademyId) &&
           u.studentCode &&
           linkedCodes.has(u.studentCode.trim().toUpperCase())
       );
@@ -208,6 +215,20 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const sessionAcademyId = resolveSessionAcademyId(auth.session);
+    const cloud = await getCloudRegistry();
+    const targetStudent = cloud.users.find(
+      (u) =>
+        u.role === 'student' &&
+        (u.id === studentId || (studentEmail && u.email.toLowerCase() === studentEmail))
+    );
+    if (targetStudent && !isSameAcademy(targetStudent.academyId, sessionAcademyId)) {
+      return NextResponse.json(
+        { error: 'Forbidden: cross-academy access denied' },
+        { status: 403 }
+      );
+    }
+
     const customMessage =
       typeof body?.message === 'string' && body.message.trim()
         ? body.message.trim().slice(0, 500)
@@ -217,8 +238,8 @@ export async function POST(req: NextRequest) {
       typeof body?.sentBy === 'string' && body.sentBy.trim()
         ? body.sentBy.trim().slice(0, 80)
         : auth.session.role === 'admin'
-          ? 'Fuzion Academy Admin'
-          : 'Fuzion Academy Faculty';
+          ? 'Academy Admin'
+          : 'Academy Faculty';
 
     const title =
       feeStatus === 'Partial' ? 'Partial Tuition Fee Reminder' : 'Pending Tuition Fee Reminder';
@@ -229,6 +250,7 @@ export async function POST(req: NextRequest) {
     const created = await withLock(async () => {
       const existing = await readReminders(true, true);
       const filtered = existing.filter((r) => {
+        if (!isSameAcademy(r.academyId, sessionAcademyId)) return true;
         if (r.studentId === studentId) return false;
         if (studentEmail && r.studentEmail && r.studentEmail.trim().toLowerCase() === studentEmail) {
           return false;
@@ -238,6 +260,7 @@ export async function POST(req: NextRequest) {
 
       const reminder: FeeReminderRecord = {
         id: `fee-rem-${Date.now()}`,
+        academyId: sessionAcademyId,
         studentId,
         studentName,
         studentEmail,
@@ -255,7 +278,10 @@ export async function POST(req: NextRequest) {
 
       const updated = [reminder, ...filtered];
       await writeReminders(updated);
-      return { reminder, reminders: updated };
+      return {
+        reminder,
+        reminders: updated.filter((r) => isSameAcademy(r.academyId, sessionAcademyId)),
+      };
     });
 
     return NextResponse.json({ success: true, ...created }, { status: 201 });
@@ -282,19 +308,42 @@ export async function DELETE(req: NextRequest) {
       );
     }
 
-    const reminders = await withLock(async () => {
+    const sessionAcademyId = resolveSessionAcademyId(auth.session);
+    const outcome = await withLock(async () => {
       const existing = await readReminders(true, true);
+      const matchesTarget = (r: FeeReminderRecord) => {
+        if (id && r.id === id) return true;
+        if (studentId && r.studentId === studentId) return true;
+        if (email && r.studentEmail && r.studentEmail.trim().toLowerCase() === email) return true;
+        return false;
+      };
+      const matched = existing.filter(matchesTarget);
+      if (
+        matched.length > 0 &&
+        matched.every((r) => !isSameAcademy(r.academyId, sessionAcademyId))
+      ) {
+        return { forbidden: true as const, reminders: [] as FeeReminderRecord[] };
+      }
+
       const filtered = existing.filter((r) => {
-        if (id && r.id === id) return false;
-        if (studentId && r.studentId === studentId) return false;
-        if (email && r.studentEmail && r.studentEmail.trim().toLowerCase() === email) return false;
-        return true;
+        if (!isSameAcademy(r.academyId, sessionAcademyId)) return true;
+        return !matchesTarget(r);
       });
       await writeReminders(filtered);
-      return filtered;
+      return {
+        forbidden: false as const,
+        reminders: filtered.filter((r) => isSameAcademy(r.academyId, sessionAcademyId)),
+      };
     });
 
-    return NextResponse.json({ success: true, reminders });
+    if (outcome.forbidden) {
+      return NextResponse.json(
+        { error: 'Forbidden: cross-academy access denied' },
+        { status: 403 }
+      );
+    }
+
+    return NextResponse.json({ success: true, reminders: outcome.reminders });
   } catch (err: any) {
     return safeErrorResponse(err, 'Failed to clear fee reminder', 500);
   }

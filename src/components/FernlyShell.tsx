@@ -238,6 +238,14 @@ export default function FernlyShell({
       setShellView('tab');
     }
   }, [activeCustomNavId]);
+
+  // Reset scroll to top when switching tabs or shell views so the sticky top bar
+  // never overlaps the top of the newly displayed view.
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, left: 0 });
+    }
+  }, [activeTab, shellView, activeCustomNavId]);
   const [settingsSubTab, setSettingsSubTab] = useState<SettingsSubTab>('appearance');
   const [accent, setAccent] = useState<AccentId>('forest');
   const [customHex, setCustomHex] = useState<string>('#18224D');
@@ -1112,67 +1120,65 @@ export default function FernlyShell({
           </div>
         </div>
 
-        {/* Bottom Dark Textured Promo Card */}
-        <div className="pt-3">
-          <div className="relative overflow-hidden rounded-2xl bg-[#111614] text-white p-3.5 border border-white/10 shadow-sm">
-            <div
-              className="absolute inset-0 opacity-30 pointer-events-none"
-              style={{
-                backgroundImage:
-                  'repeating-linear-gradient(-45deg, rgba(255,255,255,0.08), rgba(255,255,255,0.08) 6px, transparent 6px, transparent 12px)',
-              }}
-            />
-            <div
-              className="absolute -right-6 -top-6 w-20 h-20 rounded-full opacity-35 blur-xl pointer-events-none"
-              style={{ backgroundColor: 'var(--fernly-accent)' }}
-            />
-            <div className="relative z-10 space-y-2">
+        {/* Bottom Dark Textured Promo Card (rendered only when explicitly provided) */}
+        {promoCard && (
+          <div className="pt-3">
+            <div className="relative overflow-hidden rounded-2xl bg-[#111614] text-white p-3.5 border border-white/10 shadow-sm">
               <div
-                className="inline-flex items-center gap-1.5 text-[11px] font-extrabold"
-                style={{ color: 'var(--fernly-accent-text)' }}
-              >
-                <Sparkles className="w-3.5 h-3.5 shrink-0" />
-                <span className="text-white">{promoCard?.badge || 'Live Hybrid Batches'}</span>
+                className="absolute inset-0 opacity-30 pointer-events-none"
+                style={{
+                  backgroundImage:
+                    'repeating-linear-gradient(-45deg, rgba(255,255,255,0.08), rgba(255,255,255,0.08) 6px, transparent 6px, transparent 12px)',
+                }}
+              />
+              <div
+                className="absolute -right-6 -top-6 w-20 h-20 rounded-full opacity-35 blur-xl pointer-events-none"
+                style={{ backgroundColor: 'var(--fernly-accent)' }}
+              />
+              <div className="relative z-10 space-y-2">
+                <div
+                  className="inline-flex items-center gap-1.5 text-[11px] font-extrabold"
+                  style={{ color: 'var(--fernly-accent-text)' }}
+                >
+                  <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                  <span className="text-white">{promoCard.badge}</span>
+                </div>
+                <p className="text-[11px] text-zinc-300 leading-snug">
+                  {promoCard.description}
+                </p>
+                {promoCard.onCtaClick ? (
+                  <button
+                    type="button"
+                    onClick={promoCard.onCtaClick}
+                    className="w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-sm font-medium text-white transition-opacity hover:opacity-95 cursor-pointer"
+                    style={{ backgroundColor: 'var(--fernly-accent)' }}
+                  >
+                    <span>{promoCard.ctaLabel}</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                ) : (
+                  <div
+                    className="w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-sm font-medium text-white"
+                    style={{ backgroundColor: 'var(--fernly-accent)' }}
+                  >
+                    <span>{promoCard.ctaLabel}</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </div>
+                )}
               </div>
-              <p className="text-[11px] text-zinc-300 leading-snug">
-                {promoCard?.description ||
-                  (brand.location
-                    ? `${brand.location} & Interactive Online Classes.`
-                    : `${brand.name} Interactive Online & Hybrid Classes.`)}
-              </p>
-              {promoCard?.onCtaClick ? (
-                <button
-                  type="button"
-                  onClick={promoCard.onCtaClick}
-                  className="w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-sm font-medium text-white transition-opacity hover:opacity-95 cursor-pointer"
-                  style={{ backgroundColor: 'var(--fernly-accent)' }}
-                >
-                  <span>{promoCard.ctaLabel}</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </button>
-              ) : (
-                <a
-                  href={brand.helplineTel || '#'}
-                  className="w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-sm font-medium text-white transition-opacity hover:opacity-95"
-                  style={{ backgroundColor: 'var(--fernly-accent)' }}
-                >
-                  <span>Book Free Demo</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </a>
-              )}
             </div>
           </div>
-        </div>
+        )}
       </motion.aside>
 
       {/* MAIN WORKSPACE COLUMN (offset 234px on desktop for floating 220px sidebar + gap) */}
-      <div className="flex-1 min-w-0 flex flex-col lg:pl-[234px] gap-3 sm:gap-3.5 p-2 sm:p-3 lg:p-0 pb-24 lg:pb-0">
+      <div className="flex-1 min-w-0 flex flex-col lg:pl-[234px] gap-3.5 sm:gap-4 p-2 sm:p-3 lg:p-0 pb-24 lg:pb-0">
         {/* FLOATING CURVED TOP UTILITY BAR */}
         <motion.header
           initial={{ opacity: 0, y: -14 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1], delay: 0.06 }}
-          className="liquid-glass-surface sticky top-0 sm:top-3.5 z-20 h-14 sm:h-16 rounded-2xl sm:rounded-3xl border px-2 sm:px-6 flex items-center justify-between gap-1.5 sm:gap-3 shadow-2xs transition-colors no-print"
+          className="liquid-glass-surface sticky top-2 sm:top-3 lg:top-3.5 z-30 shrink-0 h-14 sm:h-16 rounded-2xl sm:rounded-3xl border px-2 sm:px-6 flex items-center justify-between gap-1.5 sm:gap-3 shadow-2xs transition-colors no-print"
           style={{
             backgroundColor: 'var(--fernly-surface)',
             borderColor: 'var(--fernly-border)',
@@ -1451,7 +1457,7 @@ export default function FernlyShell({
 
         {/* FLOATING CURVED MAIN CONTENT AREA */}
         <main
-          className="flex-1 w-full rounded-2xl sm:rounded-3xl border px-3 sm:px-6 lg:px-7 py-4 sm:py-6 shadow-2xs transition-colors"
+          className="relative z-10 flex-1 w-full rounded-2xl sm:rounded-3xl border px-3 sm:px-6 lg:px-7 pt-5 sm:pt-7 pb-6 sm:pb-8 scroll-mt-24 shadow-2xs transition-colors"
           style={{
             backgroundColor: 'var(--fernly-canvas)',
             borderColor: 'var(--fernly-border)',
@@ -2433,42 +2439,41 @@ export default function FernlyShell({
                 <span>Help</span>
               </button>
             </div>
-            {promoCard?.onCtaClick ? (
-              <button
-                type="button"
-                onClick={() => {
-                  setMobileMoreOpen(false);
-                  promoCard.onCtaClick?.();
-                }}
-                className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl bg-[#111614] text-white text-xs font-bold cursor-pointer"
-              >
-                <span className="flex items-center gap-1.5">
-                  <Sparkles className="w-3.5 h-3.5" style={{ color: 'var(--fernly-accent-text)' }} />
-                  {promoCard.badge}
-                </span>
-                <span
-                  className="px-2.5 py-1 rounded-lg text-[11px]"
-                  style={{ backgroundColor: 'var(--fernly-accent)' }}
+            {promoCard && (
+              promoCard.onCtaClick ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMoreOpen(false);
+                    promoCard.onCtaClick?.();
+                  }}
+                  className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl bg-[#111614] text-white text-xs font-bold cursor-pointer"
                 >
-                  {promoCard.ctaLabel}
-                </span>
-              </button>
-            ) : (
-              <a
-                href={brand.helplineTel || '#'}
-                className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl bg-[#111614] text-white text-xs font-bold"
-              >
-                <span className="flex items-center gap-1.5">
-                  <Sparkles className="w-3.5 h-3.5" style={{ color: 'var(--fernly-accent-text)' }} />
-                  Live Hybrid Batches
-                </span>
-                <span
-                  className="px-2.5 py-1 rounded-lg text-[11px]"
-                  style={{ backgroundColor: 'var(--fernly-accent)' }}
-                >
-                  Book Free Demo
-                </span>
-              </a>
+                  <span className="flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5" style={{ color: 'var(--fernly-accent-text)' }} />
+                    {promoCard.badge}
+                  </span>
+                  <span
+                    className="px-2.5 py-1 rounded-lg text-[11px]"
+                    style={{ backgroundColor: 'var(--fernly-accent)' }}
+                  >
+                    {promoCard.ctaLabel}
+                  </span>
+                </button>
+              ) : (
+                <div className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl bg-[#111614] text-white text-xs font-bold">
+                  <span className="flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5" style={{ color: 'var(--fernly-accent-text)' }} />
+                    {promoCard.badge}
+                  </span>
+                  <span
+                    className="px-2.5 py-1 rounded-lg text-[11px]"
+                    style={{ backgroundColor: 'var(--fernly-accent)' }}
+                  >
+                    {promoCard.ctaLabel}
+                  </span>
+                </div>
+              )
             )}
           </div>
         )}

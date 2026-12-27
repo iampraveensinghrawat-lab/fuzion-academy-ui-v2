@@ -9,6 +9,7 @@ import {
   getCloudHomeworks,
   toggleCloudHomeworkCompletion,
 } from '@/lib/homeworkSyncRegistry';
+import { isSameAcademy, resolveSessionAcademyId } from '@/lib/tenantContext';
 
 export const dynamic = 'force-dynamic';
 
@@ -39,11 +40,14 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
     }
 
+    const sessionAcademyId = resolveSessionAcademyId(session);
     const requestedStudentCode = req.nextUrl.searchParams.get('studentCode')?.trim().toUpperCase();
 
-    const all = await getCloudHomeworks();
+    const all = (await getCloudHomeworks()).filter((hw) =>
+      isSameAcademy(hw.academyId, sessionAcademyId)
+    );
 
-    // Faculty / Admin view returns all homework items
+    // Faculty / Admin view returns all homework items for their academy
     if (session.role === 'teacher' || session.role === 'admin') {
       return NextResponse.json(
         { homeworks: all },
@@ -57,6 +61,7 @@ export async function GET(req: NextRequest) {
       const studentRecord = cloud.users.find(
         (u) =>
           u.role === 'student' &&
+          isSameAcademy(u.academyId, sessionAcademyId) &&
           (u.email.toLowerCase() === session.email.toLowerCase() || u.id === session.userId)
       );
       const ownCode = studentRecord?.studentCode?.trim().toUpperCase() || '';
@@ -81,7 +86,10 @@ export async function GET(req: NextRequest) {
 
     if (session.role === 'parent') {
       const parentAccount = cloud.users.find(
-        (u) => u.role === 'parent' && u.email.toLowerCase() === session.email.toLowerCase()
+        (u) =>
+          u.role === 'parent' &&
+          isSameAcademy(u.academyId, sessionAcademyId) &&
+          u.email.toLowerCase() === session.email.toLowerCase()
       );
       const linkedCodes = (parentAccount?.linkedStudentCodes || [])
         .map((c) => c.trim().toUpperCase())
@@ -103,7 +111,10 @@ export async function GET(req: NextRequest) {
 
       const targetCode = requestedStudentCode || linkedCodes[0];
       const linkedStudent = cloud.users.find(
-        (u) => u.role === 'student' && u.studentCode?.trim().toUpperCase() === targetCode
+        (u) =>
+          u.role === 'student' &&
+          isSameAcademy(u.academyId, sessionAcademyId) &&
+          u.studentCode?.trim().toUpperCase() === targetCode
       );
       const targetBatch = linkedStudent?.batch || '';
 
@@ -172,15 +183,17 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const sessionAcademyId = resolveSessionAcademyId(session);
     const newItem: CloudHomeworkItem = {
       id: `hw-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      academyId: sessionAcademyId,
       title,
       description: description || undefined,
       batch,
       studentCode: studentCodeRaw,
       studentName: studentCodeRaw !== 'ALL' ? studentName : undefined,
       dueDate,
-      assignedBy: 'Praveen Sir',
+      assignedBy: session.email,
       createdAt: new Date().toLocaleDateString('en-GB', {
         day: '2-digit',
         month: 'short',
@@ -190,11 +203,14 @@ export async function POST(req: NextRequest) {
     };
 
     const { homeworks } = await createCloudHomework(newItem);
+    const scopedHomeworks = homeworks.filter((hw) =>
+      isSameAcademy(hw.academyId, sessionAcademyId)
+    );
 
     return NextResponse.json({
       success: true,
       homework: newItem,
-      homeworks,
+      homeworks: scopedHomeworks,
     });
   } catch (err: any) {
     return safeErrorResponse(err, 'Failed to create homework assignment', 500);
@@ -223,6 +239,8 @@ export async function PATCH(req: NextRequest) {
     let studentOwnBatch = '';
     let studentOwnCode = '';
 
+    const sessionAcademyId = resolveSessionAcademyId(session);
+
     if (isStaff) {
       studentKey = requestedKey || session.email;
     } else {
@@ -230,6 +248,7 @@ export async function PATCH(req: NextRequest) {
       const studentRecord = cloud.users.find(
         (u) =>
           u.role === 'student' &&
+          isSameAcademy(u.academyId, sessionAcademyId) &&
           (u.email.toLowerCase() === session.email.toLowerCase() || u.id === session.userId)
       );
       const ownCode = studentRecord?.studentCode?.trim().toUpperCase() || '';
@@ -260,12 +279,19 @@ export async function PATCH(req: NextRequest) {
       );
     }
 
+    const allHomeworks = await getCloudHomeworks();
+    const targetHw = allHomeworks.find((hw) => hw.id === id);
+    if (!targetHw) {
+      return NextResponse.json({ error: 'Homework assignment not found' }, { status: 404 });
+    }
+    if (!isSameAcademy(targetHw.academyId, sessionAcademyId)) {
+      return NextResponse.json(
+        { error: 'Forbidden: cross-academy access denied' },
+        { status: 403 }
+      );
+    }
+
     if (!isStaff) {
-      const allHomeworks = await getCloudHomeworks();
-      const targetHw = allHomeworks.find((hw) => hw.id === id);
-      if (!targetHw) {
-        return NextResponse.json({ error: 'Homework assignment not found' }, { status: 404 });
-      }
       if (!matchesTarget(targetHw, studentOwnBatch, studentOwnCode)) {
         return NextResponse.json(
           { error: 'Forbidden: homework assignment is not assigned to you' },
@@ -319,8 +345,24 @@ export async function DELETE(req: NextRequest) {
       return NextResponse.json({ error: 'Homework id is required' }, { status: 400 });
     }
 
+    const sessionAcademyId = resolveSessionAcademyId(session);
+    const existing = await getCloudHomeworks(true);
+    const target = existing.find((hw) => hw.id === id);
+    if (!target) {
+      return NextResponse.json({ error: 'Homework assignment not found' }, { status: 404 });
+    }
+    if (!isSameAcademy(target.academyId, sessionAcademyId)) {
+      return NextResponse.json(
+        { error: 'Forbidden: cross-academy access denied' },
+        { status: 403 }
+      );
+    }
+
     const { homeworks } = await deleteCloudHomework(id);
-    return NextResponse.json({ success: true, homeworks });
+    const scopedHomeworks = homeworks.filter((hw) =>
+      isSameAcademy(hw.academyId, sessionAcademyId)
+    );
+    return NextResponse.json({ success: true, homeworks: scopedHomeworks });
   } catch (err: any) {
     return safeErrorResponse(err, 'Failed to delete homework assignment', 500);
   }

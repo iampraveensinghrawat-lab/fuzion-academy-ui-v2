@@ -335,6 +335,7 @@ export async function syncTeacherGoogleCalendar(
     );
 
     await createOrUpsertMeeting({
+      academyId: integration.academyId,
       teacherId: integration.teacherId,
       teacherEmail: integration.teacherEmail,
       teacherName: integration.teacherName || integration.teacherEmail,
@@ -416,6 +417,7 @@ export async function syncTeacherZoomMeetings(
     const durationMinutes = Math.max(15, Math.min(1440, Number(m.duration) || 60));
 
     await createOrUpsertMeeting({
+      academyId: integration.academyId,
       teacherId: integration.teacherId,
       teacherEmail: integration.teacherEmail,
       teacherName: integration.teacherName || integration.teacherEmail,

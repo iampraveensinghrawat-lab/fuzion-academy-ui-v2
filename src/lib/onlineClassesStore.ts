@@ -2,6 +2,15 @@ import crypto from 'node:crypto';
 import { isSupabaseServerConfigured, supabaseServer } from '@/lib/supabaseServer';
 import { readPrivateJson, writePrivateJson } from '@/lib/security/privateStorage';
 import { decryptSecret, encryptSecret } from '@/lib/security/oauthCrypto';
+import {
+  DEFAULT_ACADEMY_ID,
+  isSameAcademy,
+  resolveEffectiveAcademyId,
+} from '@/lib/tenantContext';
+
+function isMissingAcademyIdColumn(err: { message?: string } | null | undefined): boolean {
+  return Boolean(err?.message?.toLowerCase().includes('academy_id'));
+}
 
 export type MeetingProvider = 'google_meet' | 'zoom';
 export type MeetingStatus = 'scheduled' | 'live' | 'ended' | 'cancelled';
@@ -11,6 +20,7 @@ export type OnlineClassesStorageMode = 'postgres' | 'private_storage' | 'memory'
 
 export interface TeacherIntegrationRecord {
   id: string;
+  academyId?: string;
   teacherId: string;
   teacherEmail: string;
   teacherName: string;
@@ -64,6 +74,7 @@ export interface MeetingParticipantInput {
 
 interface StoredMeetingRow {
   id: string;
+  academyId?: string;
   teacherId: string;
   teacherEmail: string;
   teacherName: string;
@@ -243,6 +254,7 @@ function computeEffectiveStatus(status: MeetingStatus, startTime: string, endTim
 function mapPgIntegration(row: Record<string, any>): TeacherIntegrationRecord {
   return {
     id: String(row.id),
+    academyId: row.academy_id ? String(row.academy_id) : undefined,
     teacherId: String(row.teacher_id),
     teacherEmail: String(row.teacher_email),
     teacherName: String(row.teacher_name || ''),
@@ -266,6 +278,7 @@ function mapPgIntegration(row: Record<string, any>): TeacherIntegrationRecord {
 function mapPgMeeting(row: Record<string, any>): StoredMeetingRow {
   return {
     id: String(row.id),
+    academyId: row.academy_id ? String(row.academy_id) : undefined,
     teacherId: String(row.teacher_id),
     teacherEmail: String(row.teacher_email),
     teacherName: String(row.teacher_name || 'Faculty'),
@@ -438,20 +451,44 @@ function matchStudentParticipant(
 }
 
 export async function listTeacherIntegrations(filter?: {
+  academyId?: string;
   teacherId?: string;
   teacherEmail?: string;
 }): Promise<{ integrations: TeacherIntegrationRecord[]; storageMode: OnlineClassesStorageMode }> {
+  const targetAcademyId = filter?.academyId ? resolveEffectiveAcademyId(filter.academyId) : undefined;
   if (shouldTryPostgres()) {
-    const query = supabaseServer.from('teacher_integrations').select('*').order('updated_at', { ascending: false });
-    const { data, error } = await query;
+    let query = supabaseServer
+      .from('teacher_integrations')
+      .select('*')
+      .order('updated_at', { ascending: false });
+    if (targetAcademyId) {
+      query = query.eq('academy_id', targetAcademyId);
+    }
+    let { data, error } = await query;
+    if (isMissingAcademyIdColumn(error)) {
+      if (!targetAcademyId || targetAcademyId === DEFAULT_ACADEMY_ID) {
+        const legacy = await supabaseServer
+          .from('teacher_integrations')
+          .select('*')
+          .order('updated_at', { ascending: false });
+        data = legacy.data;
+        error = legacy.error;
+      } else {
+        data = [];
+        error = null;
+      }
+    }
     if (!error && Array.isArray(data)) {
       const mapped = data.map(mapPgIntegration);
+      const academyScoped = targetAcademyId
+        ? mapped.filter((i) => isSameAcademy(i.academyId, targetAcademyId))
+        : mapped;
       const filtered =
         filter?.teacherId || filter?.teacherEmail
-          ? mapped.filter((i) =>
+          ? academyScoped.filter((i) =>
               matchesOwner(i.teacherId, i.teacherEmail, filter.teacherId, filter.teacherEmail)
             )
-          : mapped;
+          : academyScoped;
       return { integrations: filtered, storageMode: 'postgres' };
     }
     if (isTableMissingError(error)) {
@@ -460,16 +497,20 @@ export async function listTeacherIntegrations(filter?: {
   }
 
   const fb = await readFallback();
+  const academyScoped = targetAcademyId
+    ? fb.data.integrations.filter((i) => isSameAcademy(i.academyId, targetAcademyId))
+    : fb.data.integrations;
   const filtered =
     filter?.teacherId || filter?.teacherEmail
-      ? fb.data.integrations.filter((i) =>
+      ? academyScoped.filter((i) =>
           matchesOwner(i.teacherId, i.teacherEmail, filter.teacherId, filter.teacherEmail)
         )
-      : fb.data.integrations;
+      : academyScoped;
   return { integrations: filtered, storageMode: fb.mode };
 }
 
 export async function upsertTeacherIntegration(input: {
+  academyId?: string;
   teacherId: string;
   teacherEmail: string;
   teacherName: string;
@@ -487,6 +528,7 @@ export async function upsertTeacherIntegration(input: {
   lastSyncedAt?: string | null;
 }): Promise<TeacherIntegrationRecord> {
   const now = new Date().toISOString();
+  const effectiveAcademyId = resolveEffectiveAcademyId(input.academyId);
   const accessTokenEnc = encryptSecret(input.accessToken);
   const refreshTokenEnc =
     typeof input.refreshToken === 'string' && input.refreshToken
@@ -495,6 +537,7 @@ export async function upsertTeacherIntegration(input: {
 
   if (shouldTryPostgres()) {
     const rowPayload: Record<string, any> = {
+      academy_id: effectiveAcademyId,
       teacher_id: input.teacherId,
       teacher_email: input.teacherEmail.toLowerCase(),
       teacher_name: input.teacherName,
@@ -513,11 +556,23 @@ export async function upsertTeacherIntegration(input: {
     if (input.webhookExpiresAt !== undefined) rowPayload.webhook_expires_at = input.webhookExpiresAt;
     if (input.lastSyncedAt !== undefined) rowPayload.last_synced_at = input.lastSyncedAt;
 
-    const { data, error } = await supabaseServer
+    let { data, error } = await supabaseServer
       .from('teacher_integrations')
       .upsert(rowPayload, { onConflict: 'teacher_id,provider' })
       .select('*')
       .single();
+
+    if (isMissingAcademyIdColumn(error) && effectiveAcademyId === DEFAULT_ACADEMY_ID) {
+      const { academy_id: _omit, ...legacyRow } = rowPayload;
+      void _omit;
+      const legacy = await supabaseServer
+        .from('teacher_integrations')
+        .upsert(legacyRow, { onConflict: 'teacher_id,provider' })
+        .select('*')
+        .single();
+      data = legacy.data;
+      error = legacy.error;
+    }
 
     if (!error && data) {
       return mapPgIntegration(data);
@@ -535,6 +590,7 @@ export async function upsertTeacherIntegration(input: {
     const prev = idx >= 0 ? fb.data.integrations[idx] : null;
     const saved: TeacherIntegrationRecord = {
       id: prev?.id || crypto.randomUUID(),
+      academyId: effectiveAcademyId,
       teacherId: input.teacherId,
       teacherEmail: input.teacherEmail.toLowerCase(),
       teacherName: input.teacherName,
@@ -626,14 +682,32 @@ export async function updateIntegrationSyncMeta(
 export async function disconnectTeacherIntegration(
   teacherId: string,
   teacherEmail: string,
-  provider: MeetingProvider
+  provider: MeetingProvider,
+  academyId?: string
 ): Promise<boolean> {
+  const targetAcademyId = academyId ? resolveEffectiveAcademyId(academyId) : undefined;
   if (shouldTryPostgres()) {
-    const { error } = await supabaseServer
+    let query = supabaseServer
       .from('teacher_integrations')
       .delete()
       .eq('teacher_id', teacherId)
       .eq('provider', provider);
+    if (targetAcademyId) {
+      query = query.eq('academy_id', targetAcademyId);
+    }
+    let { error } = await query;
+    if (isMissingAcademyIdColumn(error)) {
+      if (!targetAcademyId || targetAcademyId === DEFAULT_ACADEMY_ID) {
+        const legacy = await supabaseServer
+          .from('teacher_integrations')
+          .delete()
+          .eq('teacher_id', teacherId)
+          .eq('provider', provider);
+        error = legacy.error;
+      } else {
+        return false;
+      }
+    }
     if (!error) return true;
     if (isTableMissingError(error)) markPostgresTablesMissing();
   }
@@ -644,6 +718,7 @@ export async function disconnectTeacherIntegration(
       (i) =>
         !(
           i.provider === provider &&
+          (!targetAcademyId || isSameAcademy(i.academyId, targetAcademyId)) &&
           matchesOwner(i.teacherId, i.teacherEmail, teacherId, teacherEmail)
         )
     );
@@ -688,16 +763,34 @@ export async function listMeetingsForStaff(session: {
   userId: string;
   email: string;
   role: 'teacher' | 'admin';
+  academyId: string;
 }): Promise<{ meetings: StaffOnlineMeetingDTO[]; storageMode: OnlineClassesStorageMode }> {
+  const sessionAcademyId = resolveEffectiveAcademyId(session.academyId);
   if (shouldTryPostgres()) {
-    const { data: meetingRows, error: mErr } = await supabaseServer
+    let { data: meetingRows, error: mErr } = await supabaseServer
       .from('online_meetings')
       .select('*')
+      .eq('academy_id', sessionAcademyId)
       .order('start_time', { ascending: true });
+
+    if (isMissingAcademyIdColumn(mErr)) {
+      if (sessionAcademyId === DEFAULT_ACADEMY_ID) {
+        const legacy = await supabaseServer
+          .from('online_meetings')
+          .select('*')
+          .order('start_time', { ascending: true });
+        meetingRows = legacy.data;
+        mErr = legacy.error;
+      } else {
+        meetingRows = [];
+        mErr = null;
+      }
+    }
 
     if (!mErr && Array.isArray(meetingRows)) {
       const mappedMeetings = meetingRows
         .map(mapPgMeeting)
+        .filter((m) => isSameAcademy(m.academyId, sessionAcademyId))
         .filter((m) =>
           session.role === 'admin'
             ? true
@@ -730,6 +823,7 @@ export async function listMeetingsForStaff(session: {
 
   const fb = await readFallback();
   const visible = fb.data.meetings
+    .filter((m) => isSameAcademy(m.academyId, sessionAcademyId))
     .filter((m) =>
       session.role === 'admin'
         ? true
@@ -747,15 +841,17 @@ export async function listMeetingsForStaff(session: {
 }
 
 /**
- * Returns ONLY meetings explicitly shared with the given student (direct or via batch).
+ * Returns ONLY meetings explicitly shared with the given student (direct or via batch) within the same academy.
  * Strictly omits host_url and never calls decryptSecret().
  */
 export async function listMeetingsForStudent(studentIdentity: {
   userId: string;
   email: string;
+  academyId: string;
   studentCode?: string;
   batch?: string;
 }): Promise<{ meetings: StudentOnlineMeetingDTO[]; storageMode: OnlineClassesStorageMode }> {
+  const sessionAcademyId = resolveEffectiveAcademyId(studentIdentity.academyId);
   const projectStudentMeeting = (
     m: StoredMeetingRow,
     viaBatch?: string
@@ -777,13 +873,31 @@ export async function listMeetingsForStudent(studentIdentity: {
 
   if (shouldTryPostgres()) {
     // Explicit column list — host_url is NEVER selected for student queries
-    const { data: meetingRows, error: mErr } = await supabaseServer
+    let { data: meetingRows, error: mErr } = await supabaseServer
       .from('online_meetings')
       .select(
-        'id, teacher_id, teacher_email, teacher_name, provider, external_meeting_id, title, description, start_time, end_time, duration_minutes, timezone, join_url, status, source, synced_at, created_at, updated_at'
+        'id, academy_id, teacher_id, teacher_email, teacher_name, provider, external_meeting_id, title, description, start_time, end_time, duration_minutes, timezone, join_url, status, source, synced_at, created_at, updated_at'
       )
+      .eq('academy_id', sessionAcademyId)
       .neq('status', 'cancelled')
       .order('start_time', { ascending: true });
+
+    if (isMissingAcademyIdColumn(mErr)) {
+      if (sessionAcademyId === DEFAULT_ACADEMY_ID) {
+        const legacy = await supabaseServer
+          .from('online_meetings')
+          .select(
+            'id, teacher_id, teacher_email, teacher_name, provider, external_meeting_id, title, description, start_time, end_time, duration_minutes, timezone, join_url, status, source, synced_at, created_at, updated_at'
+          )
+          .neq('status', 'cancelled')
+          .order('start_time', { ascending: true });
+        meetingRows = legacy.data as typeof meetingRows;
+        mErr = legacy.error;
+      } else {
+        meetingRows = [];
+        mErr = null;
+      }
+    }
 
     if (!mErr && Array.isArray(meetingRows)) {
       const ids = meetingRows.map((r) => String(r.id));
@@ -806,6 +920,7 @@ export async function listMeetingsForStudent(studentIdentity: {
       const result: StudentOnlineMeetingDTO[] = [];
       for (const raw of meetingRows) {
         const m = mapPgMeeting(raw);
+        if (!isSameAcademy(m.academyId, sessionAcademyId)) continue;
         const match = matchStudentParticipant(
           participantsByMeeting.get(m.id) || [],
           studentIdentity
@@ -821,7 +936,7 @@ export async function listMeetingsForStudent(studentIdentity: {
 
   const fb = await readFallback();
   const sorted = [...fb.data.meetings]
-    .filter((m) => m.status !== 'cancelled')
+    .filter((m) => m.status !== 'cancelled' && isSameAcademy(m.academyId, sessionAcademyId))
     .sort((a, b) => Date.parse(a.startTime) - Date.parse(b.startTime));
 
   const result: StudentOnlineMeetingDTO[] = [];
@@ -836,6 +951,7 @@ export async function listMeetingsForStudent(studentIdentity: {
 }
 
 export async function createOrUpsertMeeting(input: {
+  academyId?: string;
   teacherId: string;
   teacherEmail: string;
   teacherName: string;
@@ -857,6 +973,7 @@ export async function createOrUpsertMeeting(input: {
   replaceParticipantsOnConflict?: boolean;
 }): Promise<StaffOnlineMeetingDTO> {
   const now = new Date().toISOString();
+  const effectiveAcademyId = resolveEffectiveAcademyId(input.academyId);
   const hostUrlEnc =
     typeof input.hostUrl === 'string' && input.hostUrl.trim()
       ? encryptSecret(input.hostUrl.trim())
@@ -864,6 +981,7 @@ export async function createOrUpsertMeeting(input: {
 
   if (shouldTryPostgres()) {
     const upsertRow: Record<string, any> = {
+      academy_id: effectiveAcademyId,
       teacher_id: input.teacherId,
       teacher_email: input.teacherEmail.toLowerCase(),
       teacher_name: input.teacherName,
@@ -883,11 +1001,23 @@ export async function createOrUpsertMeeting(input: {
     };
     if (hostUrlEnc !== null) upsertRow.host_url = hostUrlEnc;
 
-    const { data: savedRow, error: mErr } = await supabaseServer
+    let { data: savedRow, error: mErr } = await supabaseServer
       .from('online_meetings')
       .upsert(upsertRow, { onConflict: 'teacher_id,provider,external_meeting_id' })
       .select('*')
       .single();
+
+    if (isMissingAcademyIdColumn(mErr) && effectiveAcademyId === DEFAULT_ACADEMY_ID) {
+      const { academy_id: _omit, ...legacyRow } = upsertRow;
+      void _omit;
+      const legacy = await supabaseServer
+        .from('online_meetings')
+        .upsert(legacyRow, { onConflict: 'teacher_id,provider,external_meeting_id' })
+        .select('*')
+        .single();
+      savedRow = legacy.data;
+      mErr = legacy.error;
+    }
 
     if (!mErr && savedRow) {
       const meeting = mapPgMeeting(savedRow);
@@ -942,6 +1072,7 @@ export async function createOrUpsertMeeting(input: {
     const prev = idx >= 0 ? fb.data.meetings[idx] : null;
     const saved: StoredMeetingRow = {
       id: prev?.id || crypto.randomUUID(),
+      academyId: effectiveAcademyId,
       teacherId: input.teacherId,
       teacherEmail: input.teacherEmail.toLowerCase(),
       teacherName: input.teacherName,
@@ -995,7 +1126,7 @@ export async function createOrUpsertMeeting(input: {
 
 export async function updateMeetingById(
   id: string,
-  session: { userId: string; email: string; role: 'teacher' | 'admin' },
+  session: { userId: string; email: string; role: 'teacher' | 'admin'; academyId: string },
   patch: {
     title?: string;
     description?: string;
@@ -1012,6 +1143,7 @@ export async function updateMeetingById(
   }
 ): Promise<{ status: 'ok'; meeting: StaffOnlineMeetingDTO } | { status: 'not_found' | 'forbidden' }> {
   const now = new Date().toISOString();
+  const sessionAcademyId = resolveEffectiveAcademyId(session.academyId);
 
   if (shouldTryPostgres()) {
     const { data: existingRaw, error: getErr } = await supabaseServer
@@ -1023,6 +1155,9 @@ export async function updateMeetingById(
     if (!getErr) {
       if (!existingRaw) return { status: 'not_found' };
       const existing = mapPgMeeting(existingRaw);
+      if (!isSameAcademy(existing.academyId, sessionAcademyId)) {
+        return { status: 'forbidden' };
+      }
       if (
         session.role !== 'admin' &&
         !matchesOwner(existing.teacherId, existing.teacherEmail, session.userId, session.email)
@@ -1100,6 +1235,9 @@ export async function updateMeetingById(
     const idx = fb.data.meetings.findIndex((m) => m.id === id);
     if (idx === -1) return { status: 'not_found' as const };
     const existing = fb.data.meetings[idx];
+    if (!isSameAcademy(existing.academyId, sessionAcademyId)) {
+      return { status: 'forbidden' as const };
+    }
     if (
       session.role !== 'admin' &&
       !matchesOwner(existing.teacherId, existing.teacherEmail, session.userId, session.email)
@@ -1159,17 +1297,34 @@ export async function updateMeetingById(
 
 export async function deleteMeetingById(
   id: string,
-  session: { userId: string; email: string; role: 'teacher' | 'admin' }
+  session: { userId: string; email: string; role: 'teacher' | 'admin'; academyId: string }
 ): Promise<'ok' | 'not_found' | 'forbidden'> {
+  const sessionAcademyId = resolveEffectiveAcademyId(session.academyId);
   if (shouldTryPostgres()) {
-    const { data: existingRaw, error: getErr } = await supabaseServer
+    let { data: existingRaw, error: getErr } = await supabaseServer
       .from('online_meetings')
-      .select('id, teacher_id, teacher_email')
+      .select('id, academy_id, teacher_id, teacher_email')
       .eq('id', id)
       .maybeSingle();
 
+    if (isMissingAcademyIdColumn(getErr)) {
+      if (sessionAcademyId !== DEFAULT_ACADEMY_ID) {
+        return 'forbidden';
+      }
+      const legacy = await supabaseServer
+        .from('online_meetings')
+        .select('id, teacher_id, teacher_email')
+        .eq('id', id)
+        .maybeSingle();
+      existingRaw = legacy.data as typeof existingRaw;
+      getErr = legacy.error;
+    }
+
     if (!getErr) {
       if (!existingRaw) return 'not_found';
+      if (!isSameAcademy((existingRaw as { academy_id?: string | null }).academy_id, sessionAcademyId)) {
+        return 'forbidden';
+      }
       if (
         session.role !== 'admin' &&
         !matchesOwner(
@@ -1191,6 +1346,9 @@ export async function deleteMeetingById(
     const fb = await readFallback();
     const existing = fb.data.meetings.find((m) => m.id === id);
     if (!existing) return 'not_found' as const;
+    if (!isSameAcademy(existing.academyId, sessionAcademyId)) {
+      return 'forbidden' as const;
+    }
     if (
       session.role !== 'admin' &&
       !matchesOwner(existing.teacherId, existing.teacherEmail, session.userId, session.email)
