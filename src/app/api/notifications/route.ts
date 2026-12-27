@@ -2,6 +2,11 @@ import { NextRequest, NextResponse } from 'next/server';
 import { readPrivateJson, writePrivateJson } from '@/lib/security/privateStorage';
 import { getSessionFromRequest } from '@/lib/security/session';
 import { safeErrorResponse } from '@/lib/security/errorHandler';
+import {
+  DEFAULT_ACADEMY_ID,
+  resolveAcademyBySlugOrId,
+  resolveSessionAcademyId,
+} from '@/lib/tenantContext';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,8 +19,29 @@ export interface CloudNotificationRecord {
   createdAt: string;
 }
 
-const STORAGE_PATH = 'system/fuzion-notifications.json';
+const DEFAULT_STORAGE_PATH = 'system/fuzion-notifications.json';
 const CACHE_TTL_MS = 15_000;
+
+function getStoragePath(academyId: string): string {
+  if (!academyId || academyId === DEFAULT_ACADEMY_ID) {
+    return DEFAULT_STORAGE_PATH;
+  }
+  const safeId = academyId.replace(/[^a-zA-Z0-9_-]/g, '');
+  return `academies/${safeId}/notifications.json`;
+}
+
+async function resolveNotificationAcademyId(req: NextRequest): Promise<string> {
+  const session = getSessionFromRequest(req);
+  if (session) {
+    return resolveSessionAcademyId(session);
+  }
+  const academySlug = req.nextUrl.searchParams.get('academy')?.trim();
+  if (academySlug) {
+    const resolved = await resolveAcademyBySlugOrId({ academySlug });
+    return resolved.academyId;
+  }
+  return DEFAULT_ACADEMY_ID;
+}
 
 const DEFAULT_NOTIFICATIONS: CloudNotificationRecord[] = [
   {
@@ -48,10 +74,16 @@ const DEFAULT_NOTIFICATIONS: CloudNotificationRecord[] = [
 ];
 
 const globalForNotifs = globalThis as unknown as {
-  __fuzionNotifs?: CloudNotificationRecord[];
-  __fuzionNotifsAt?: number;
+  __fuzionNotifsByAcademy?: Map<string, { items: CloudNotificationRecord[]; at: number }>;
   __fuzionNotifsLock?: Promise<void>;
 };
+
+function getCacheMap(): Map<string, { items: CloudNotificationRecord[]; at: number }> {
+  if (!globalForNotifs.__fuzionNotifsByAcademy) {
+    globalForNotifs.__fuzionNotifsByAcademy = new Map();
+  }
+  return globalForNotifs.__fuzionNotifsByAcademy;
+}
 
 async function withLock<T>(fn: () => Promise<T>): Promise<T> {
   const prev = globalForNotifs.__fuzionNotifsLock ?? Promise.resolve();
@@ -69,43 +101,54 @@ async function withLock<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 async function readNotifications(
+  academyId: string,
   force = false,
   failOnError = false
 ): Promise<CloudNotificationRecord[]> {
-  if (
-    !force &&
-    Array.isArray(globalForNotifs.__fuzionNotifs) &&
-    Date.now() - (globalForNotifs.__fuzionNotifsAt ?? 0) < CACHE_TTL_MS
-  ) {
-    return globalForNotifs.__fuzionNotifs;
+  const key = academyId || DEFAULT_ACADEMY_ID;
+  const isDefault = key === DEFAULT_ACADEMY_ID;
+  const cache = getCacheMap();
+  const cached = cache.get(key);
+
+  if (!force && cached && Date.now() - cached.at < CACHE_TTL_MS) {
+    return cached.items;
   }
 
-  const res = await readPrivateJson<{ notifications?: CloudNotificationRecord[] }>(STORAGE_PATH);
+  const res = await readPrivateJson<{ notifications?: CloudNotificationRecord[] }>(
+    getStoragePath(key)
+  );
   if (res.ok && Array.isArray(res.data?.notifications)) {
-    globalForNotifs.__fuzionNotifs = res.data.notifications;
-    globalForNotifs.__fuzionNotifsAt = Date.now();
+    cache.set(key, { items: res.data.notifications, at: Date.now() });
     return res.data.notifications;
   }
   if (!res.ok && res.notFound) {
-    await writeNotifications(DEFAULT_NOTIFICATIONS);
-    return DEFAULT_NOTIFICATIONS;
+    if (isDefault) {
+      await writeNotifications(key, DEFAULT_NOTIFICATIONS);
+      return DEFAULT_NOTIFICATIONS;
+    }
+    cache.set(key, { items: [], at: Date.now() });
+    return [];
   }
   if (!res.ok && failOnError) {
     throw new Error(res.error || 'Failed to read notifications registry');
   }
 
-  if (Array.isArray(globalForNotifs.__fuzionNotifs)) {
-    return globalForNotifs.__fuzionNotifs;
+  if (cached) {
+    return cached.items;
   }
-  globalForNotifs.__fuzionNotifs = DEFAULT_NOTIFICATIONS;
-  return DEFAULT_NOTIFICATIONS;
+  const fallback = isDefault ? DEFAULT_NOTIFICATIONS : [];
+  cache.set(key, { items: fallback, at: Date.now() });
+  return fallback;
 }
 
-async function writeNotifications(list: CloudNotificationRecord[]): Promise<boolean> {
-  const res = await writePrivateJson(STORAGE_PATH, { notifications: list });
+async function writeNotifications(
+  academyId: string,
+  list: CloudNotificationRecord[]
+): Promise<boolean> {
+  const key = academyId || DEFAULT_ACADEMY_ID;
+  const res = await writePrivateJson(getStoragePath(key), { notifications: list });
   if (res.ok) {
-    globalForNotifs.__fuzionNotifs = list;
-    globalForNotifs.__fuzionNotifsAt = Date.now();
+    getCacheMap().set(key, { items: list, at: Date.now() });
     return true;
   }
   return false;
@@ -120,9 +163,10 @@ function isAuthorizedStaff(req: NextRequest) {
   return { ok: true as const, session };
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
-    const notifications = await readNotifications();
+    const academyId = await resolveNotificationAcademyId(req);
+    const notifications = await readNotifications(academyId);
     return NextResponse.json(
       { notifications },
       { headers: { 'Cache-Control': 'no-store, max-age=0' } }
@@ -138,6 +182,7 @@ export async function POST(req: NextRequest) {
     if (!auth.ok) {
       return NextResponse.json({ error: auth.error }, { status: auth.status });
     }
+    const academyId = resolveSessionAcademyId(auth.session);
 
     const body = await req.json().catch(() => null);
     const title = typeof body?.title === 'string' ? body.title.trim().slice(0, 140) : '';
@@ -155,7 +200,7 @@ export async function POST(req: NextRequest) {
     }
 
     const created = await withLock(async () => {
-      const existing = await readNotifications(true, true);
+      const existing = await readNotifications(academyId, true, true);
       const item: CloudNotificationRecord = {
         id: `notif-${Date.now()}`,
         title,
@@ -168,7 +213,7 @@ export async function POST(req: NextRequest) {
         }),
       };
       const updated = [item, ...existing];
-      await writeNotifications(updated);
+      await writeNotifications(academyId, updated);
       return { item, notifications: updated };
     });
 
@@ -184,6 +229,7 @@ export async function PATCH(req: NextRequest) {
     if (!auth.ok) {
       return NextResponse.json({ error: auth.error }, { status: auth.status });
     }
+    const academyId = resolveSessionAcademyId(auth.session);
 
     const body = await req.json().catch(() => null);
     const id = typeof body?.id === 'string' ? body.id.trim() : '';
@@ -192,7 +238,7 @@ export async function PATCH(req: NextRequest) {
     }
 
     const result = await withLock(async () => {
-      const existing = await readNotifications(true, true);
+      const existing = await readNotifications(academyId, true, true);
       const idx = existing.findIndex((n) => n.id === id);
       if (idx < 0) return null;
 
@@ -213,7 +259,7 @@ export async function PATCH(req: NextRequest) {
       };
       const updated = [...existing];
       updated[idx] = next;
-      await writeNotifications(updated);
+      await writeNotifications(academyId, updated);
       return { item: next, notifications: updated };
     });
 
@@ -233,6 +279,7 @@ export async function DELETE(req: NextRequest) {
     if (!auth.ok) {
       return NextResponse.json({ error: auth.error }, { status: auth.status });
     }
+    const academyId = resolveSessionAcademyId(auth.session);
 
     const id = req.nextUrl.searchParams.get('id')?.trim() || '';
     if (!id) {
@@ -240,9 +287,9 @@ export async function DELETE(req: NextRequest) {
     }
 
     const notifications = await withLock(async () => {
-      const existing = await readNotifications(true, true);
+      const existing = await readNotifications(academyId, true, true);
       const filtered = existing.filter((n) => n.id !== id);
-      await writeNotifications(filtered);
+      await writeNotifications(academyId, filtered);
       return filtered;
     });
 

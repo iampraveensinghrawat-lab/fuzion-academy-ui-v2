@@ -4,7 +4,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { useAppStore, NotificationItem } from '@/lib/store';
 import { useAuthStore } from '@/lib/authStore';
-import { ACADEMY_CONFIG } from '@/lib/academyConfig';
+import { useTenantBranding } from '@/lib/useTenantBranding';
 import {
   Bell,
   Check,
@@ -28,24 +28,28 @@ export default function NotificationBell() {
     markNotificationRead,
     markAllNotificationsRead,
     deleteNotification,
-    currentRole,
   } = useAppStore();
   const { currentUser } = useAuthStore();
+  const brand = useTenantBranding();
+  const readStorageKey = `${READ_STORAGE_KEY}:${brand.slug || 'default'}`;
 
   const [isOpen, setIsOpen] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
   const [filterMode, setFilterMode] = useState<'all' | 'online' | 'offline'>('all');
   const [showPostForm, setShowPostForm] = useState(false);
   const [cloudNotifications, setCloudNotifications] = useState<NotificationItem[] | null>(null);
-  const [readIds, setReadIds] = useState<string[]>(() => {
-    if (typeof window === 'undefined') return [];
+  const [readIds, setReadIds] = useState<string[]>([]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
     try {
-      const raw = window.localStorage.getItem(READ_STORAGE_KEY);
-      return raw ? (JSON.parse(raw) as string[]) : [];
+      const raw = window.localStorage.getItem(readStorageKey);
+      const parsed = raw ? JSON.parse(raw) : [];
+      setReadIds(Array.isArray(parsed) ? parsed.map(String) : []);
     } catch {
-      return [];
+      setReadIds([]);
     }
-  });
+  }, [readStorageKey]);
 
   // New notification form state
   const [title, setTitle] = useState('');
@@ -70,9 +74,16 @@ export default function NotificationBell() {
     currentUser?.role === 'admin';
 
   useEffect(() => {
+    setCloudNotifications(null);
+  }, [brand.slug]);
+
+  useEffect(() => {
     let active = true;
     const load = () => {
-      fetch(`/api/notifications?t=${Date.now()}`, { cache: 'no-store' })
+      fetch(
+        `/api/notifications?academy=${encodeURIComponent(brand.slug)}&t=${Date.now()}`,
+        { cache: 'no-store', credentials: 'include' }
+      )
         .then((res) => (res.ok ? res.json() : null))
         .then((data) => {
           if (!active || !data || !Array.isArray(data.notifications)) return;
@@ -84,9 +95,10 @@ export default function NotificationBell() {
     return () => {
       active = false;
     };
-  }, [isOpen]);
+  }, [isOpen, brand.slug]);
 
-  const rawNotifications = cloudNotifications ?? storeNotifications;
+  const rawNotifications =
+    cloudNotifications ?? (brand.isDefault ? storeNotifications : []);
   const readSet = new Set(readIds);
   const notifications: NotificationItem[] = rawNotifications.map((n) => ({
     ...n,
@@ -99,7 +111,7 @@ export default function NotificationBell() {
     setReadIds(ids);
     if (typeof window !== 'undefined') {
       try {
-        window.localStorage.setItem(READ_STORAGE_KEY, JSON.stringify(ids));
+        window.localStorage.setItem(readStorageKey, JSON.stringify(ids));
       } catch {}
     }
   };
@@ -179,7 +191,9 @@ export default function NotificationBell() {
       }
     } catch {}
 
-    addNotification(payload);
+    if (brand.isDefault) {
+      addNotification(payload);
+    }
     toast.success('Batch update published to notifications!');
     setTitle('');
     setTiming('');
@@ -506,14 +520,23 @@ export default function NotificationBell() {
             <span style={{ color: 'var(--fernly-text-muted, #646D67)' }}>
               Need batch admission details?
             </span>
-            <a
-              href={ACADEMY_CONFIG.helplineTel}
-              className="inline-flex items-center gap-1.5 font-bold hover:opacity-80 transition-opacity"
-              style={{ color: 'var(--accent, #0F5132)' }}
-            >
-              <Phone className="w-3.5 h-3.5" />
-              <span>{ACADEMY_CONFIG.helpline}</span>
-            </a>
+            {brand.helpline ? (
+              <a
+                href={brand.helplineTel || `tel:${brand.helpline}`}
+                className="inline-flex items-center gap-1.5 font-bold hover:opacity-80 transition-opacity"
+                style={{ color: 'var(--accent, #0F5132)' }}
+              >
+                <Phone className="w-3.5 h-3.5" />
+                <span>{brand.helpline}</span>
+              </a>
+            ) : (
+              <span
+                className="font-bold truncate"
+                style={{ color: 'var(--accent, #0F5132)' }}
+              >
+                {brand.name}
+              </span>
+            )}
           </div>
     </>
   );

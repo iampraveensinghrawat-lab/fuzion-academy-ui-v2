@@ -4,6 +4,11 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import FernlyShell, { FernlyCustomNavItem } from '@/components/FernlyShell';
+import CrmAlertBell, {
+  CRM_NOTIFICATION_PREFS,
+  CRM_NOTIF_PREFS_EVENT,
+  CRM_NOTIF_PREFS_STORAGE_KEY,
+} from '@/components/crm/CrmAlertBell';
 import { useTenantBranding, withAcademyParam, type TenantBrand } from '@/lib/useTenantBranding';
 import { useModalEscape } from '@/lib/useModalEscape';
 import {
@@ -1085,6 +1090,124 @@ export default function CrmDashboardPage() {
       customNavItems={customNavItems}
       activeCustomNavId={activeNav}
       onCustomNavSelect={(id) => setActiveNav(id as CrmSection)}
+      customNotificationBell={
+        <CrmAlertBell
+          enquiries={enquiries}
+          brand={brand}
+          onNavigate={(section, searchTerm) => {
+            setActiveNav(section);
+            if (searchTerm !== undefined) setSearchQuery(searchTerm);
+          }}
+          onNewEnquiry={openCreateEnquiryModal}
+        />
+      }
+      customNotificationPrefs={CRM_NOTIFICATION_PREFS}
+      notificationStorageKey={CRM_NOTIF_PREFS_STORAGE_KEY}
+      notificationUpdateEvent={CRM_NOTIF_PREFS_EVENT}
+      customProfilePanel={
+        <div
+          className="rounded-2xl border p-6 space-y-5"
+          style={{
+            backgroundColor: 'var(--fernly-surface)',
+            borderColor: 'var(--fernly-border)',
+          }}
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-center gap-4 min-w-0">
+              <div
+                className="w-14 h-14 rounded-2xl flex items-center justify-center font-extrabold text-lg shrink-0"
+                style={{
+                  backgroundColor: 'var(--fernly-accent-soft)',
+                  color: 'var(--fernly-accent-text)',
+                }}
+              >
+                {(counselor?.name || 'AC')
+                  .split(/\s+/)
+                  .map((w) => w[0])
+                  .join('')
+                  .slice(0, 2)
+                  .toUpperCase()}
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h2 className="text-lg font-extrabold tracking-tight truncate">
+                    {counselor?.name || 'Admissions Counselor'}
+                  </h2>
+                  <span
+                    className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider"
+                    style={{
+                      backgroundColor: 'var(--fernly-accent-soft)',
+                      color: 'var(--fernly-accent-text)',
+                    }}
+                  >
+                    {isAdmin ? 'CRM Administrator' : 'Admissions Counselor'}
+                  </span>
+                </div>
+                <p className="text-xs mt-0.5 truncate" style={{ color: 'var(--fernly-text-muted)' }}>
+                  {counselor?.email || 'Verified CRM Session'}
+                </p>
+                <p className="text-xs mt-0.5 truncate" style={{ color: 'var(--fernly-text-muted)' }}>
+                  {brand.name}
+                  {brand.helpline ? ` • Helpline ${brand.helpline}` : ''}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setActiveNav('kanban')}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border text-xs font-semibold cursor-pointer"
+                style={{ borderColor: 'var(--fernly-border)' }}
+              >
+                <Kanban className="w-3.5 h-3.5" />
+                <span>Kanban Pipeline</span>
+              </button>
+              <button
+                type="button"
+                onClick={openCreateEnquiryModal}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold text-white cursor-pointer"
+                style={{ backgroundColor: 'var(--fernly-accent)' }}
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>New Enquiry</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleSignOut}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border text-xs font-semibold text-rose-600 dark:text-rose-400 cursor-pointer"
+                style={{ borderColor: 'var(--fernly-border)' }}
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span>Sign Out</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
+            {[
+              { label: 'Total Leads', value: String(metrics.total) },
+              { label: 'Hot Active', value: String(metrics.hotActiveCount) },
+              { label: 'Enrolled', value: String(metrics.enrolled) },
+              { label: 'Conversion Rate', value: `${metrics.conversionRate}%` },
+            ].map((stat) => (
+              <div
+                key={stat.label}
+                className="rounded-xl border p-3.5"
+                style={{
+                  backgroundColor: 'var(--fernly-canvas)',
+                  borderColor: 'var(--fernly-border)',
+                }}
+              >
+                <p className="text-[11px]" style={{ color: 'var(--fernly-text-muted)' }}>
+                  {stat.label}
+                </p>
+                <p className="text-sm font-extrabold mt-0.5">{stat.value}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      }
       customUserBadge={
         counselor
           ? {

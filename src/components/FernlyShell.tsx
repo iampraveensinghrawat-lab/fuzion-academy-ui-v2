@@ -115,7 +115,7 @@ const ACADEMY_FAQS = [
   },
   {
     q: 'How do XP, streaks, and 200+ Games work?',
-    a: 'Every completed game, speaking session, and homework task awards XP. Maintain your daily streak to climb the Fuzion Academy Leaderboard and unlock certificates.',
+    a: 'Every completed game, speaking session, and homework task awards XP. Maintain your daily streak to climb your academy Leaderboard and unlock certificates.',
   },
   {
     q: 'Where can I download Study Library PDFs?',
@@ -1049,7 +1049,10 @@ export default function FernlyShell({
                 <span className="text-white">{promoCard?.badge || 'Live Hybrid Batches'}</span>
               </div>
               <p className="text-[11px] text-zinc-300 leading-snug">
-                {promoCard?.description || 'Pratap Vihar, Ghaziabad & Interactive Online Classes.'}
+                {promoCard?.description ||
+                  (brand.location
+                    ? `${brand.location} & Interactive Online Classes.`
+                    : `${brand.name} Interactive Online & Hybrid Classes.`)}
               </p>
               {promoCard?.onCtaClick ? (
                 <button
@@ -1821,7 +1824,9 @@ export default function FernlyShell({
                       {
                         key: 'batchAnnouncements',
                         title: 'Live Hybrid Batch Updates',
-                        desc: 'Schedule updates for Pratap Vihar offline & online batches.',
+                        desc: brand.location
+                          ? `Schedule updates for ${brand.location} offline & online batches.`
+                          : `Schedule updates for ${brand.name} offline & online batches.`,
                       },
                       ...(FEATURE_FLAGS.SPEAKING_LAB_ENABLED && brand.features.aiSpeakingCoach
                         ? [
