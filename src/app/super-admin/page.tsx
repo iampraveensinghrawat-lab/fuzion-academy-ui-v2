@@ -680,7 +680,6 @@ export default function SuperAdminPage() {
       { id: 'plans', label: 'Plans & Billing', icon: CreditCard },
       { id: 'audit', label: 'Audit Logs', icon: ShieldAlert },
       { id: 'onboard', label: 'Onboard Center', icon: Plus, pill: 'New' },
-      { id: 'demo', label: 'Tenant #1 Demo', icon: Globe },
     ],
     [summary]
   );
@@ -688,10 +687,6 @@ export default function SuperAdminPage() {
   const handleNavSelect = (id: string) => {
     if (id === 'onboard') {
       openCreateDrawer();
-      return;
-    }
-    if (id === 'demo') {
-      window.open('/c/fuzion-academy', '_blank', 'noopener,noreferrer');
       return;
     }
     setActiveSection(id as SuperAdminFilter);
