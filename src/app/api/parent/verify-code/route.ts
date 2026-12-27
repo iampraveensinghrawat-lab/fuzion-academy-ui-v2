@@ -7,6 +7,8 @@ import {
   recordAuthAttempt,
 } from '@/lib/security/rateLimit';
 import { safeErrorResponse } from '@/lib/security/errorHandler';
+import { isValidStudentCode } from '@/lib/academyUserIds';
+import { isSameAcademy, resolveSessionAcademyId } from '@/lib/tenantContext';
 
 export const dynamic = 'force-dynamic';
 
@@ -46,16 +48,20 @@ export async function GET(req: NextRequest) {
     }
 
     const rawCode = req.nextUrl.searchParams.get('code')?.trim().toUpperCase() || '';
-    if (!rawCode || !/^FA-STU-\d{2,8}$/.test(rawCode)) {
+    if (!rawCode || !isValidStudentCode(rawCode)) {
       return NextResponse.json(
-        { valid: false, error: 'Please enter a valid Student ID Code (e.g. FA-STU-107).' },
+        { valid: false, error: 'Please enter a valid Student ID Code (e.g. WA-STU_101 or FA-STU-101).' },
         { status: 400 }
       );
     }
 
+    const sessionAcademyId = resolveSessionAcademyId(session);
     const cloud = await getCloudRegistry();
     const matched = cloud.users.find(
-      (u) => u.role === 'student' && u.studentCode?.trim().toUpperCase() === rawCode
+      (u) =>
+        u.role === 'student' &&
+        isSameAcademy(u.academyId, sessionAcademyId) &&
+        u.studentCode?.trim().toUpperCase() === rawCode
     );
 
     if (!matched) {

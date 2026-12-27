@@ -29,6 +29,7 @@ import {
   ClipboardCheck,
   Sparkles,
   Video,
+  Copy,
 } from 'lucide-react';
 
 function TabLoadingSkeleton() {
@@ -376,9 +377,30 @@ export default function TeacherDashboardPage() {
               {/* Top Header */}
               <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
                 <div>
-                  <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[var(--fernly-text)]">
-                    Teacher Dashboard
-                  </h1>
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[var(--fernly-text)]">
+                      Teacher Dashboard
+                    </h1>
+                    {currentUser?.teacherCode && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (currentUser.teacherCode) {
+                            navigator.clipboard?.writeText(currentUser.teacherCode).catch(() => {});
+                          }
+                        }}
+                        title="Copy Teacher ID"
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold font-mono cursor-pointer"
+                        style={{
+                          backgroundColor: 'var(--fernly-accent-soft)',
+                          color: 'var(--fernly-accent-text)',
+                        }}
+                      >
+                        <span>{currentUser.teacherCode}</span>
+                        <Copy className="w-3 h-3" />
+                      </button>
+                    )}
+                  </div>
                   <p className="mt-1 text-sm text-[var(--fernly-text-muted)]">
                     Welcome back, <span className="font-semibold text-[var(--fernly-text)]">{firstName}</span> — live classroom metrics, attendance, games &amp; PDFs.
                   </p>

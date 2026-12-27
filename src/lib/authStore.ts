@@ -2,6 +2,30 @@ import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import { useAppStore } from './store';
 
+export const CLIENT_STUDENT_CODE_RE = /^(?:[A-Z0-9]{2,12}-STU_\d{2,8}|FA-STU-\d{2,8})$/;
+export const CLIENT_TEACHER_CODE_RE = /^[A-Z0-9]{2,12}-TCH_\d{2,8}$/;
+
+export function isValidClientStudentCode(code: string): boolean {
+  return CLIENT_STUDENT_CODE_RE.test(code.trim().toUpperCase());
+}
+
+export function getAcademyCodePrefixFromName(academyName?: string | null): string {
+  const raw = (academyName || '').trim();
+  if (!raw) return 'AC';
+  const words = raw
+    .split(/[^A-Za-z0-9]+/)
+    .map((w) => w.trim())
+    .filter(Boolean);
+  if (words.length >= 2) {
+    const initials = words.map((w) => w[0]).join('').toUpperCase().slice(0, 12);
+    if (initials.length >= 2) return initials;
+  }
+  const alnum = raw.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+  if (alnum.length >= 2) return alnum.slice(0, 2);
+  if (alnum.length === 1) return `${alnum}A`;
+  return 'AC';
+}
+
 export type UserRole = 'student' | 'teacher' | 'admin' | 'parent';
 export type AccountStatus = 'active' | 'pending_approval' | 'disabled' | 'unverified';
 
@@ -25,6 +49,7 @@ export interface UserAccount {
   streak?: number;
   attendanceRate?: number;
   // Teacher specific
+  teacherCode?: string;
   qualification?: string;
   experienceYears?: string;
   specialisation?: string;
@@ -67,6 +92,7 @@ export interface AuthState {
   registerStudent: (data: {
     id?: string;
     studentCode?: string;
+    academyName?: string;
     name: string;
     email: string;
     mobile: string;
@@ -77,6 +103,8 @@ export interface AuthState {
     batchCode: string;
   }) => { success: boolean; message: string; user?: UserAccount };
   registerTeacher: (data: {
+    id?: string;
+    teacherCode?: string;
     name: string;
     email: string;
     mobile: string;
@@ -221,6 +249,7 @@ export const useAuthStore = create<AuthState>()(
               status: ((serverUser.status as AccountStatus) || 'active'),
               avatar: serverUser.avatar,
               studentCode: serverUser.studentCode,
+              teacherCode: serverUser.teacherCode,
               batch: serverUser.batch,
               cefrLevel: serverUser.cefrLevel,
               course: serverUser.course,
@@ -347,20 +376,22 @@ export const useAuthStore = create<AuthState>()(
 
         let newStudentCode = data.studentCode?.trim().toUpperCase();
         if (!newStudentCode) {
-          let maxNum = 106;
+          const prefix = getAcademyCodePrefixFromName(data.academyName || 'FA');
+          let maxNum = 100;
           const usedCodes = new Set<string>();
+          const codeNumRe = new RegExp(`^(?:${prefix}-STU_|FA-STU-)(\\d+)$`, 'i');
           for (const a of accounts) {
             if (a.studentCode) {
               usedCodes.add(a.studentCode.toUpperCase());
-              const m = /^FA-STU-(\d+)$/i.exec(a.studentCode);
+              const m = codeNumRe.exec(a.studentCode);
               if (m) maxNum = Math.max(maxNum, parseInt(m[1], 10));
             }
           }
           let candidateNum = maxNum + 1;
-          while (usedCodes.has(`FA-STU-${candidateNum}`)) {
+          while (usedCodes.has(`${prefix}-STU_${candidateNum}`)) {
             candidateNum++;
           }
-          newStudentCode = `FA-STU-${candidateNum}`;
+          newStudentCode = `${prefix}-STU_${candidateNum}`;
         }
 
         const newStudent: UserAccount = {
@@ -418,12 +449,13 @@ export const useAuthStore = create<AuthState>()(
         }
 
         const newTeacher: UserAccount = {
-          id: `usr-teach-${Date.now()}`,
+          id: data.id || `usr-teach-${Date.now()}`,
           name: data.name.trim(),
           email: emailLower,
           mobile: data.mobile.trim(),
           role: 'teacher',
           status: 'pending_approval', // Strictly pending administrator approval
+          teacherCode: data.teacherCode?.trim().toUpperCase() || undefined,
           qualification: data.qualification.trim(),
           experienceYears: data.experienceYears.trim(),
           specialisation: data.specialisation.trim(),
@@ -658,6 +690,7 @@ export const useAuthStore = create<AuthState>()(
             status: (r.status as AccountStatus) || existing?.status || 'active',
             avatar: r.avatar ?? existing?.avatar,
             studentCode: r.studentCode ?? existing?.studentCode,
+            teacherCode: r.teacherCode ?? existing?.teacherCode,
             batch: r.batch ?? existing?.batch,
             cefrLevel: r.cefrLevel ?? existing?.cefrLevel,
             course: r.course ?? existing?.course,

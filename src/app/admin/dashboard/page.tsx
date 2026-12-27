@@ -4,7 +4,7 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useAuthStore, UserAccount } from '@/lib/authStore';
+import { getAcademyCodePrefixFromName, useAuthStore, UserAccount } from '@/lib/authStore';
 import { useAppStore } from '@/lib/store';
 import { useModalEscape } from '@/lib/useModalEscape';
 import { useTenantBranding, withAcademyParam } from '@/lib/useTenantBranding';
@@ -104,6 +104,7 @@ export default function AdminDashboardPage() {
   } = useAuthStore();
   const { students, reconcileStudentsFromServer, deleteStudent, applyRemoteStudentDeletions } = useAppStore();
   const brand = useTenantBranding();
+  const academyCodePrefix = getAcademyCodePrefixFromName(brand.name);
 
   const [activeTab, setActiveTab] = useState<AdminSection>('overview');
 
@@ -737,7 +738,8 @@ export default function AdminDashboardPage() {
       u.name.toLowerCase().includes(searchUser.toLowerCase()) ||
       u.email.toLowerCase().includes(searchUser.toLowerCase()) ||
       (u.mobile && u.mobile.includes(searchUser)) ||
-      (u.studentCode && u.studentCode.toLowerCase().includes(searchUser.toLowerCase()));
+      (u.studentCode && u.studentCode.toLowerCase().includes(searchUser.toLowerCase())) ||
+      (u.teacherCode && u.teacherCode.toLowerCase().includes(searchUser.toLowerCase()));
     return matchesRole && matchesSearch;
   });
 
@@ -1823,7 +1825,7 @@ export default function AdminDashboardPage() {
                       type="text"
                       value={customInviteCode}
                       onChange={(e) => setCustomInviteCode(e.target.value.toUpperCase())}
-                      placeholder="Leave blank to auto-generate (e.g. FA-TCH-XXXX)"
+                      placeholder={`Leave blank to auto-generate (e.g. ${academyCodePrefix}-TCH-XXXX)`}
                       maxLength={40}
                       className="w-full px-3.5 py-2.5 rounded-xl border text-xs font-mono font-bold uppercase focus:outline-none focus:ring-2 focus:ring-[var(--fernly-accent)]"
                       style={{
@@ -1970,8 +1972,19 @@ export default function AdminDashboardPage() {
                       className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
                     >
                       <div>
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <span className="font-bold text-sm">{teacher.name}</span>
+                          {teacher.teacherCode && (
+                            <span
+                              className="px-2 py-0.5 text-[10px] font-bold font-mono rounded-full"
+                              style={{
+                                backgroundColor: 'var(--fernly-accent-soft)',
+                                color: 'var(--fernly-accent-text)',
+                              }}
+                            >
+                              {teacher.teacherCode}
+                            </span>
+                          )}
                           <span
                             className={`px-2 py-0.5 text-[10px] font-bold rounded-full ${
                               teacher.status === 'active'
@@ -2202,7 +2215,8 @@ export default function AdminDashboardPage() {
                         </td>
                         <td className="py-3.5 px-5 text-[11px]" style={{ color: 'var(--fernly-text-muted)' }}>
                           {u.role === 'student' && `${u.studentCode || 'No Code'} • ${u.batch || 'B1'}`}
-                          {u.role === 'teacher' && (u.specialisation || 'Trainer')}
+                          {u.role === 'teacher' &&
+                            `${u.teacherCode ? `${u.teacherCode} • ` : ''}${u.specialisation || 'Trainer'}`}
                           {u.role === 'parent' && `${u.relationship || 'Guardian'}`}
                           {u.role === 'admin' && 'Super Administrator'}
                         </td>

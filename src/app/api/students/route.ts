@@ -27,6 +27,7 @@ import {
   GOOGLE_SIGNUP_COOKIE,
   verifyGoogleSignupToken,
 } from '@/lib/security/googleAuth';
+import { isValidStudentCode } from '@/lib/academyUserIds';
 
 export const dynamic = 'force-dynamic';
 
@@ -399,7 +400,10 @@ export async function POST(req: NextRequest) {
         : body.status === 'Pending' || body.status === 'Approved' || body.status === 'Active'
           ? body.status
           : 'Active',
-      studentCode: !isSignup && typeof body.studentCode === 'string' ? body.studentCode : undefined,
+      studentCode:
+        !isSignup && typeof body.studentCode === 'string' && isValidStudentCode(body.studentCode)
+          ? body.studentCode.trim().toUpperCase().slice(0, 30)
+          : undefined,
       avatar: isSignup ? verifiedGooglePicture : undefined,
       academyId: resolvedAcademy.academyId,
       academySlug: resolvedAcademy.academySlug,

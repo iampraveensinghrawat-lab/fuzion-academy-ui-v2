@@ -32,6 +32,7 @@ interface InspectUser {
   role: string;
   status: string;
   studentCode?: string;
+  teacherCode?: string;
   batch?: string;
   mobile?: string;
   createdDate?: string;
@@ -584,6 +585,7 @@ function UserListSection({
             <p className="text-[11px] font-mono truncate" style={{ color: 'var(--fernly-text-muted)' }}>
               {u.email}
               {u.studentCode ? ` • ${u.studentCode}` : ''}
+              {u.teacherCode ? ` • ${u.teacherCode}` : ''}
               {u.batch ? ` • ${u.batch}` : ''}
             </p>
           </div>

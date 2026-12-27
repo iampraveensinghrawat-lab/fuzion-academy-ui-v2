@@ -12,7 +12,11 @@ import {
 import GoogleSignInButton from '@/components/auth/GoogleSignInButton';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { useAuthStore } from '@/lib/authStore';
+import {
+  getAcademyCodePrefixFromName,
+  isValidClientStudentCode,
+  useAuthStore,
+} from '@/lib/authStore';
 import { Loader2, AlertCircle, CheckCircle } from 'lucide-react';
 
 interface PendingGoogleInfo {
@@ -41,6 +45,7 @@ const LABEL_CLASS = 'block text-xs font-medium text-[#4A534D] dark:text-[#B0BBB4
 export default function ParentSignUpPage() {
   const router = useRouter();
   const brand = useTenantBranding();
+  const exampleStudentCode = `${getAcademyCodePrefixFromName(brand.name)}-STU_101`;
 
   const [checkingGoogle, setCheckingGoogle] = useState(true);
   const [googleInfo, setGoogleInfo] = useState<PendingGoogleInfo>({
@@ -127,7 +132,13 @@ export default function ParentSignUpPage() {
 
     const cleanCode = studentCode.trim().toUpperCase();
     if (!cleanCode) {
-      setErrorMessage("Please enter your child's Student ID Code (e.g. FA-STU-103).");
+      setErrorMessage(`Please enter your child's Student ID Code (e.g. ${exampleStudentCode}).`);
+      return;
+    }
+    if (!isValidClientStudentCode(cleanCode)) {
+      setErrorMessage(
+        `Invalid Student ID format. Please enter a valid Student ID Code (e.g. ${exampleStudentCode}).`
+      );
       return;
     }
 
@@ -269,7 +280,7 @@ export default function ParentSignUpPage() {
             <GoogleSignInButton role="parent" intent="signup" label="Sign up with Google" />
 
             <p className="text-[11px] text-center text-[#646D67] dark:text-[#9BA69F] leading-relaxed">
-              On the next step, you&apos;ll enter your child&apos;s Student ID Code (e.g. FA-STU-103) to connect your account.
+              On the next step, you&apos;ll enter your child&apos;s Student ID Code (e.g. {exampleStudentCode}) to connect your account.
             </p>
 
             {!googleInfo.configured && googleInfo.redirectUri && (
@@ -392,7 +403,7 @@ export default function ParentSignUpPage() {
                   required
                   value={studentCode}
                   onChange={(e) => setStudentCode(e.target.value)}
-                  placeholder="FA-STU-103"
+                  placeholder={exampleStudentCode}
                   className="h-10 font-mono uppercase font-semibold"
                 />
               </div>

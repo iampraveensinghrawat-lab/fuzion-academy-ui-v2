@@ -29,6 +29,7 @@ import {
   checkSharedRateLimit,
   recordAuthAttempt,
 } from '@/lib/security/rateLimit';
+import { isValidStudentCode, isValidTeacherCode } from '@/lib/academyUserIds';
 
 export const dynamic = 'force-dynamic';
 
@@ -40,7 +41,6 @@ const VALID_USER_STATUSES = new Set([
   'suspended',
   'unverified',
 ]);
-const STUDENT_CODE_RE = /^FA-STU-\d{2,8}$/i;
 
 export async function GET(req: NextRequest) {
   try {
@@ -282,7 +282,14 @@ export async function POST(req: NextRequest) {
       mobile: typeof body.mobile === 'string' ? body.mobile.trim().slice(0, 20) : '',
       role,
       status: isAdmin && typeof body.status === 'string' ? body.status : forcedStatus,
-      studentCode: isAdmin && typeof body.studentCode === 'string' ? body.studentCode.trim().slice(0, 30) : undefined,
+      studentCode:
+        isAdmin && typeof body.studentCode === 'string' && isValidStudentCode(body.studentCode)
+          ? body.studentCode.trim().toUpperCase().slice(0, 30)
+          : undefined,
+      teacherCode:
+        isAdmin && typeof body.teacherCode === 'string' && isValidTeacherCode(body.teacherCode)
+          ? body.teacherCode.trim().toUpperCase().slice(0, 30)
+          : undefined,
       batch: typeof body.batch === 'string' && body.batch.trim() ? body.batch.trim().slice(0, 50) : 'B1-Evening',
       cefrLevel:
         typeof body.cefrLevel === 'string' && body.cefrLevel.trim()
@@ -306,7 +313,7 @@ export async function POST(req: NextRequest) {
       linkedStudentCodes:
         isAdmin && Array.isArray(body.linkedStudentCodes)
           ? body.linkedStudentCodes
-              .filter((c: unknown): c is string => typeof c === 'string' && STUDENT_CODE_RE.test(c.trim()))
+              .filter((c: unknown): c is string => typeof c === 'string' && isValidStudentCode(c))
               .map((c: string) => c.trim().toUpperCase())
               .slice(0, 20)
           : undefined,

@@ -2,6 +2,14 @@ import crypto from 'node:crypto';
 import { isSupabaseServerConfigured, supabaseServer } from '@/lib/supabaseServer';
 import { readPrivateJson, writePrivateJson } from '@/lib/security/privateStorage';
 import { revokeUserSessions, setUserSessionVersion } from '@/lib/security/session';
+import { listAcademies } from '@/lib/academiesStore';
+import { ACADEMY_CONFIG } from '@/lib/academyConfig';
+import {
+  DEFAULT_ACADEMY_ID,
+  allocateNextAcademyUserCode,
+  isValidStudentCode,
+  isValidTeacherCode,
+} from '@/lib/academyUserIds';
 
 /**
  * Shared server-side registry for cross-route synchronization
@@ -33,6 +41,7 @@ export interface SyncedUserRecord {
   status: string;
   avatar?: string;
   studentCode?: string;
+  teacherCode?: string;
   batch?: string;
   cefrLevel?: string;
   course?: string;
@@ -135,6 +144,7 @@ const INITIAL_SEED_USERS: SyncedUserRecord[] = [
     mobile: '9582774387',
     role: 'teacher',
     status: 'active',
+    teacherCode: 'FA-TCH_101',
     qualification: 'M.A. English Literature, CELTA Certified',
     experienceYears: '10+ Years',
     specialisation: 'Spoken English, IELTS & Soft Skills',
@@ -147,6 +157,7 @@ const INITIAL_SEED_USERS: SyncedUserRecord[] = [
     mobile: '9812345678',
     role: 'teacher',
     status: 'pending_approval',
+    teacherCode: 'FA-TCH_102',
     qualification: 'M.A. English, B.Ed',
     experienceYears: '4 Years',
     specialisation: 'Interview Preparation & Corporate Soft Skills',
@@ -380,6 +391,7 @@ interface SqlStudentProfileRow {
 
 interface SqlTeacherProfileRow {
   id: string;
+  teacher_code?: string | null;
   qualification: string;
   experience_years: string;
   specialisation: string;
@@ -407,15 +419,22 @@ async function readFromSql(): Promise<
         .order('created_at', { ascending: false }) as typeof accountsRes;
     }
 
-    const [studentsRes, teachersRes, parentsRes] = await Promise.all([
+    const [studentsRes, initialTeachersRes, parentsRes] = await Promise.all([
       supabaseServer
         .from('student_profiles')
         .select('id, student_code, cefr_level, course_selection, batch, xp, level, streak, attendance_rate'),
       supabaseServer
         .from('teacher_profiles')
-        .select('id, qualification, experience_years, specialisation, invitation_code_used'),
+        .select('id, teacher_code, qualification, experience_years, specialisation, invitation_code_used'),
       supabaseServer.from('parent_profiles').select('id, relationship'),
     ]);
+
+    let teachersRes = initialTeachersRes;
+    if (teachersRes.error && teachersRes.error.message?.toLowerCase().includes('teacher_code')) {
+      teachersRes = (await supabaseServer
+        .from('teacher_profiles')
+        .select('id, qualification, experience_years, specialisation, invitation_code_used')) as typeof teachersRes;
+    }
 
     if (accountsRes.error) {
       return { status: 'error' };
@@ -473,6 +492,7 @@ async function readFromSql(): Promise<
       } else if (acc.role === 'teacher') {
         const tp = teacherMap.get(acc.id);
         if (tp) {
+          base.teacherCode = tp.teacher_code ?? undefined;
           base.qualification = tp.qualification;
           base.experienceYears = tp.experience_years;
           base.specialisation = tp.specialisation;
@@ -608,6 +628,7 @@ async function writeUsersToSql(users: SyncedUserRecord[], deletedKeys: string[])
       } else if (u.role === 'teacher') {
         teacherRows.push({
           id: sqlId,
+          teacher_code: u.teacherCode?.trim().toUpperCase() || null,
           qualification: u.qualification || '',
           experience_years: u.experienceYears || '',
           specialisation: u.specialisation || '',
@@ -628,9 +649,19 @@ async function writeUsersToSql(users: SyncedUserRecord[], deletedKeys: string[])
       if (stuErr) console.error('[serverSyncRegistry] student_profiles upsert error:', stuErr.message);
     }
     if (teacherRows.length > 0) {
-      const { error: teaErr } = await supabaseServer
+      let { error: teaErr } = await supabaseServer
         .from('teacher_profiles')
         .upsert(teacherRows, { onConflict: 'id' });
+      if (teaErr && teaErr.message?.toLowerCase().includes('teacher_code')) {
+        const legacyTeacherRows = teacherRows.map(({ teacher_code: _omit, ...rest }) => {
+          void _omit;
+          return rest;
+        });
+        const fallbackRes = await supabaseServer
+          .from('teacher_profiles')
+          .upsert(legacyTeacherRows, { onConflict: 'id' });
+        teaErr = fallbackRes.error;
+      }
       if (teaErr) console.error('[serverSyncRegistry] teacher_profiles upsert error:', teaErr.message);
     }
     if (parentRows.length > 0) {
@@ -673,59 +704,97 @@ export async function saveCloudRegistry(
   return storageSaved;
 }
 
+async function getAcademyNameMap(): Promise<Map<string, string>> {
+  const map = new Map<string, string>();
+  map.set(DEFAULT_ACADEMY_ID, ACADEMY_CONFIG.name || 'Fuzion Academy');
+  try {
+    const { academies } = await listAcademies({ includeDeleted: true });
+    for (const academy of academies) {
+      if (academy?.id && academy?.name) {
+        map.set(academy.id, academy.name);
+      }
+    }
+  } catch {
+    // Safe fallback: default academy name is already populated
+  }
+  return map;
+}
+
+function resolveAcademyNameFromMap(
+  academyNameMap: ReadonlyMap<string, string>,
+  academyId?: string | null,
+  academySlug?: string | null
+): string {
+  const cleanId = (academyId || '').trim() || DEFAULT_ACADEMY_ID;
+  const byId = academyNameMap.get(cleanId);
+  if (byId) return byId;
+  if (academySlug && academySlug.trim()) {
+    return academySlug.trim().replace(/[-_]+/g, ' ');
+  }
+  return ACADEMY_CONFIG.name || 'Fuzion Academy';
+}
+
 export function allocateUniqueStudentCode(
   users: SyncedUserRecord[],
   preferredCode?: string,
-  excludeUserIdOrEmail?: string
+  excludeUserIdOrEmail?: string,
+  options?: { academyId?: string; academyName?: string }
 ): string {
-  const used = new Set<string>(['FA-STU-101', 'FA-STU-102']);
-  let maxSeq = 106;
-
-  for (const u of users) {
-    if (
-      excludeUserIdOrEmail &&
-      (u.id === excludeUserIdOrEmail || u.email.toLowerCase() === excludeUserIdOrEmail.toLowerCase())
-    ) {
-      continue;
-    }
-    const code = u.studentCode?.trim().toUpperCase();
-    if (code) {
-      used.add(code);
-      const m = code.match(/^FA-STU-(\d+)$/);
-      if (m) {
-        const n = parseInt(m[1], 10);
-        if (n > maxSeq && n < 90000) maxSeq = n;
-      }
-    }
-  }
-
-  const cleanPreferred = preferredCode?.trim().toUpperCase();
-  if (cleanPreferred && /^FA-STU-\d+$/.test(cleanPreferred) && !used.has(cleanPreferred)) {
-    return cleanPreferred;
-  }
-
-  let candidate = maxSeq + 1;
-  while (used.has(`FA-STU-${candidate}`)) {
-    candidate++;
-  }
-  return `FA-STU-${candidate}`;
+  return allocateNextAcademyUserCode({
+    users,
+    role: 'student',
+    academyId: options?.academyId,
+    academyName: options?.academyName || ACADEMY_CONFIG.name || 'Fuzion Academy',
+    preferredCode,
+    excludeUserIdOrEmail,
+  });
 }
 
-function ensureUniqueStudentCodes(users: SyncedUserRecord[]): {
+export function allocateUniqueTeacherCode(
+  users: SyncedUserRecord[],
+  preferredCode?: string,
+  excludeUserIdOrEmail?: string,
+  options?: { academyId?: string; academyName?: string }
+): string {
+  return allocateNextAcademyUserCode({
+    users,
+    role: 'teacher',
+    academyId: options?.academyId,
+    academyName: options?.academyName || ACADEMY_CONFIG.name || 'Fuzion Academy',
+    preferredCode,
+    excludeUserIdOrEmail,
+  });
+}
+
+function ensureUniqueUserCodes(
+  users: SyncedUserRecord[],
+  academyNameMap: ReadonlyMap<string, string>
+): {
   users: SyncedUserRecord[];
   changed: boolean;
 } {
-  const seenCodes = new Set<string>();
+  const seenStudentCodesByAcademy = new Map<string, Set<string>>();
+  const seenTeacherCodesByAcademy = new Map<string, Set<string>>();
   let changed = false;
 
-  // Reserve primary seed codes first
+  const getSeenSet = (map: Map<string, Set<string>>, academyId?: string) => {
+    const key = (academyId || '').trim() || DEFAULT_ACADEMY_ID;
+    let set = map.get(key);
+    if (!set) {
+      set = new Set<string>();
+      map.set(key, set);
+    }
+    return { key, set };
+  };
+
+  // Reserve primary flagship seed codes first
   const rahul = users.find((u) => u.email.toLowerCase() === 'student@fuzion.com');
   if (rahul) {
     if (rahul.studentCode !== 'FA-STU-101') {
       rahul.studentCode = 'FA-STU-101';
       changed = true;
     }
-    seenCodes.add('FA-STU-101');
+    getSeenSet(seenStudentCodesByAcademy, rahul.academyId).set.add('FA-STU-101');
   }
   const priya = users.find((u) => u.email.toLowerCase() === 'priya@fuzion.com');
   if (priya) {
@@ -733,40 +802,72 @@ function ensureUniqueStudentCodes(users: SyncedUserRecord[]): {
       priya.studentCode = 'FA-STU-102';
       changed = true;
     }
-    seenCodes.add('FA-STU-102');
+    getSeenSet(seenStudentCodesByAcademy, priya.academyId).set.add('FA-STU-102');
   }
 
   const normalized = users.map((u) => {
-    if (u.role !== 'student') return u;
-    const emailLower = u.email.toLowerCase();
-    if (emailLower === 'student@fuzion.com' || emailLower === 'priya@fuzion.com') {
-      return u;
-    }
-
-    const existingCode = u.studentCode?.trim().toUpperCase();
-    if (existingCode && !seenCodes.has(existingCode)) {
-      seenCodes.add(existingCode);
-      if (u.studentCode !== existingCode) {
-        changed = true;
-        return { ...u, studentCode: existingCode };
+    if (u.role === 'student') {
+      const emailLower = u.email.toLowerCase();
+      if (emailLower === 'student@fuzion.com' || emailLower === 'priya@fuzion.com') {
+        return u;
       }
-      return u;
+
+      const { key: academyKey, set: seenCodes } = getSeenSet(
+        seenStudentCodesByAcademy,
+        u.academyId
+      );
+      const existingCode = u.studentCode?.trim().toUpperCase();
+      if (existingCode && isValidStudentCode(existingCode) && !seenCodes.has(existingCode)) {
+        seenCodes.add(existingCode);
+        if (u.studentCode !== existingCode) {
+          changed = true;
+          return { ...u, studentCode: existingCode };
+        }
+        return u;
+      }
+
+      const nextCode = allocateNextAcademyUserCode({
+        users,
+        role: 'student',
+        academyId: academyKey,
+        academyName: resolveAcademyNameFromMap(academyNameMap, u.academyId, u.academySlug),
+        excludeUserIdOrEmail: u.id,
+        extraUsedCodes: seenCodes,
+      });
+      seenCodes.add(nextCode);
+      changed = true;
+      return { ...u, studentCode: nextCode };
     }
 
-    // Missing or colliding code -> assign a strictly unique one
-    const nextCode = allocateUniqueStudentCode(users, undefined, u.id);
-    while (seenCodes.has(nextCode)) {
-      // ensure uniqueness against already allocated ones in this pass
-      const num = parseInt(nextCode.replace('FA-STU-', ''), 10) || 107;
-      let bump = num + 1;
-      while (seenCodes.has(`FA-STU-${bump}`)) bump++;
-      seenCodes.add(`FA-STU-${bump}`);
+    if (u.role === 'teacher') {
+      const { key: academyKey, set: seenCodes } = getSeenSet(
+        seenTeacherCodesByAcademy,
+        u.academyId
+      );
+      const existingCode = u.teacherCode?.trim().toUpperCase();
+      if (existingCode && isValidTeacherCode(existingCode) && !seenCodes.has(existingCode)) {
+        seenCodes.add(existingCode);
+        if (u.teacherCode !== existingCode) {
+          changed = true;
+          return { ...u, teacherCode: existingCode };
+        }
+        return u;
+      }
+
+      const nextCode = allocateNextAcademyUserCode({
+        users,
+        role: 'teacher',
+        academyId: academyKey,
+        academyName: resolveAcademyNameFromMap(academyNameMap, u.academyId, u.academySlug),
+        excludeUserIdOrEmail: u.id,
+        extraUsedCodes: seenCodes,
+      });
+      seenCodes.add(nextCode);
       changed = true;
-      return { ...u, studentCode: `FA-STU-${bump}` };
+      return { ...u, teacherCode: nextCode };
     }
-    seenCodes.add(nextCode);
-    changed = true;
-    return { ...u, studentCode: nextCode };
+
+    return u;
   });
 
   return { users: normalized, changed };
@@ -787,7 +888,11 @@ export async function getCloudRegistry(
     };
   }
 
-  const [sqlResult, storageResult] = await Promise.all([readFromSql(), readFromStorage()]);
+  const [sqlResult, storageResult, academyNameMap] = await Promise.all([
+    readFromSql(),
+    readFromStorage(),
+    getAcademyNameMap(),
+  ]);
 
   const storageUsersByEmail = new Map<string, SyncedUserRecord>();
   const deletedSet = new Set<string>(deletedUserKeysRegistry);
@@ -806,6 +911,8 @@ export async function getCloudRegistry(
       if (!ext) return sqlUser;
       return {
         ...sqlUser,
+        studentCode: sqlUser.studentCode ?? ext.studentCode,
+        teacherCode: sqlUser.teacherCode ?? ext.teacherCode,
         feeStatus: ext.feeStatus ?? sqlUser.feeStatus,
         feeHistory: ext.feeHistory ?? sqlUser.feeHistory,
         testMarks: ext.testMarks ?? sqlUser.testMarks,
@@ -818,7 +925,7 @@ export async function getCloudRegistry(
     });
 
     const filtered = filterDeleted(merged, deletedSet);
-    const { users: cleanUsers, changed } = ensureUniqueStudentCodes(filtered);
+    const { users: cleanUsers, changed } = ensureUniqueUserCodes(filtered, academyNameMap);
     const cleanDeleted = Array.from(deletedSet);
     for (const u of cleanUsers) {
       if (typeof u.sessionVersion === 'number' && u.sessionVersion > 0) {
@@ -845,7 +952,7 @@ export async function getCloudRegistry(
       ...u,
       id: ensureUuid(u.id, u.email),
     }));
-    const { users: cleanUsers } = ensureUniqueStudentCodes(seeded);
+    const { users: cleanUsers } = ensureUniqueUserCodes(seeded, academyNameMap);
     const deletedArr = Array.from(deletedSet);
     const saved = cleanUsers.length > 0 ? await saveCloudRegistry(cleanUsers, deletedArr) : true;
     return { users: cleanUsers, deletedKeys: deletedArr, fromCloud: saved };
@@ -853,7 +960,7 @@ export async function getCloudRegistry(
 
   if (storageResult.status === 'found') {
     const filtered = filterDeleted(storageResult.data.users, deletedSet);
-    const { users: cleanUsers } = ensureUniqueStudentCodes(filtered);
+    const { users: cleanUsers } = ensureUniqueUserCodes(filtered, academyNameMap);
     const cleanDeleted = Array.from(deletedSet);
     for (const u of cleanUsers) {
       if (typeof u.sessionVersion === 'number' && u.sessionVersion > 0) {
@@ -929,12 +1036,32 @@ export async function upsertCloudUser(
         }
       : { ...user, id: sqlId, email: emailLower };
 
-    if (baseUser.role === 'student') {
-      baseUser.studentCode = allocateUniqueStudentCode(
-        users,
-        existingUser?.studentCode || baseUser.studentCode,
-        baseUser.id
+    if (baseUser.role === 'student' || baseUser.role === 'teacher') {
+      const academyNameMap = await getAcademyNameMap();
+      const academyName = resolveAcademyNameFromMap(
+        academyNameMap,
+        baseUser.academyId,
+        baseUser.academySlug
       );
+      if (baseUser.role === 'student') {
+        baseUser.studentCode = allocateNextAcademyUserCode({
+          users,
+          role: 'student',
+          academyId: baseUser.academyId,
+          academyName,
+          preferredCode: existingUser?.studentCode || baseUser.studentCode,
+          excludeUserIdOrEmail: baseUser.id,
+        });
+      } else if (baseUser.role === 'teacher') {
+        baseUser.teacherCode = allocateNextAcademyUserCode({
+          users,
+          role: 'teacher',
+          academyId: baseUser.academyId,
+          academyName,
+          preferredCode: existingUser?.teacherCode || baseUser.teacherCode,
+          excludeUserIdOrEmail: baseUser.id,
+        });
+      }
     }
 
     const savedUser: SyncedUserRecord = baseUser;

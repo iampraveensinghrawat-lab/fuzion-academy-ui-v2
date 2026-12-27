@@ -6,6 +6,7 @@ import { checkAccountBackoff, recordAuthAttempt } from '@/lib/security/rateLimit
 import { readPrivateJson, writePrivateJson } from '@/lib/security/privateStorage';
 import { safeErrorResponse } from '@/lib/security/errorHandler';
 import { isSameAcademy, resolveSessionAcademyId } from '@/lib/tenantContext';
+import { isValidStudentCode } from '@/lib/academyUserIds';
 
 export const dynamic = 'force-dynamic';
 
@@ -185,9 +186,9 @@ export async function POST(req: NextRequest) {
 
     const body = await req.json();
     const cleanCode = typeof body.studentCode === 'string' ? body.studentCode.trim().toUpperCase() : '';
-    if (!cleanCode || !/^FA-STU-\d{2,8}$/.test(cleanCode)) {
+    if (!cleanCode || !isValidStudentCode(cleanCode)) {
       return NextResponse.json(
-        { error: 'Please enter a valid Student ID Code (e.g. FA-STU-107).' },
+        { error: 'Please enter a valid Student ID Code (e.g. WA-STU_101 or FA-STU-101).' },
         { status: 400 }
       );
     }

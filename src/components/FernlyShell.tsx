@@ -1338,7 +1338,11 @@ export default function FernlyShell({
                       style={{ color: 'var(--fernly-accent-text)' }}
                     >
                       {currentUser.role}
-                      {currentUser.studentCode ? ` • ${currentUser.studentCode}` : ''}
+                      {currentUser.studentCode
+                        ? ` • ${currentUser.studentCode}`
+                        : currentUser.teacherCode
+                          ? ` • ${currentUser.teacherCode}`
+                          : ''}
                     </p>
                   </div>
                 </Link>
@@ -1644,6 +1648,25 @@ export default function FernlyShell({
                             >
                               {currentUser.role}
                             </span>
+                            {(currentUser.role === 'teacher' || currentUser.teacherCode) && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (currentUser.teacherCode) {
+                                    navigator.clipboard?.writeText(currentUser.teacherCode).catch(() => {});
+                                  }
+                                }}
+                                title="Copy Teacher ID"
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold font-mono cursor-pointer"
+                                style={{
+                                  backgroundColor: 'var(--fernly-accent-soft)',
+                                  color: 'var(--fernly-accent-text)',
+                                }}
+                              >
+                                <span>{currentUser.teacherCode || 'Assigning Code...'}</span>
+                                {currentUser.teacherCode && <Copy className="w-3 h-3" />}
+                              </button>
+                            )}
                           </div>
                           <p className="text-xs mt-0.5" style={{ color: 'var(--fernly-text-muted)' }}>
                             {currentUser.email}
@@ -1660,8 +1683,22 @@ export default function FernlyShell({
                       </Link>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+                    <div
+                      className={`grid grid-cols-1 ${
+                        currentUser.role === 'teacher' || currentUser.teacherCode
+                          ? 'sm:grid-cols-4'
+                          : 'sm:grid-cols-3'
+                      } gap-3 pt-1`}
+                    >
                       {[
+                        ...(currentUser.role === 'teacher' || currentUser.teacherCode
+                          ? [
+                              {
+                                label: 'Teacher ID',
+                                value: currentUser.teacherCode || 'Assigning...',
+                              },
+                            ]
+                          : []),
                         { label: 'Academy', value: brand.name },
                         { label: 'Role Access', value: currentUser.role.toUpperCase() },
                         { label: 'Account Status', value: (currentUser.status || 'active').toUpperCase() },

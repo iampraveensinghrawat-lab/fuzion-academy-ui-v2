@@ -2,7 +2,11 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { useAuthStore } from '@/lib/authStore';
+import {
+  getAcademyCodePrefixFromName,
+  isValidClientStudentCode,
+  useAuthStore,
+} from '@/lib/authStore';
 import { useAppStore, FeePaymentRecord } from '@/lib/store';
 import { FEATURE_FLAGS } from '@/lib/featureFlags';
 import { useTenantBranding, withAcademyParam } from '@/lib/useTenantBranding';
@@ -123,6 +127,7 @@ export default function ParentDashboardPage() {
   const [selectedStudentCode, setSelectedStudentCode] = useState(linkedCodes[0] || '');
   const [newStudentCodeInput, setNewStudentCodeInput] = useState('');
   const brand = useTenantBranding();
+  const exampleStudentCode = `${getAcademyCodePrefixFromName(brand.name)}-STU_101`;
   const [newStudentEmailInput, setNewStudentEmailInput] = useState('');
   const [newStudentMobileInput, setNewStudentMobileInput] = useState('');
   const [linkMessage, setLinkMessage] = useState<{ text: string; success: boolean } | null>(null);
@@ -349,6 +354,13 @@ export default function ParentDashboardPage() {
     e.preventDefault();
     const cleanCode = newStudentCodeInput.trim().toUpperCase();
     if (!cleanCode || !currentUser) return;
+    if (!isValidClientStudentCode(cleanCode)) {
+      setLinkMessage({
+        text: `Please enter a valid Student ID Code (e.g. ${exampleStudentCode}).`,
+        success: false,
+      });
+      return;
+    }
 
     setIsLinking(true);
     setLinkMessage(null);
@@ -632,14 +644,14 @@ export default function ParentDashboardPage() {
               <p className="text-xs sm:text-sm" style={{ color: 'var(--fernly-text-muted)' }}>
                 {isLoadingChildren
                   ? 'Please wait while we fetch your linked student record.'
-                  : 'Enter your child’s unique Student ID Code (e.g. FA-STU-107) below to view their attendance, performance, fees, and teacher remarks.'}
+                  : `Enter your child’s unique Student ID Code (e.g. ${exampleStudentCode}) below to view their attendance, performance, fees, and teacher remarks.`}
               </p>
               {!isLoadingChildren && (
                 <form onSubmit={handleLinkNewChild} className="space-y-2.5 max-w-sm mx-auto text-left">
                   <input
                     type="text"
                     required
-                    placeholder="Student ID Code (e.g. FA-STU-107)"
+                    placeholder={`Student ID Code (e.g. ${exampleStudentCode})`}
                     value={newStudentCodeInput}
                     onChange={(e) => setNewStudentCodeInput(e.target.value)}
                     className="w-full px-3.5 py-2.5 border rounded-xl text-xs font-mono uppercase focus:outline-none"
@@ -1772,13 +1784,13 @@ export default function ParentDashboardPage() {
                         <span>Link Sibling / Another Student</span>
                       </h3>
                       <p className="text-xs" style={{ color: 'var(--fernly-text-muted)' }}>
-                        Have another child studying at Fuzion Academy? Verify their Student ID and registered details to request an Admin-approved link.
+                        Have another child studying at {brand.name}? Verify their Student ID and registered details to request an Admin-approved link.
                       </p>
                       <form onSubmit={handleLinkNewChild} className="space-y-2">
                         <input
                           type="text"
                           required
-                          placeholder="Student ID Code (e.g. FA-STU-102)"
+                          placeholder={`Student ID Code (e.g. ${exampleStudentCode})`}
                           value={newStudentCodeInput}
                           onChange={(e) => setNewStudentCodeInput(e.target.value)}
                           className="w-full px-3 py-2.5 border rounded-xl text-xs font-mono uppercase focus:outline-none"
