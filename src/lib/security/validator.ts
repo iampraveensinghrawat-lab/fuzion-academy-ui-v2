@@ -118,6 +118,7 @@ export function validateLoginInput(body: any): ValidationResult<{
   emailOrMobile: string;
   password: string;
   role: UserRoleType;
+  academySlug?: string;
 }> {
   const errors: string[] = [];
 
@@ -126,7 +127,7 @@ export function validateLoginInput(body: any): ValidationResult<{
   }
 
   // Reject unexpected keys
-  const allowedKeys = new Set(['emailOrMobile', 'password', 'role']);
+  const allowedKeys = new Set(['emailOrMobile', 'password', 'role', 'academySlug']);
   for (const key of Object.keys(body)) {
     if (!allowedKeys.has(key)) {
       errors.push(`Unexpected property: "${key}" is not permitted`);
@@ -157,6 +158,21 @@ export function validateLoginInput(body: any): ValidationResult<{
     errors.push(`role must be one of: ${VALID_ROLES.join(', ')}`);
   }
 
+  // academySlug (optional multi-tenant portal identifier)
+  let cleanAcademySlug: string | undefined;
+  if (body.academySlug !== undefined && body.academySlug !== null && body.academySlug !== '') {
+    if (typeof body.academySlug !== 'string') {
+      errors.push('academySlug must be a string');
+    } else {
+      const slugVal = body.academySlug.trim().toLowerCase();
+      if (slugVal.length > 80 || !/^[a-z0-9-]+$/.test(slugVal)) {
+        errors.push('academySlug format is invalid');
+      } else {
+        cleanAcademySlug = slugVal;
+      }
+    }
+  }
+
   if (errors.length > 0) {
     return { success: false, errors };
   }
@@ -167,6 +183,7 @@ export function validateLoginInput(body: any): ValidationResult<{
       emailOrMobile: body.emailOrMobile.trim().toLowerCase(),
       password: body.password,
       role: body.role,
+      ...(cleanAcademySlug ? { academySlug: cleanAcademySlug } : {}),
     },
   };
 }
