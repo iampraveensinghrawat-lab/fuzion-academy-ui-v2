@@ -315,6 +315,23 @@ const NEUTRAL_LOADING_BRAND: TenantBrand = {
   googleReviewUrl: null,
 };
 
+const SAAS_ROOT_DOMAIN = 'shineyourskill.com';
+const RESERVED_SUBDOMAINS = new Set(['www', 'app', 'api', 'admin', 'mail', 'smtp', 'cdn']);
+const SUBDOMAIN_SLUG_ALIASES: Record<string, string> = {
+  fuzion: 'fuzion-academy',
+  wisdom: 'wisdom-academy',
+};
+
+function resolveSubdomainSlugFromLocation(): string {
+  if (typeof window === 'undefined') return '';
+  const host = window.location.hostname.trim().toLowerCase();
+  if (!host.endsWith(`.${SAAS_ROOT_DOMAIN}`)) return '';
+  const sub = host.slice(0, -(SAAS_ROOT_DOMAIN.length + 1));
+  if (!sub || sub.includes('.') || RESERVED_SUBDOMAINS.has(sub)) return '';
+  if (!/^[a-z0-9-]+$/.test(sub)) return '';
+  return SUBDOMAIN_SLUG_ALIASES[sub] || normalizeClientSlug(sub);
+}
+
 function getInitialTargetSlug(
   explicitSlug?: string | null,
   userAcademySlug?: string | null
@@ -324,6 +341,8 @@ function getInitialTargetSlug(
   if (typeof window !== 'undefined') {
     const querySlug = normalizeClientSlug(new URLSearchParams(window.location.search).get('academy'));
     if (querySlug) return querySlug;
+    const subSlug = resolveSubdomainSlugFromLocation();
+    if (subSlug) return subSlug;
   }
   const cleanUser = normalizeClientSlug(userAcademySlug);
   if (cleanUser) return cleanUser;
@@ -443,6 +462,22 @@ export function useTenantBranding(explicitSlug?: string | null): TenantBrand {
             window.sessionStorage.removeItem(STORAGE_KEY);
           } else {
             window.sessionStorage.setItem(STORAGE_KEY, querySlug);
+          }
+        } catch {
+          // Ignore storage errors
+        }
+      }
+    }
+
+    if (!targetSlug && typeof window !== 'undefined') {
+      const subSlug = resolveSubdomainSlugFromLocation();
+      if (subSlug) {
+        targetSlug = subSlug;
+        try {
+          if (subSlug === DEFAULT_ACADEMY_SLUG) {
+            window.sessionStorage.removeItem(STORAGE_KEY);
+          } else {
+            window.sessionStorage.setItem(STORAGE_KEY, subSlug);
           }
         } catch {
           // Ignore storage errors
