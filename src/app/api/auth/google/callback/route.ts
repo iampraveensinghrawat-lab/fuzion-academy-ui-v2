@@ -8,35 +8,40 @@ import {
   exchangeGoogleAuthCode,
   fetchVerifiedGoogleProfile,
   getGoogleAuthRedirectUri,
+  getOAuthFlowCookieDomain,
   GOOGLE_OAUTH_STATE_COOKIE,
   GOOGLE_SIGNUP_COOKIE,
-  resolveAuthOrigin,
+  resolveGoogleCallbackOrigin,
   safeTimingEqual,
+  signGoogleSessionHandoffToken,
   signGoogleSignupToken,
   verifyGoogleOAuthState,
 } from '@/lib/security/googleAuth';
 
 export const dynamic = 'force-dynamic';
 
-function clearStateCookie(res: NextResponse): NextResponse {
+function clearStateCookie(res: NextResponse, cookieDomain?: string): NextResponse {
   res.cookies.set(GOOGLE_OAUTH_STATE_COOKIE, '', {
     httpOnly: true,
     sameSite: 'lax',
     secure: process.env.NODE_ENV === 'production',
     path: '/',
     maxAge: 0,
+    ...(cookieDomain ? { domain: cookieDomain } : {}),
   });
   return res;
 }
 
 export async function GET(req: NextRequest) {
-  const origin = resolveAuthOrigin(req);
+  const callbackOrigin = resolveGoogleCallbackOrigin(req);
   const code = req.nextUrl.searchParams.get('code')?.trim() || '';
   const stateParam = req.nextUrl.searchParams.get('state')?.trim() || '';
   const oauthErr = req.nextUrl.searchParams.get('error')?.trim() || '';
   const cookieNonce = req.cookies.get(GOOGLE_OAUTH_STATE_COOKIE)?.value?.trim() || '';
 
   const statePayload = verifyGoogleOAuthState(stateParam);
+  const returnOrigin = statePayload?.returnOrigin || callbackOrigin;
+  const cookieDomain = getOAuthFlowCookieDomain(returnOrigin);
   const fallbackRole = statePayload?.role || 'student';
   const fallbackIntent = statePayload?.intent || 'login';
   const stateAcademySlug = statePayload?.academySlug;
@@ -47,8 +52,9 @@ export async function GET(req: NextRequest) {
   if (oauthErr) {
     return clearStateCookie(
       NextResponse.redirect(
-        `${origin}/auth/${fallbackRole}/${fallbackIntent}?google_error=cancelled${academyQuery}`
-      )
+        `${returnOrigin}/auth/${fallbackRole}/${fallbackIntent}?google_error=cancelled${academyQuery}`
+      ),
+      cookieDomain
     );
   }
 
@@ -60,23 +66,25 @@ export async function GET(req: NextRequest) {
   ) {
     return clearStateCookie(
       NextResponse.redirect(
-        `${origin}/auth/${fallbackRole}/${fallbackIntent}?google_error=invalid_state${academyQuery}`
-      )
+        `${returnOrigin}/auth/${fallbackRole}/${fallbackIntent}?google_error=invalid_state${academyQuery}`
+      ),
+      cookieDomain
     );
   }
 
   const { role, intent } = statePayload;
 
   try {
-    const redirectUri = getGoogleAuthRedirectUri(origin);
+    const redirectUri = getGoogleAuthRedirectUri(callbackOrigin);
     const accessToken = await exchangeGoogleAuthCode(code, redirectUri);
     const profile = await fetchVerifiedGoogleProfile(accessToken);
 
     if (!profile) {
       return clearStateCookie(
         NextResponse.redirect(
-          `${origin}/auth/${role}/${intent}?google_error=email_unverified${academyQuery}`
-        )
+          `${returnOrigin}/auth/${role}/${intent}?google_error=email_unverified${academyQuery}`
+        ),
+        cookieDomain
       );
     }
 
@@ -124,8 +132,9 @@ export async function GET(req: NextRequest) {
       if (existing.role !== role) {
         return clearStateCookie(
           NextResponse.redirect(
-            `${origin}/auth/${role}/${intent}?google_error=wrong_role&actual_role=${encodeURIComponent(existing.role)}${academyQuery}`
-          )
+            `${returnOrigin}/auth/${role}/${intent}?google_error=wrong_role&actual_role=${encodeURIComponent(existing.role)}${academyQuery}`
+          ),
+          cookieDomain
         );
       }
 
@@ -133,15 +142,17 @@ export async function GET(req: NextRequest) {
       if (statusLower === 'pending_approval') {
         return clearStateCookie(
           NextResponse.redirect(
-            `${origin}/auth/${role}/login?google_error=pending_approval${academyQuery}`
-          )
+            `${returnOrigin}/auth/${role}/login?google_error=pending_approval${academyQuery}`
+          ),
+          cookieDomain
         );
       }
       if (statusLower !== 'active') {
         return clearStateCookie(
           NextResponse.redirect(
-            `${origin}/auth/${role}/login?google_error=account_disabled${academyQuery}`
-          )
+            `${returnOrigin}/auth/${role}/login?google_error=account_disabled${academyQuery}`
+          ),
+          cookieDomain
         );
       }
 
@@ -157,8 +168,9 @@ export async function GET(req: NextRequest) {
         if (requestedAcademy.academyId !== resolved.academyId) {
           return clearStateCookie(
             NextResponse.redirect(
-              `${origin}/auth/${role}/${intent}?academy=${encodeURIComponent(stateAcademySlug)}&google_error=wrong_academy&actual_academy=${encodeURIComponent(resolved.academySlug)}`
-            )
+              `${returnOrigin}/auth/${role}/${intent}?academy=${encodeURIComponent(stateAcademySlug)}&google_error=wrong_academy&actual_academy=${encodeURIComponent(resolved.academySlug)}`
+            ),
+            cookieDomain
           );
         }
       }
@@ -179,10 +191,28 @@ export async function GET(req: NextRequest) {
         sv: authoritativeSv,
       });
 
+      // Cross-subdomain login (e.g. wisdom.shineyourskill.com -> callback on shineyourskill.com):
+      // hand off via short-lived signed token so fa_session stays strictly host-only per subdomain.
+      if (returnOrigin !== callbackOrigin) {
+        const handoffToken = signGoogleSessionHandoffToken({
+          sessionToken,
+          role,
+          academySlug: resolved.academySlug,
+        });
+        const res = clearStateCookie(
+          NextResponse.redirect(
+            `${returnOrigin}/api/auth/google/handoff?token=${encodeURIComponent(handoffToken)}`
+          ),
+          cookieDomain
+        );
+        return res;
+      }
+
       const res = clearStateCookie(
         NextResponse.redirect(
-          `${origin}/auth/google/complete?role=${role}&academy=${encodeURIComponent(resolved.academySlug)}`
-        )
+          `${returnOrigin}/auth/google/complete?role=${role}&academy=${encodeURIComponent(resolved.academySlug)}`
+        ),
+        cookieDomain
       );
       res.cookies.set(GOOGLE_SIGNUP_COOKIE, '', {
         httpOnly: true,
@@ -190,6 +220,7 @@ export async function GET(req: NextRequest) {
         secure: process.env.NODE_ENV === 'production',
         path: '/',
         maxAge: 0,
+        ...(cookieDomain ? { domain: cookieDomain } : {}),
       });
       res.cookies.set(SESSION_COOKIE_NAME, sessionToken, {
         httpOnly: true,
@@ -212,8 +243,9 @@ export async function GET(req: NextRequest) {
 
     const res = clearStateCookie(
       NextResponse.redirect(
-        `${origin}/auth/${role}/signup?google=verified${academyQuery}`
-      )
+        `${returnOrigin}/auth/${role}/signup?google=verified${academyQuery}`
+      ),
+      cookieDomain
     );
     res.cookies.set(GOOGLE_SIGNUP_COOKIE, signupToken, {
       httpOnly: true,
@@ -221,13 +253,15 @@ export async function GET(req: NextRequest) {
       secure: process.env.NODE_ENV === 'production',
       path: '/',
       maxAge: 60 * 30,
+      ...(cookieDomain ? { domain: cookieDomain } : {}),
     });
     return res;
   } catch {
     return clearStateCookie(
       NextResponse.redirect(
-        `${origin}/auth/${role}/${intent}?google_error=oauth_failed${academyQuery}`
-      )
+        `${returnOrigin}/auth/${role}/${intent}?google_error=oauth_failed${academyQuery}`
+      ),
+      cookieDomain
     );
   }
 }

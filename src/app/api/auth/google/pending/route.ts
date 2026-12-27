@@ -2,24 +2,26 @@ import { NextRequest, NextResponse } from 'next/server';
 import {
   ALLOWED_GOOGLE_ROLES,
   getGoogleAuthRedirectUri,
+  getOAuthFlowCookieDomain,
   GOOGLE_SIGNUP_COOKIE,
   GoogleAuthRole,
   isGoogleAuthConfigured,
   resolveAuthOrigin,
+  resolveGoogleCallbackOrigin,
   verifyGoogleSignupToken,
 } from '@/lib/security/googleAuth';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
-  const origin = resolveAuthOrigin(req);
+  const callbackOrigin = resolveGoogleCallbackOrigin(req);
   const rawRole = req.nextUrl.searchParams.get('role')?.trim().toLowerCase() || '';
   const expectedRole = ALLOWED_GOOGLE_ROLES.has(rawRole as GoogleAuthRole)
     ? (rawRole as GoogleAuthRole)
     : undefined;
 
   const configured = isGoogleAuthConfigured();
-  const redirectUri = getGoogleAuthRedirectUri(origin);
+  const redirectUri = getGoogleAuthRedirectUri(callbackOrigin);
 
   const rawCookie = req.cookies.get(GOOGLE_SIGNUP_COOKIE)?.value;
   const payload = verifyGoogleSignupToken(rawCookie, undefined, expectedRole);
@@ -46,7 +48,8 @@ export async function GET(req: NextRequest) {
   );
 }
 
-export async function DELETE() {
+export async function DELETE(req: NextRequest) {
+  const cookieDomain = getOAuthFlowCookieDomain(resolveAuthOrigin(req));
   const res = NextResponse.json({ success: true });
   res.cookies.set(GOOGLE_SIGNUP_COOKIE, '', {
     httpOnly: true,
@@ -55,5 +58,15 @@ export async function DELETE() {
     path: '/',
     maxAge: 0,
   });
+  if (cookieDomain) {
+    res.cookies.set(GOOGLE_SIGNUP_COOKIE, '', {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: process.env.NODE_ENV === 'production',
+      path: '/',
+      maxAge: 0,
+      domain: cookieDomain,
+    });
+  }
   return res;
 }

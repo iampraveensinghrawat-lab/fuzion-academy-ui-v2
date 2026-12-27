@@ -11,14 +11,25 @@ export const ALLOWED_GOOGLE_ROLES = new Set<GoogleAuthRole>(['student', 'teacher
 
 const OAUTH_STATE_TTL_MS = 10 * 60 * 1000; // 10 minutes
 const SIGNUP_TOKEN_TTL_MS = 30 * 60 * 1000; // 30 minutes
+const SESSION_HANDOFF_TTL_MS = 60 * 1000; // 60 seconds
 const STRICT_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const SAAS_PRIMARY_ORIGIN = 'https://shineyourskill.com';
 
 export interface GoogleOAuthStatePayload {
   role: GoogleAuthRole;
   intent: GoogleAuthIntent;
   nonce: string;
   academySlug?: string;
+  returnOrigin?: string;
+  exp: number;
+}
+
+export interface GoogleSessionHandoffPayload {
+  sessionToken: string;
+  role: GoogleAuthRole;
+  academySlug: string;
+  purpose: 'google_session_handoff';
   exp: number;
 }
 
@@ -117,8 +128,44 @@ export function resolveAuthOrigin(req: Request): string {
     }
     return configured ? configured.replace(/\/+$/, '') : reqUrl.origin;
   } catch {
-    return (configured || 'https://fuzion-academy-ui-v2.vercel.app').replace(/\/+$/, '');
+    return (configured || SAAS_PRIMARY_ORIGIN).replace(/\/+$/, '');
   }
+}
+
+export function isShineYourSkillOrigin(origin: string): boolean {
+  try {
+    const parsed = new URL(origin);
+    const host = parsed.hostname.toLowerCase();
+    return (
+      parsed.protocol === 'https:' &&
+      (host === 'shineyourskill.com' || host.endsWith('.shineyourskill.com'))
+    );
+  } catch {
+    return false;
+  }
+}
+
+function isAllowedReturnOrigin(origin: string): boolean {
+  if (!origin || typeof origin !== 'string') return false;
+  const trimmed = origin.trim().replace(/\/+$/, '');
+  return (
+    isShineYourSkillOrigin(trimmed) ||
+    trimmed.startsWith('http://localhost') ||
+    trimmed.startsWith('http://127.0.0.1') ||
+    trimmed.startsWith('https://fuzion-academy-ui-v2')
+  );
+}
+
+export function resolveGoogleCallbackOrigin(req: Request): string {
+  const reqOrigin = resolveAuthOrigin(req);
+  if (isShineYourSkillOrigin(reqOrigin)) {
+    return SAAS_PRIMARY_ORIGIN;
+  }
+  return reqOrigin;
+}
+
+export function getOAuthFlowCookieDomain(origin: string): string | undefined {
+  return isShineYourSkillOrigin(origin) ? '.shineyourskill.com' : undefined;
 }
 
 export function getGoogleAuthRedirectUri(origin: string): string {
@@ -134,16 +181,24 @@ export function signGoogleOAuthState(input: {
   intent: GoogleAuthIntent;
   nonce: string;
   academySlug?: string;
+  returnOrigin?: string;
 }): string {
   const academySlug =
     typeof input.academySlug === 'string' && input.academySlug.trim()
       ? input.academySlug.trim().toLowerCase().slice(0, 80)
       : undefined;
+  const rawReturnOrigin =
+    typeof input.returnOrigin === 'string'
+      ? input.returnOrigin.trim().replace(/\/+$/, '')
+      : '';
+  const returnOrigin =
+    rawReturnOrigin && isAllowedReturnOrigin(rawReturnOrigin) ? rawReturnOrigin : undefined;
   return signPayload('fuzion-google-state', {
     role: input.role,
     intent: input.intent,
     nonce: input.nonce,
     ...(academySlug ? { academySlug } : {}),
+    ...(returnOrigin ? { returnOrigin } : {}),
     exp: Date.now() + OAUTH_STATE_TTL_MS,
   });
 }
@@ -170,12 +225,63 @@ export function verifyGoogleOAuthState(token?: unknown): GoogleOAuthStatePayload
     typeof parsed.academySlug === 'string' && parsed.academySlug.trim()
       ? parsed.academySlug.trim().toLowerCase().slice(0, 80)
       : undefined;
+  const rawReturnOrigin =
+    typeof parsed.returnOrigin === 'string'
+      ? parsed.returnOrigin.trim().replace(/\/+$/, '')
+      : '';
+  const returnOrigin =
+    rawReturnOrigin && isAllowedReturnOrigin(rawReturnOrigin) ? rawReturnOrigin : undefined;
   return {
     role: parsed.role,
     intent: parsed.intent,
     nonce: parsed.nonce,
     ...(academySlug ? { academySlug } : {}),
+    ...(returnOrigin ? { returnOrigin } : {}),
     exp: parsed.exp,
+  };
+}
+
+export function signGoogleSessionHandoffToken(input: {
+  sessionToken: string;
+  role: GoogleAuthRole;
+  academySlug: string;
+}): string {
+  const payload: GoogleSessionHandoffPayload = {
+    sessionToken: input.sessionToken,
+    role: input.role,
+    academySlug: input.academySlug.trim().toLowerCase().slice(0, 80),
+    purpose: 'google_session_handoff',
+    exp: Date.now() + SESSION_HANDOFF_TTL_MS,
+  };
+  return signPayload('fuzion-google-handoff', payload as unknown as Record<string, unknown>);
+}
+
+export function verifyGoogleSessionHandoffToken(
+  token: unknown
+): { sessionToken: string; role: GoogleAuthRole; academySlug: string } | null {
+  const parsed = verifySignedPayload<Partial<GoogleSessionHandoffPayload>>(
+    'fuzion-google-handoff',
+    token
+  );
+  if (
+    !parsed ||
+    parsed.purpose !== 'google_session_handoff' ||
+    typeof parsed.sessionToken !== 'string' ||
+    !parsed.sessionToken ||
+    !parsed.role ||
+    !ALLOWED_GOOGLE_ROLES.has(parsed.role) ||
+    typeof parsed.academySlug !== 'string' ||
+    !parsed.academySlug.trim() ||
+    typeof parsed.exp !== 'number' ||
+    !Number.isFinite(parsed.exp) ||
+    parsed.exp <= Date.now()
+  ) {
+    return null;
+  }
+  return {
+    sessionToken: parsed.sessionToken,
+    role: parsed.role,
+    academySlug: parsed.academySlug.trim().toLowerCase().slice(0, 80),
   };
 }
 
