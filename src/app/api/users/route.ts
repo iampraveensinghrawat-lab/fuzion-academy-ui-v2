@@ -57,10 +57,17 @@ export async function GET(req: NextRequest) {
       getCloudRegistry(),
     ]);
 
+    const callerRecord = session.impersonatedBy
+      ? undefined
+      : cloud.users.find(
+          (u) =>
+            u.id === session.userId ||
+            u.email.trim().toLowerCase() === session.email.trim().toLowerCase()
+        );
     const { academyId: sessionAcademyId, academySlug: sessionAcademySlug } =
       await resolveAcademyBySlugOrId({
-        academyId: session.academyId,
-        academySlug: session.academySlug,
+        academyId: callerRecord?.academyId || session.academyId,
+        academySlug: callerRecord?.academySlug || session.academySlug,
       });
     const deletedSet = new Set(cloud.deletedKeys);
     const combined: SyncedUserRecord[] = [];
@@ -259,6 +266,15 @@ export async function POST(req: NextRequest) {
       recordAuthAttempt(inviteKey, true);
     }
 
+    const targetAcademy = isAdmin
+      ? await resolveAcademyBySlugOrId({
+          academyId: session?.academyId,
+          academySlug: session?.academySlug,
+        })
+      : await resolveAcademyBySlugOrId({
+          academySlug: typeof body.academySlug === 'string' ? body.academySlug : undefined,
+        });
+
     const record: SyncedUserRecord = {
       id: isSignup ? crypto.randomUUID() : requestedId || crypto.randomUUID(),
       name,
@@ -295,16 +311,8 @@ export async function POST(req: NextRequest) {
               .slice(0, 20)
           : undefined,
       avatar: isSignup ? verifiedGooglePicture : undefined,
-      academyId: isAdmin
-        ? resolveSessionAcademyId(session)
-        : (await resolveAcademyBySlugOrId({
-            academySlug: typeof body.academySlug === 'string' ? body.academySlug : undefined,
-          })).academyId,
-      academySlug: isAdmin
-        ? session?.academySlug || 'fuzion-academy'
-        : (await resolveAcademyBySlugOrId({
-            academySlug: typeof body.academySlug === 'string' ? body.academySlug : undefined,
-          })).academySlug,
+      academyId: targetAcademy.academyId,
+      academySlug: targetAcademy.academySlug,
       passwordHash:
         typeof body.password === 'string' && body.password.length >= 6 && body.password.length <= 128
           ? hashPassword(body.password)

@@ -290,6 +290,53 @@ export function getAcademyInitials(name: string): string {
 
 const DEFAULT_FLAGSHIP_ACADEMY_ID = '00000000-0000-4000-8000-000000000001';
 let inflightMeSync: Promise<string | null> | null = null;
+let healedSessionUserId: string | null = null;
+
+const NEUTRAL_LOADING_BRAND: TenantBrand = {
+  ...DEFAULT_TENANT_BRAND,
+  slug: '',
+  isDefault: false,
+  name: 'Learning Portal',
+  tagline: 'Online Learning Portal',
+  founderName: '',
+  logoUrl: null,
+  accentColor: 'slate' as AcademyAccent,
+  primaryHex: '#334155',
+  secondaryHex: '#0F172A',
+  textHex: '#141816',
+  location: '',
+  helpline: '',
+  helplineTel: '',
+  whatsappUrl: '',
+  upiId: null,
+  upiPayee: null,
+  upiQrUrl: null,
+  googleBusinessUrl: null,
+  googleReviewUrl: null,
+};
+
+function getInitialTargetSlug(
+  explicitSlug?: string | null,
+  userAcademySlug?: string | null
+): string {
+  const cleanExplicit = normalizeClientSlug(explicitSlug);
+  if (cleanExplicit) return cleanExplicit;
+  if (typeof window !== 'undefined') {
+    const querySlug = normalizeClientSlug(new URLSearchParams(window.location.search).get('academy'));
+    if (querySlug) return querySlug;
+  }
+  const cleanUser = normalizeClientSlug(userAcademySlug);
+  if (cleanUser) return cleanUser;
+  if (typeof window !== 'undefined') {
+    try {
+      const storedSlug = normalizeClientSlug(window.sessionStorage.getItem(STORAGE_KEY));
+      if (storedSlug) return storedSlug;
+    } catch {
+      // Ignore storage errors
+    }
+  }
+  return '';
+}
 
 export function useTenantBranding(explicitSlug?: string | null): TenantBrand {
   const currentUser = useAuthStore((s) => s.currentUser);
@@ -297,23 +344,15 @@ export function useTenantBranding(explicitSlug?: string | null): TenantBrand {
   const userAcademyId = currentUser?.academyId;
   const [refreshTick, setRefreshTick] = useState(0);
   const [brand, setBrand] = useState<TenantBrand>(() => {
-    const cleanExplicit = normalizeClientSlug(explicitSlug);
-    if (cleanExplicit && brandCache.has(cleanExplicit)) {
-      return brandCache.get(cleanExplicit)!;
+    const target = getInitialTargetSlug(explicitSlug, userAcademySlug);
+    if (target && brandCache.has(target)) {
+      return brandCache.get(target)!;
     }
-    const cleanUser = normalizeClientSlug(userAcademySlug);
-    if (cleanUser && brandCache.has(cleanUser)) {
-      return brandCache.get(cleanUser)!;
-    }
-    if (typeof window !== 'undefined') {
-      try {
-        const storedSlug = normalizeClientSlug(window.sessionStorage.getItem(STORAGE_KEY));
-        if (storedSlug && brandCache.has(storedSlug)) {
-          return brandCache.get(storedSlug)!;
-        }
-      } catch {
-        // Ignore storage errors
-      }
+    if (
+      (target && target !== DEFAULT_ACADEMY_SLUG) ||
+      (userAcademyId && userAcademyId !== DEFAULT_FLAGSHIP_ACADEMY_ID)
+    ) {
+      return { ...NEUTRAL_LOADING_BRAND, slug: target };
     }
     return DEFAULT_TENANT_BRAND;
   });
@@ -325,10 +364,11 @@ export function useTenantBranding(explicitSlug?: string | null): TenantBrand {
     return () => window.removeEventListener(BRAND_UPDATED_EVENT, handler);
   }, []);
 
-  // Self-heal sessions created before login returned academySlug
+  // Self-heal sessions and stale 7-day cookies from authoritative /api/auth/me once per user
   useEffect(() => {
     if (typeof window === 'undefined' || !currentUser?.id) return;
     const needsSync =
+      healedSessionUserId !== currentUser.id ||
       !userAcademySlug ||
       (Boolean(userAcademyId) &&
         userAcademyId !== DEFAULT_FLAGSHIP_ACADEMY_ID &&
@@ -347,6 +387,7 @@ export function useTenantBranding(explicitSlug?: string | null): TenantBrand {
           const serverSlug = normalizeClientSlug(data?.user?.academySlug);
           const serverId = typeof data?.user?.academyId === 'string' ? data.user.academyId : undefined;
           if (!serverSlug) return null;
+          healedSessionUserId = currentUser.id;
           useAuthStore.setState((state) => {
             if (!state.currentUser) return state;
             if (
@@ -431,6 +472,15 @@ export function useTenantBranding(explicitSlug?: string | null): TenantBrand {
       targetSlug = DEFAULT_ACADEMY_SLUG;
     }
 
+    // Extra safeguard: never load Fuzion Academy branding for a logged-in non-default tenant
+    if (
+      targetSlug === DEFAULT_ACADEMY_SLUG &&
+      userAcademyId &&
+      userAcademyId !== DEFAULT_FLAGSHIP_ACADEMY_ID
+    ) {
+      return;
+    }
+
     let active = true;
     fetchTenantBrand(targetSlug, refreshTick > 0).then((loaded) => {
       if (!active) return;
@@ -455,6 +505,7 @@ export function useTenantBranding(explicitSlug?: string | null): TenantBrand {
 
   useEffect(() => {
     if (typeof document === 'undefined') return;
+    if (brand.slug === '' && !brand.isDefault) return;
     if (VALID_ACCENTS.has(brand.accentColor)) {
       document.documentElement.setAttribute('data-accent', brand.accentColor);
     }

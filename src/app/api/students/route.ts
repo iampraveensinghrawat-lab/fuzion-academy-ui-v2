@@ -200,7 +200,10 @@ export async function GET(req: NextRequest) {
 
     if (session.role === 'parent') {
       const parentAccount = cloud.users.find(
-        (u) => u.role === 'parent' && u.email.toLowerCase() === session.email.toLowerCase()
+        (u) =>
+          u.role === 'parent' &&
+          isSameAcademy(u.academyId, sessionAcademyId) &&
+          u.email.toLowerCase() === session.email.toLowerCase()
       );
       const linkedCodes = new Set(
         (parentAccount?.linkedStudentCodes || []).map((c) => c.trim().toUpperCase()).filter(Boolean)
@@ -242,8 +245,12 @@ export async function POST(req: NextRequest) {
         );
       }
       postSessionRole = session.role;
-      postSessionAcademyId = resolveSessionAcademyId(session);
-      postSessionAcademySlug = session.academySlug || 'fuzion-academy';
+      const resolvedPostAcademy = await resolveAcademyBySlugOrId({
+        academyId: session.academyId,
+        academySlug: session.academySlug,
+      });
+      postSessionAcademyId = resolvedPostAcademy.academyId;
+      postSessionAcademySlug = resolvedPostAcademy.academySlug;
     }
 
     if (!name || !email) {
@@ -347,7 +354,7 @@ export async function POST(req: NextRequest) {
     const resolvedAcademy = !isSignup
       ? {
           academyId: postSessionAcademyId || resolveSessionAcademyId(null),
-          academySlug: postSessionAcademySlug || 'fuzion-academy',
+          academySlug: postSessionAcademySlug || '',
         }
       : await resolveAcademyBySlugOrId({
           academySlug: typeof body.academySlug === 'string' ? body.academySlug : undefined,

@@ -686,6 +686,7 @@ export const useAuthStore = create<AuthState>()(
           });
         }
 
+        const DEFAULT_ACADEMY_UUID = '00000000-0000-4000-8000-000000000001';
         let nextCurrentUser = state.currentUser;
         if (nextCurrentUser) {
           const currEmail = nextCurrentUser.email.trim().toLowerCase();
@@ -696,10 +697,25 @@ export const useAuthStore = create<AuthState>()(
               (u) => u.email.toLowerCase() === currEmail || u.id === nextCurrentUser!.id
             );
             if (matched) {
+              const curHasNonDefault =
+                Boolean(nextCurrentUser.academyId) &&
+                nextCurrentUser.academyId !== DEFAULT_ACADEMY_UUID;
+              const incomingIsDefault =
+                !matched.academyId ||
+                matched.academyId === DEFAULT_ACADEMY_UUID ||
+                matched.academySlug === 'fuzion-academy';
+
               nextCurrentUser = {
                 ...matched,
-                academyId: matched.academyId || nextCurrentUser.academyId,
-                academySlug: matched.academySlug || nextCurrentUser.academySlug,
+                // Never allow a stale/default fallback response to downgrade a non-default academy session to Fuzion
+                academyId:
+                  curHasNonDefault && incomingIsDefault
+                    ? nextCurrentUser.academyId
+                    : matched.academyId || nextCurrentUser.academyId,
+                academySlug:
+                  curHasNonDefault && incomingIsDefault
+                    ? nextCurrentUser.academySlug
+                    : matched.academySlug || nextCurrentUser.academySlug,
               };
             }
           }

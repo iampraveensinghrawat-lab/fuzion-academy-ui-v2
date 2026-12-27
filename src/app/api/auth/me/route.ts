@@ -1,5 +1,9 @@
 import { NextResponse } from 'next/server';
-import { getSessionFromRequest } from '@/lib/security/session';
+import {
+  getSessionFromRequest,
+  SESSION_COOKIE_NAME,
+  signSessionToken,
+} from '@/lib/security/session';
 import { getCloudRegistry, sanitizeUserRecord } from '@/lib/serverSyncRegistry';
 import { safeErrorResponse } from '@/lib/security/errorHandler';
 import { resolveAcademyBySlugOrId } from '@/lib/tenantContext';
@@ -25,12 +29,17 @@ export async function GET(req: Request) {
       return NextResponse.json({ authenticated: false }, { status: 401 });
     }
 
-    const resolved = await resolveAcademyBySlugOrId({
-      academyId: matched.academyId || session.academyId,
-      academySlug: matched.academySlug || session.academySlug,
-    });
+    const resolved = session.impersonatedBy
+      ? await resolveAcademyBySlugOrId({
+          academyId: session.academyId || matched.academyId,
+          academySlug: session.academySlug || matched.academySlug,
+        })
+      : await resolveAcademyBySlugOrId({
+          academyId: matched.academyId || session.academyId,
+          academySlug: matched.academySlug || session.academySlug,
+        });
 
-    return NextResponse.json(
+    const res = NextResponse.json(
       {
         authenticated: true,
         user: {
@@ -47,6 +56,32 @@ export async function GET(req: Request) {
       },
       { headers: { 'Cache-Control': 'no-store, max-age=0' } }
     );
+
+    // Self-heal stale 7-day cookies that are missing or out-of-sync on academyId/academySlug
+    if (
+      !session.impersonatedBy &&
+      resolved.academyId &&
+      resolved.academySlug &&
+      (session.academyId !== resolved.academyId || session.academySlug !== resolved.academySlug)
+    ) {
+      const refreshedToken = signSessionToken({
+        userId: matched.id || session.userId,
+        email: matched.email,
+        role: matched.role,
+        academyId: resolved.academyId,
+        academySlug: resolved.academySlug,
+        sv: matched.sessionVersion || session.sv || 1,
+      });
+      res.cookies.set(SESSION_COOKIE_NAME, refreshedToken, {
+        httpOnly: true,
+        sameSite: 'lax',
+        path: '/',
+        secure: process.env.NODE_ENV === 'production',
+        maxAge: 60 * 60 * 24 * 7,
+      });
+    }
+
+    return res;
   } catch (err: any) {
     return safeErrorResponse(err, 'Failed to read current session', 500);
   }

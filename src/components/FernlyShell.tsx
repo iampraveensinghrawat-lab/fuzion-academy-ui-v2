@@ -493,8 +493,10 @@ export default function FernlyShell({
   // Hydrate accent & notification preferences on mount (respect tenant brand accent for non-default centers)
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    if (brand.isDefault || brandOverride) {
-      const savedAccent = window.localStorage.getItem('fuzion_accent') as AccentId | null;
+    if (brandOverride || (brand.isDefault && brand.slug === 'fuzion-academy')) {
+      const accentKey = brandOverride ? 'fuzion_accent' : 'fuzion_accent:fuzion-academy';
+      const savedAccent = (window.localStorage.getItem(accentKey) ||
+        (brandOverride ? window.localStorage.getItem('fuzion_accent') : null)) as AccentId | null;
       const validAccent: AccentId =
         savedAccent && VALID_ACCENT_IDS.includes(savedAccent)
           ? savedAccent
@@ -504,7 +506,8 @@ export default function FernlyShell({
       setAccent(validAccent);
       document.documentElement.setAttribute('data-accent', validAccent);
 
-      const savedHex = window.localStorage.getItem('sys_custom_accent_hex');
+      const hexKey = brandOverride ? 'sys_custom_accent_hex' : 'sys_custom_accent_hex:fuzion-academy';
+      const savedHex = window.localStorage.getItem(hexKey);
       if (savedHex && CUSTOM_HEX_RE.test(savedHex)) {
         setCustomHex(savedHex);
         setCustomHexActive(true);
@@ -520,7 +523,7 @@ export default function FernlyShell({
     } catch {
       // Ignore malformed localStorage
     }
-  }, [applyCustomBrandHex, brand.isDefault, brandOverride]);
+  }, [applyCustomBrandHex, brand.isDefault, brand.slug, brandOverride]);
 
   // Hydrate custom notification toggles when provided (e.g. Super Admin operational alerts)
   useEffect(() => {
@@ -542,13 +545,13 @@ export default function FernlyShell({
   }, [customNotificationPrefs, notificationStorageKey]);
 
   useEffect(() => {
-    if (typeof window === 'undefined' || brand.isDefault || brandOverride) return;
+    if (typeof window === 'undefined' || brand.isDefault || brandOverride || !brand.slug) return;
     const validAccent: AccentId = VALID_ACCENT_IDS.includes(brand.accentColor as AccentId)
       ? (brand.accentColor as AccentId)
       : 'forest';
     setAccent(validAccent);
     document.documentElement.setAttribute('data-accent', validAccent);
-  }, [brand.isDefault, brand.accentColor, brandOverride]);
+  }, [brand.isDefault, brand.slug, brand.accentColor, brandOverride]);
 
   // Keyboard shortcut: Cmd+F / Ctrl+F focuses top search bar
   useEffect(() => {
@@ -584,6 +587,13 @@ export default function FernlyShell({
     };
   }, [mobileMoreOpen]);
 
+  const accentStorageKey = brandOverride
+    ? 'fuzion_accent'
+    : `fuzion_accent:${brand.slug || 'default'}`;
+  const customHexStorageKey = brandOverride
+    ? 'sys_custom_accent_hex'
+    : `sys_custom_accent_hex:${brand.slug || 'default'}`;
+
   const handleSelectAccent = (nextAccent: AccentId) => {
     setAccent(nextAccent);
     setCustomHexActive(false);
@@ -592,8 +602,8 @@ export default function FernlyShell({
       document.documentElement.setAttribute('data-accent', nextAccent);
     }
     if (typeof window !== 'undefined') {
-      window.localStorage.setItem('fuzion_accent', nextAccent);
-      window.localStorage.removeItem('sys_custom_accent_hex');
+      window.localStorage.setItem(accentStorageKey, nextAccent);
+      window.localStorage.removeItem(customHexStorageKey);
     }
   };
 
@@ -605,7 +615,7 @@ export default function FernlyShell({
     setCustomHexActive(true);
     applyCustomBrandHex(upper);
     if (typeof window !== 'undefined') {
-      window.localStorage.setItem('sys_custom_accent_hex', upper);
+      window.localStorage.setItem(customHexStorageKey, upper);
     }
   };
 
@@ -613,7 +623,7 @@ export default function FernlyShell({
     setCustomHexActive(false);
     clearCustomBrandHex();
     if (typeof window !== 'undefined') {
-      window.localStorage.removeItem('sys_custom_accent_hex');
+      window.localStorage.removeItem(customHexStorageKey);
     }
     if (typeof document !== 'undefined') {
       document.documentElement.setAttribute('data-accent', accent);
