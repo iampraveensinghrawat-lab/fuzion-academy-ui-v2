@@ -159,6 +159,7 @@ export interface FernlyShellProps {
   hideQuizzesItem?: boolean;
   customNotificationBell?: React.ReactNode;
   customProfilePanel?: React.ReactNode;
+  customAppearanceExtras?: React.ReactNode;
   customNotificationPrefs?: ShellNotificationPrefItem[];
   notificationStorageKey?: string;
   notificationUpdateEvent?: string;
@@ -171,6 +172,7 @@ export interface FernlyShellProps {
     badge: string;
     description: string;
     ctaLabel: string;
+    ctaUrl?: string;
     onCtaClick?: () => void;
   };
 }
@@ -188,6 +190,7 @@ export default function FernlyShell({
   hideQuizzesItem = false,
   customNotificationBell,
   customProfilePanel,
+  customAppearanceExtras,
   customNotificationPrefs,
   notificationStorageKey,
   notificationUpdateEvent,
@@ -266,6 +269,13 @@ export default function FernlyShell({
     batchAnnouncements: true,
   });
   const [customNotifState, setCustomNotifState] = useState<Record<string, boolean>>({});
+  const [dynamicPromoCard, setDynamicPromoCard] = useState<{
+    enabled: boolean;
+    badge: string;
+    description: string;
+    ctaLabel: string;
+    ctaUrl?: string;
+  } | null>(null);
 
   const searchInputRef = useRef<HTMLInputElement>(null);
   const searchBoxRef = useRef<HTMLDivElement>(null);
@@ -497,29 +507,40 @@ export default function FernlyShell({
     root.style.removeProperty('--fernly-accent-border');
   }, []);
 
-  // Hydrate accent & notification preferences on mount (respect tenant brand accent for non-default centers)
+  // Hydrate accent & notification preferences on mount (respect saved user choice across all centers)
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    if (brandOverride || (brand.isDefault && brand.slug === 'fuzion-academy')) {
-      const accentKey = brandOverride ? 'fuzion_accent' : 'fuzion_accent:fuzion-academy';
-      const savedAccent = (window.localStorage.getItem(accentKey) ||
-        (brandOverride ? window.localStorage.getItem('fuzion_accent') : null)) as AccentId | null;
-      const validAccent: AccentId =
-        savedAccent && VALID_ACCENT_IDS.includes(savedAccent)
-          ? savedAccent
-          : brandOverride
-            ? 'indigo'
-            : 'forest';
-      setAccent(validAccent);
-      document.documentElement.setAttribute('data-accent', validAccent);
+    const isDefaultOrOverride = brandOverride || (brand.isDefault && brand.slug === 'fuzion-academy');
+    const accentKey = brandOverride
+      ? 'fuzion_accent'
+      : `fuzion_accent:${brand.slug || 'default'}`;
+    const hexKey = brandOverride
+      ? 'sys_custom_accent_hex'
+      : `sys_custom_accent_hex:${brand.slug || 'default'}`;
 
-      const hexKey = brandOverride ? 'sys_custom_accent_hex' : 'sys_custom_accent_hex:fuzion-academy';
-      const savedHex = window.localStorage.getItem(hexKey);
-      if (savedHex && CUSTOM_HEX_RE.test(savedHex)) {
-        setCustomHex(savedHex);
-        setCustomHexActive(true);
-        applyCustomBrandHex(savedHex);
-      }
+    const savedAccent = (window.localStorage.getItem(accentKey) ||
+      (brandOverride ? window.localStorage.getItem('fuzion_accent') : null)) as AccentId | null;
+    const savedHex = window.localStorage.getItem(hexKey);
+
+    if (savedHex && CUSTOM_HEX_RE.test(savedHex)) {
+      setCustomHex(savedHex);
+      setCustomHexActive(true);
+      applyCustomBrandHex(savedHex);
+    } else if (savedAccent && VALID_ACCENT_IDS.includes(savedAccent)) {
+      setCustomHexActive(false);
+      clearCustomBrandHex();
+      setAccent(savedAccent);
+      document.documentElement.setAttribute('data-accent', savedAccent);
+    } else if (isDefaultOrOverride) {
+      const fallbackAccent: AccentId = brandOverride ? 'indigo' : 'forest';
+      setAccent(fallbackAccent);
+      document.documentElement.setAttribute('data-accent', fallbackAccent);
+    } else if (brand.slug) {
+      const tenantAccent: AccentId = VALID_ACCENT_IDS.includes(brand.accentColor as AccentId)
+        ? (brand.accentColor as AccentId)
+        : 'forest';
+      setAccent(tenantAccent);
+      document.documentElement.setAttribute('data-accent', tenantAccent);
     }
 
     try {
@@ -541,7 +562,7 @@ export default function FernlyShell({
     } catch {
       // Ignore malformed localStorage
     }
-  }, [applyCustomBrandHex, brand.isDefault, brand.slug, brandOverride]);
+  }, [applyCustomBrandHex, clearCustomBrandHex, brand.isDefault, brand.slug, brand.accentColor, brandOverride]);
 
   // Hydrate DB-persisted notification preferences for logged-in users
   useEffect(() => {
@@ -590,33 +611,97 @@ export default function FernlyShell({
     };
   }, [currentUser, customNotificationPrefs, brand.slug]);
 
-  // Hydrate custom notification toggles when provided (e.g. Super Admin operational alerts)
+  // Hydrate custom notification toggles when provided (Admin / Teacher / Parent / Super Admin)
   useEffect(() => {
     if (typeof window === 'undefined' || !customNotificationPrefs || !notificationStorageKey) return;
     const defaults: Record<string, boolean> = {};
     for (const item of customNotificationPrefs) {
       defaults[item.key] = item.defaultEnabled !== false;
     }
+    let localMerged = { ...defaults };
     try {
       const raw = window.localStorage.getItem(notificationStorageKey);
       if (raw) {
-        setCustomNotifState({ ...defaults, ...JSON.parse(raw) });
-        return;
+        localMerged = { ...defaults, ...JSON.parse(raw) };
       }
     } catch {
       // Ignore malformed localStorage
     }
-    setCustomNotifState(defaults);
-  }, [customNotificationPrefs, notificationStorageKey]);
+    setCustomNotifState(localMerged);
 
+    if (!currentUser) return;
+    let active = true;
+    fetch('/api/notifications/preferences', {
+      cache: 'no-store',
+      credentials: 'include',
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!active || !data?.rolePrefs || typeof data.rolePrefs !== 'object') return;
+        const filtered: Record<string, boolean> = {};
+        for (const item of customNotificationPrefs) {
+          if (typeof data.rolePrefs[item.key] === 'boolean') {
+            filtered[item.key] = data.rolePrefs[item.key];
+          }
+        }
+        if (Object.keys(filtered).length === 0) return;
+        const nextMerged = { ...defaults, ...filtered };
+        setCustomNotifState(nextMerged);
+        try {
+          window.localStorage.setItem(notificationStorageKey, JSON.stringify(nextMerged));
+          if (notificationUpdateEvent) {
+            window.dispatchEvent(new CustomEvent(notificationUpdateEvent, { detail: nextMerged }));
+          }
+        } catch {
+          // ignore storage errors
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+    };
+  }, [customNotificationPrefs, notificationStorageKey, notificationUpdateEvent, currentUser]);
+
+  // Fetch dynamic academy promo card when no explicit promoCard prop is passed
   useEffect(() => {
-    if (typeof window === 'undefined' || brand.isDefault || brandOverride || !brand.slug) return;
-    const validAccent: AccentId = VALID_ACCENT_IDS.includes(brand.accentColor as AccentId)
-      ? (brand.accentColor as AccentId)
-      : 'forest';
-    setAccent(validAccent);
-    document.documentElement.setAttribute('data-accent', validAccent);
-  }, [brand.isDefault, brand.slug, brand.accentColor, brandOverride]);
+    if (typeof window === 'undefined' || promoCard) {
+      setDynamicPromoCard(null);
+      return;
+    }
+    if (!brand.slug) return;
+    let active = true;
+    const loadPromo = () => {
+      fetch(`/api/admin/promo-card?academy=${encodeURIComponent(brand.slug)}&t=${Date.now()}`, {
+        cache: 'no-store',
+        credentials: 'include',
+      })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (!active) return;
+          const card = data?.promoCard;
+          if (card && card.enabled && card.badge && card.ctaLabel) {
+            setDynamicPromoCard({
+              enabled: true,
+              badge: String(card.badge),
+              description: String(card.description || ''),
+              ctaLabel: String(card.ctaLabel),
+              ctaUrl: typeof card.ctaUrl === 'string' ? card.ctaUrl : '',
+            });
+          } else {
+            setDynamicPromoCard(null);
+          }
+        })
+        .catch(() => {});
+    };
+    loadPromo();
+    const handleUpdated = () => loadPromo();
+    window.addEventListener('sys-promo-card-updated', handleUpdated);
+    return () => {
+      active = false;
+      window.removeEventListener('sys-promo-card-updated', handleUpdated);
+    };
+  }, [promoCard, brand.slug]);
 
   // Keyboard shortcut: Cmd+F / Ctrl+F focuses top search bar
   useEffect(() => {
@@ -699,10 +784,22 @@ export default function FernlyShell({
     setCustomNotifState((prev) => {
       const updated = { ...prev, [key]: !(prev[key] !== false) };
       if (typeof window !== 'undefined' && notificationStorageKey) {
-        window.localStorage.setItem(notificationStorageKey, JSON.stringify(updated));
-        if (notificationUpdateEvent) {
-          window.dispatchEvent(new CustomEvent(notificationUpdateEvent));
+        try {
+          window.localStorage.setItem(notificationStorageKey, JSON.stringify(updated));
+        } catch {
+          // ignore storage errors
         }
+        if (notificationUpdateEvent) {
+          window.dispatchEvent(new CustomEvent(notificationUpdateEvent, { detail: updated }));
+        }
+      }
+      if (currentUser) {
+        fetch('/api/notifications/preferences', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({ rolePrefs: updated }),
+        }).catch(() => {});
       }
       return updated;
     });
@@ -1120,55 +1217,74 @@ export default function FernlyShell({
           </div>
         </div>
 
-        {/* Bottom Dark Textured Promo Card (rendered only when explicitly provided) */}
-        {promoCard && (
-          <div className="pt-3">
-            <div className="relative overflow-hidden rounded-2xl bg-[#111614] text-white p-3.5 border border-white/10 shadow-sm">
-              <div
-                className="absolute inset-0 opacity-30 pointer-events-none"
-                style={{
-                  backgroundImage:
-                    'repeating-linear-gradient(-45deg, rgba(255,255,255,0.08), rgba(255,255,255,0.08) 6px, transparent 6px, transparent 12px)',
-                }}
-              />
-              <div
-                className="absolute -right-6 -top-6 w-20 h-20 rounded-full opacity-35 blur-xl pointer-events-none"
-                style={{ backgroundColor: 'var(--fernly-accent)' }}
-              />
-              <div className="relative z-10 space-y-2">
+        {/* Bottom Dark Textured Promo Card (explicit prop OR academy-configured dynamic card) */}
+        {(() => {
+          const activePromo = promoCard ?? dynamicPromoCard;
+          if (!activePromo || !activePromo.badge || !activePromo.ctaLabel) return null;
+          const promoUrl = 'ctaUrl' in activePromo ? activePromo.ctaUrl : undefined;
+          const isExternalUrl = Boolean(promoUrl && /^https?:\/\//i.test(promoUrl));
+          return (
+            <div className="pt-3">
+              <div className="relative overflow-hidden rounded-2xl bg-[#111614] text-white p-3.5 border border-white/10 shadow-sm">
                 <div
-                  className="inline-flex items-center gap-1.5 text-[11px] font-extrabold"
-                  style={{ color: 'var(--fernly-accent-text)' }}
-                >
-                  <Sparkles className="w-3.5 h-3.5 shrink-0" />
-                  <span className="text-white">{promoCard.badge}</span>
-                </div>
-                <p className="text-[11px] text-zinc-300 leading-snug">
-                  {promoCard.description}
-                </p>
-                {promoCard.onCtaClick ? (
-                  <button
-                    type="button"
-                    onClick={promoCard.onCtaClick}
-                    className="w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-sm font-medium text-white transition-opacity hover:opacity-95 cursor-pointer"
-                    style={{ backgroundColor: 'var(--fernly-accent)' }}
-                  >
-                    <span>{promoCard.ctaLabel}</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </button>
-                ) : (
+                  className="absolute inset-0 opacity-30 pointer-events-none"
+                  style={{
+                    backgroundImage:
+                      'repeating-linear-gradient(-45deg, rgba(255,255,255,0.08), rgba(255,255,255,0.08) 6px, transparent 6px, transparent 12px)',
+                  }}
+                />
+                <div
+                  className="absolute -right-6 -top-6 w-20 h-20 rounded-full opacity-35 blur-xl pointer-events-none"
+                  style={{ backgroundColor: 'var(--fernly-accent)' }}
+                />
+                <div className="relative z-10 space-y-2">
                   <div
-                    className="w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-sm font-medium text-white"
-                    style={{ backgroundColor: 'var(--fernly-accent)' }}
+                    className="inline-flex items-center gap-1.5 text-[11px] font-extrabold"
+                    style={{ color: 'var(--fernly-accent-text)' }}
                   >
-                    <span>{promoCard.ctaLabel}</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
+                    <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                    <span className="text-white">{activePromo.badge}</span>
                   </div>
-                )}
+                  {activePromo.description && (
+                    <p className="text-[11px] text-zinc-300 leading-snug">
+                      {activePromo.description}
+                    </p>
+                  )}
+                  {'onCtaClick' in activePromo && activePromo.onCtaClick ? (
+                    <button
+                      type="button"
+                      onClick={activePromo.onCtaClick}
+                      className="w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-sm font-medium text-white transition-opacity hover:opacity-95 cursor-pointer"
+                      style={{ backgroundColor: 'var(--fernly-accent)' }}
+                    >
+                      <span>{activePromo.ctaLabel}</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  ) : promoUrl ? (
+                    <a
+                      href={promoUrl}
+                      target={isExternalUrl ? '_blank' : undefined}
+                      rel={isExternalUrl ? 'noopener noreferrer' : undefined}
+                      className="w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-sm font-medium text-white transition-opacity hover:opacity-95 cursor-pointer"
+                      style={{ backgroundColor: 'var(--fernly-accent)' }}
+                    >
+                      <span>{activePromo.ctaLabel}</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </a>
+                  ) : (
+                    <div
+                      className="w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-sm font-medium text-white"
+                      style={{ backgroundColor: 'var(--fernly-accent)' }}
+                    >
+                      <span>{activePromo.ctaLabel}</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
       </motion.aside>
 
       {/* MAIN WORKSPACE COLUMN (offset 234px on desktop for floating 220px sidebar + gap) */}
@@ -2237,6 +2353,7 @@ export default function FernlyShell({
                       </div>
                     </div>
                   </div>
+                  {customAppearanceExtras}
                 </div>
               )}
             </section>

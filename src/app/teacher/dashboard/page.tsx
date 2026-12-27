@@ -3,12 +3,15 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
-import FernlyShell, { FernlyCustomNavItem } from '@/components/FernlyShell';
+import FernlyShell, {
+  FernlyCustomNavItem,
+  ShellNotificationPrefItem,
+} from '@/components/FernlyShell';
 import FacultyPortalTab from '@/components/FacultyPortalTab';
 import { useAppStore } from '@/lib/store';
 import { useAuthStore } from '@/lib/authStore';
 import { useStudentRealtimeSync } from '@/lib/useStudentRealtimeSync';
-import { withAcademyParam } from '@/lib/useTenantBranding';
+import { useTenantBranding, withAcademyParam } from '@/lib/useTenantBranding';
 import { FEATURE_FLAGS } from '@/lib/featureFlags';
 import { GAMES_CATALOG, GameItem } from '@/lib/gamesData';
 import { STUDY_MATERIALS, StudyMaterial } from '@/lib/materialsData';
@@ -92,6 +95,7 @@ function formatDuration(seconds: number): string {
 
 export default function TeacherDashboardPage() {
   const router = useRouter();
+  const brand = useTenantBranding();
   const {
     activeTab,
     setActiveTab,
@@ -354,6 +358,29 @@ export default function TeacherDashboardPage() {
     );
   }
 
+  const teacherNotificationPrefs: ShellNotificationPrefItem[] = [
+    {
+      key: 'homeworkActivity',
+      title: 'Homework & Quiz Submissions',
+      desc: 'Alert when students complete assigned tasks or quizzes.',
+    },
+    {
+      key: 'upcomingClasses',
+      title: 'Upcoming Live Classes & Meetings',
+      desc: 'Remind before your scheduled online sessions start.',
+    },
+    {
+      key: 'lowAttendance',
+      title: 'Low Attendance Warnings (<75%)',
+      desc: 'Flag students whose attendance drops below 75%.',
+    },
+    {
+      key: 'certificateMilestones',
+      title: 'Certificate Milestone Ready',
+      desc: 'Notify when students complete 3, 6, or 12 months and are eligible for release.',
+    },
+  ];
+
   return (
     <>
       <FernlyShell
@@ -364,6 +391,9 @@ export default function TeacherDashboardPage() {
         menuLabel="Faculty Workspace"
         searchPlaceholder="Search students, batches, games, PDFs..."
         onSearchChange={setSearchQuery}
+        customNotificationPrefs={teacherNotificationPrefs}
+        notificationStorageKey={`teacher_notif_prefs:${brand.slug || 'default'}`}
+        notificationUpdateEvent="sys-role-notif-prefs-updated"
         promoCard={{
           badge: 'Faculty Console',
           description: 'Manage attendance, batches, homework & live class resources.',

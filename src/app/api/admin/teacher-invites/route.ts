@@ -4,6 +4,8 @@ import { getSessionFromRequest } from '@/lib/security/session';
 import { isSupabaseServerConfigured, supabaseServer } from '@/lib/supabaseServer';
 import { safeErrorResponse } from '@/lib/security/errorHandler';
 import { DEFAULT_ACADEMY_ID, resolveSessionAcademyId } from '@/lib/tenantContext';
+import { getAcademyById } from '@/lib/academiesStore';
+import { getAcademyCodePrefix } from '@/lib/academyUserIds';
 
 export const dynamic = 'force-dynamic';
 
@@ -149,10 +151,18 @@ export async function POST(req: NextRequest) {
         );
       }
     } else {
-      const partA = crypto.randomBytes(2).toString('hex').toUpperCase();
-      const partB = crypto.randomBytes(2).toString('hex').toUpperCase();
-      const prefix = isDefault ? 'FA-TCH-' : 'TCH-';
-      code = `${prefix}${partA}-${partB}`;
+      const academy = await getAcademyById(sessionAcademyId).catch(() => null);
+      const prefix = getAcademyCodePrefix(
+        academy?.name || (isDefault ? 'Fuzion Academy' : 'Academy')
+      );
+      const year = new Date().getFullYear();
+      const alphabet = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+      const bytes = crypto.randomBytes(4);
+      let code4 = '';
+      for (let i = 0; i < 4; i++) {
+        code4 += alphabet[bytes[i] % alphabet.length];
+      }
+      code = `${prefix}-FACULTY-${year}-${code4}`;
     }
 
     const expiresAt = new Date(Date.now() + expiresInDays * 24 * 60 * 60 * 1000).toISOString();

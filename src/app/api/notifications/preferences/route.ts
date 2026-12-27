@@ -17,11 +17,25 @@ interface StoredPrefRow {
   daily_practice_reminders: boolean;
   homework_quiz_alerts: boolean;
   live_class_reminders: boolean;
+  role_prefs?: Record<string, boolean>;
   updated_at: string;
 }
 
 interface PrivatePrefsPayload {
   preferencesByUser?: Record<string, StoredPrefRow>;
+}
+
+function sanitizeRolePrefs(raw: unknown): Record<string, boolean> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const out: Record<string, boolean> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    const cleanKey = k.trim();
+    if (!cleanKey || cleanKey.length > 64 || RESERVED_KEYS.has(cleanKey)) continue;
+    if (typeof v === 'boolean') {
+      out[cleanKey] = v;
+    }
+  }
+  return out;
 }
 
 const DEFAULT_PREFERENCES: StudentNotificationPreferences = {
@@ -99,12 +113,29 @@ async function readFromPrivateStorage(
   return rowToPreferences(map[userKey]);
 }
 
+async function readRolePrefsFromPrivateStorage(
+  academyId: string,
+  userKey: string
+): Promise<Record<string, boolean>> {
+  if (!userKey || RESERVED_KEYS.has(userKey)) return {};
+  const res = await readPrivateJson<PrivatePrefsPayload>(getStoragePath(academyId));
+  if (!res.ok || !res.data?.preferencesByUser || typeof res.data.preferencesByUser !== 'object') {
+    return {};
+  }
+  const map = res.data.preferencesByUser;
+  if (!Object.prototype.hasOwnProperty.call(map, userKey)) {
+    return {};
+  }
+  return sanitizeRolePrefs(map[userKey]?.role_prefs);
+}
+
 async function writeToPrivateStorage(
   academyId: string,
   userKey: string,
-  prefs: StudentNotificationPreferences
-): Promise<boolean> {
-  if (!userKey || RESERVED_KEYS.has(userKey)) return false;
+  prefs: StudentNotificationPreferences,
+  rolePrefsPatch?: Record<string, boolean>
+): Promise<Record<string, boolean>> {
+  if (!userKey || RESERVED_KEYS.has(userKey)) return {};
   return withLock(async () => {
     const path = getStoragePath(academyId);
     const existing = await readPrivateJson<PrivatePrefsPayload>(path);
@@ -118,16 +149,29 @@ async function writeToPrivateStorage(
       }
     }
 
-    nextMap[userKey] = preferencesToRow(prefs);
-    const writeRes = await writePrivateJson(path, { preferencesByUser: nextMap });
-    return writeRes.ok;
+    const prevRolePrefs = sanitizeRolePrefs(nextMap[userKey]?.role_prefs);
+    const mergedRolePrefs = rolePrefsPatch
+      ? { ...prevRolePrefs, ...sanitizeRolePrefs(rolePrefsPatch) }
+      : prevRolePrefs;
+
+    nextMap[userKey] = {
+      ...preferencesToRow(prefs),
+      ...(Object.keys(mergedRolePrefs).length > 0 ? { role_prefs: mergedRolePrefs } : {}),
+    };
+    await writePrivateJson(path, { preferencesByUser: nextMap });
+    return mergedRolePrefs;
   });
 }
 
 async function loadUserPreferences(
   userId: string,
   academyId: string
-): Promise<{ preferences: StudentNotificationPreferences; storageMode: 'postgres' | 'storage' }> {
+): Promise<{
+  preferences: StudentNotificationPreferences;
+  rolePrefs: Record<string, boolean>;
+  storageMode: 'postgres' | 'storage';
+}> {
+  const rolePrefs = await readRolePrefsFromPrivateStorage(academyId, userId);
   const canUsePostgres =
     isSupabaseServerConfigured && UUID_RE.test(userId) && UUID_RE.test(academyId);
 
@@ -144,6 +188,7 @@ async function loadUserPreferences(
         if (data) {
           return {
             preferences: rowToPreferences(data as Partial<StoredPrefRow>),
+            rolePrefs,
             storageMode: 'postgres',
           };
         }
@@ -151,6 +196,7 @@ async function loadUserPreferences(
         const fallback = await readFromPrivateStorage(academyId, userId);
         return {
           preferences: fallback ?? { ...DEFAULT_PREFERENCES },
+          rolePrefs,
           storageMode: fallback ? 'storage' : 'postgres',
         };
       }
@@ -162,6 +208,7 @@ async function loadUserPreferences(
   const stored = await readFromPrivateStorage(academyId, userId);
   return {
     preferences: stored ?? { ...DEFAULT_PREFERENCES },
+    rolePrefs,
     storageMode: 'storage',
   };
 }
@@ -169,10 +216,22 @@ async function loadUserPreferences(
 async function saveUserPreferences(
   userId: string,
   academyId: string,
-  prefs: StudentNotificationPreferences
-): Promise<{ preferences: StudentNotificationPreferences; storageMode: 'postgres' | 'storage' }> {
+  prefs: StudentNotificationPreferences,
+  rolePrefsPatch?: Record<string, boolean>
+): Promise<{
+  preferences: StudentNotificationPreferences;
+  rolePrefs: Record<string, boolean>;
+  storageMode: 'postgres' | 'storage';
+}> {
   const canUsePostgres =
     isSupabaseServerConfigured && UUID_RE.test(userId) && UUID_RE.test(academyId);
+
+  let savedRolePrefs: Record<string, boolean> = {};
+  if (rolePrefsPatch && Object.keys(rolePrefsPatch).length > 0) {
+    savedRolePrefs = await writeToPrivateStorage(academyId, userId, prefs, rolePrefsPatch);
+  } else {
+    savedRolePrefs = await readRolePrefsFromPrivateStorage(academyId, userId);
+  }
 
   if (canUsePostgres) {
     try {
@@ -192,15 +251,17 @@ async function saveUserPreferences(
         );
 
       if (!error) {
-        return { preferences: prefs, storageMode: 'postgres' };
+        return { preferences: prefs, rolePrefs: savedRolePrefs, storageMode: 'postgres' };
       }
     } catch {
       // Fall through gracefully to Private Storage fallback
     }
   }
 
-  await writeToPrivateStorage(academyId, userId, prefs);
-  return { preferences: prefs, storageMode: 'storage' };
+  if (!rolePrefsPatch || Object.keys(rolePrefsPatch).length === 0) {
+    savedRolePrefs = await writeToPrivateStorage(academyId, userId, prefs);
+  }
+  return { preferences: prefs, rolePrefs: savedRolePrefs, storageMode: 'storage' };
 }
 
 export async function GET(req: NextRequest) {
@@ -212,10 +273,10 @@ export async function GET(req: NextRequest) {
 
     const academyId = resolveSessionAcademyId(session);
     const userKey = session.userId || session.email.trim().toLowerCase();
-    const { preferences, storageMode } = await loadUserPreferences(userKey, academyId);
+    const { preferences, rolePrefs, storageMode } = await loadUserPreferences(userKey, academyId);
 
     return NextResponse.json(
-      { preferences, storageMode },
+      { preferences, rolePrefs, storageMode },
       { headers: { 'Cache-Control': 'no-store, max-age=0' } }
     );
   } catch (err: unknown) {
@@ -261,12 +322,18 @@ export async function PATCH(req: NextRequest) {
             : current.batchAnnouncements,
     };
 
-    const saved = await saveUserPreferences(userKey, academyId, nextPrefs);
+    const rolePrefsPatch =
+      payload.rolePrefs && typeof payload.rolePrefs === 'object'
+        ? sanitizeRolePrefs(payload.rolePrefs)
+        : undefined;
+
+    const saved = await saveUserPreferences(userKey, academyId, nextPrefs, rolePrefsPatch);
 
     return NextResponse.json(
       {
         success: true,
         preferences: saved.preferences,
+        rolePrefs: saved.rolePrefs,
         storageMode: saved.storageMode,
       },
       { headers: { 'Cache-Control': 'no-store, max-age=0' } }

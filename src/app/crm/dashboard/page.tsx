@@ -1378,7 +1378,7 @@ export default function CrmDashboardPage() {
               }}
             >
               <Plus className="w-3.5 h-3.5" />
-              <span>+ New Enquiry</span>
+              <span>New Enquiry</span>
             </button>
           </div>
         </header>

@@ -9,7 +9,10 @@ import { useAppStore } from '@/lib/store';
 import { useModalEscape } from '@/lib/useModalEscape';
 import { useTenantBranding, withAcademyParam } from '@/lib/useTenantBranding';
 import { FEATURE_FLAGS } from '@/lib/featureFlags';
-import FernlyShell, { FernlyCustomNavItem } from '@/components/FernlyShell';
+import FernlyShell, {
+  FernlyCustomNavItem,
+  ShellNotificationPrefItem,
+} from '@/components/FernlyShell';
 import FacultyPortalTab from '@/components/FacultyPortalTab';
 import QuotaAndBroadcastBanner from '@/components/admin/QuotaAndBroadcastBanner';
 import AdminBrandingCard from '@/components/admin/AdminBrandingCard';
@@ -51,6 +54,11 @@ import {
   MessageCircle,
   Lock,
   Unlock,
+  Sparkles,
+  ArrowRight,
+  Building2,
+  MapPin,
+  Phone,
 } from 'lucide-react';
 import {
   CourseDurationMonths,
@@ -207,6 +215,94 @@ export default function AdminDashboardPage() {
     timing: '',
     message: '',
   });
+  const [promoDraft, setPromoDraft] = useState({
+    enabled: false,
+    badge: '',
+    description: '',
+    ctaLabel: '',
+    ctaUrl: '',
+  });
+  const [promoSaving, setPromoSaving] = useState(false);
+  const [promoStatus, setPromoStatus] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetch(`/api/admin/promo-card?academy=${encodeURIComponent(brand.slug || '')}&t=${Date.now()}`, {
+      cache: 'no-store',
+      credentials: 'include',
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!active || !data?.promoCard) return;
+        setPromoDraft({
+          enabled: Boolean(data.promoCard.enabled),
+          badge: String(data.promoCard.badge || ''),
+          description: String(data.promoCard.description || ''),
+          ctaLabel: String(data.promoCard.ctaLabel || ''),
+          ctaUrl: String(data.promoCard.ctaUrl || ''),
+        });
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [brand.slug]);
+
+  const handleSavePromoCard = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPromoSaving(true);
+    setPromoStatus(null);
+    try {
+      const res = await fetch('/api/admin/promo-card', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify(promoDraft),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setPromoStatus({ type: 'err', text: data.error || 'Failed to save promo card.' });
+        return;
+      }
+      setPromoStatus({
+        type: 'ok',
+        text: promoDraft.enabled
+          ? 'Promo card saved and published to student sidebars.'
+          : 'Promo card saved (currently hidden).',
+      });
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('sys-promo-card-updated'));
+      }
+    } catch {
+      setPromoStatus({ type: 'err', text: 'Network error while saving promo card.' });
+    } finally {
+      setPromoSaving(false);
+    }
+  };
+
+  const handleClearPromoCard = async () => {
+    setPromoSaving(true);
+    setPromoStatus(null);
+    try {
+      const res = await fetch('/api/admin/promo-card', {
+        method: 'DELETE',
+        credentials: 'include',
+      });
+      if (!res.ok) {
+        setPromoStatus({ type: 'err', text: 'Failed to remove promo card.' });
+        return;
+      }
+      setPromoDraft({ enabled: false, badge: '', description: '', ctaLabel: '', ctaUrl: '' });
+      setPromoStatus({ type: 'ok', text: 'Promo card removed from sidebars.' });
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('sys-promo-card-updated'));
+      }
+    } catch {
+      setPromoStatus({ type: 'err', text: 'Network error while removing promo card.' });
+    } finally {
+      setPromoSaving(false);
+    }
+  };
 
   const loadNotifications = useCallback(async () => {
     setNotifLoading(true);
@@ -811,6 +907,144 @@ export default function AdminDashboardPage() {
     { id: 'audit', label: 'Security & Audit', icon: ShieldCheck },
   ];
 
+  const adminNotificationPrefs: ShellNotificationPrefItem[] = [
+    {
+      key: 'facultyApprovals',
+      title: 'Faculty Registration Approvals',
+      desc: 'Alert when new teachers sign up and await admin verification.',
+    },
+    {
+      key: 'overdueFees',
+      title: 'Pending & Overdue Student Fees',
+      desc: 'Notify when students have pending balances or overdue installments.',
+    },
+    {
+      key: 'parentLinkRequests',
+      title: 'Parent–Child Link Requests',
+      desc: 'Alert when guardians submit a student code to link their account.',
+    },
+    {
+      key: 'capacityAlerts',
+      title: 'Plan Capacity & Quota Alerts',
+      desc: 'Warn when student or teacher count approaches your plan limit.',
+    },
+  ];
+
+  const adminInitials = (currentUser?.name || brand.name || 'AD')
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase() || '')
+    .join('');
+
+  const adminProfilePanel = (
+    <div
+      className="rounded-2xl border p-6 space-y-6"
+      style={{
+        backgroundColor: 'var(--fernly-surface)',
+        borderColor: 'var(--fernly-border)',
+      }}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-4 min-w-0">
+          <div
+            className="w-14 h-14 rounded-2xl flex items-center justify-center font-extrabold text-lg shrink-0"
+            style={{
+              backgroundColor: 'var(--fernly-accent-soft)',
+              color: 'var(--fernly-accent-text)',
+            }}
+          >
+            {adminInitials || 'AD'}
+          </div>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-lg font-extrabold truncate">
+                {currentUser?.name || 'Academy Owner'}
+              </h2>
+              <span
+                className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider"
+                style={{
+                  backgroundColor: 'var(--fernly-accent-soft)',
+                  color: 'var(--fernly-accent-text)',
+                }}
+              >
+                Coaching Admin
+              </span>
+            </div>
+            <p className="text-xs truncate" style={{ color: 'var(--fernly-text-muted)' }}>
+              {currentUser?.email || '—'}
+            </p>
+            <div
+              className="flex flex-wrap items-center gap-3 mt-1.5 text-[11px]"
+              style={{ color: 'var(--fernly-text-muted)' }}
+            >
+              <span className="inline-flex items-center gap-1">
+                <Building2 className="w-3.5 h-3.5" />
+                {brand.name}
+              </span>
+              {brand.location && (
+                <span className="inline-flex items-center gap-1">
+                  <MapPin className="w-3.5 h-3.5" />
+                  {brand.location}
+                </span>
+              )}
+              {brand.helpline && (
+                <span className="inline-flex items-center gap-1">
+                  <Phone className="w-3.5 h-3.5" />
+                  {brand.helpline}
+                </span>
+              )}
+            </div>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            href="/crm/dashboard"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-bold text-white hover:opacity-95 transition-opacity"
+            style={{ backgroundColor: 'var(--fernly-accent)' }}
+          >
+            <Briefcase className="w-3.5 h-3.5" />
+            <span>Open AI CRM</span>
+          </Link>
+          <button
+            type="button"
+            onClick={syncAllUsers}
+            disabled={isSyncing}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full border text-xs font-semibold cursor-pointer disabled:opacity-60"
+            style={{ borderColor: 'var(--fernly-border)' }}
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
+            <span>{isSyncing ? 'Syncing...' : 'Sync Supabase'}</span>
+          </button>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        {[
+          { label: 'Total Accounts', value: syncedAccounts.length },
+          { label: 'Active Students', value: students.length },
+          { label: 'Faculty Members', value: activeTeachers.length },
+          { label: 'Active Batches', value: batches.length },
+        ].map((stat) => (
+          <div
+            key={stat.label}
+            className="rounded-2xl border p-4"
+            style={{
+              backgroundColor: 'var(--fernly-canvas)',
+              borderColor: 'var(--fernly-border)',
+            }}
+          >
+            <p className="text-[11px] font-semibold" style={{ color: 'var(--fernly-text-muted)' }}>
+              {stat.label}
+            </p>
+            <p className="text-xl font-extrabold mt-0.5 tabular-nums">{stat.value}</p>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+
   return (
     <FernlyShell
       customNavItems={navItems}
@@ -827,6 +1061,11 @@ export default function AdminDashboardPage() {
       searchPlaceholder="Search users, roles, logs..."
       onSearchChange={(q) => setSearchUser(q)}
       hideQuizzesItem
+      customProfilePanel={adminProfilePanel}
+      customAppearanceExtras={<AdminBrandingCard />}
+      customNotificationPrefs={adminNotificationPrefs}
+      notificationStorageKey={`admin_notif_prefs:${brand.slug || 'default'}`}
+      notificationUpdateEvent="sys-role-notif-prefs-updated"
       promoCard={{
         badge: isSyncing ? 'Syncing Supabase...' : 'Supabase Live Sync',
         description: lastSyncedAt
@@ -839,7 +1078,6 @@ export default function AdminDashboardPage() {
       <div className="w-full space-y-6">
         <ImpersonationBanner />
         <QuotaAndBroadcastBanner />
-        <AdminBrandingCard />
         {/* Control Room Header */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="space-y-1">
@@ -1859,7 +2097,7 @@ export default function AdminDashboardPage() {
                       type="text"
                       value={customInviteCode}
                       onChange={(e) => setCustomInviteCode(e.target.value.toUpperCase())}
-                      placeholder={`Leave blank to auto-generate (e.g. ${academyCodePrefix}-TCH-XXXX)`}
+                      placeholder={`Leave blank to auto-generate (e.g. ${academyCodePrefix}-FACULTY-${new Date().getFullYear()}-7K9P)`}
                       maxLength={40}
                       className="w-full px-3.5 py-2.5 rounded-xl border text-xs font-mono font-bold uppercase focus:outline-none focus:ring-2 focus:ring-[var(--fernly-accent)]"
                       style={{
@@ -2818,6 +3056,204 @@ export default function AdminDashboardPage() {
                   })}
                 </div>
               )}
+            </div>
+
+            {/* Sidebar Promo Card Builder */}
+            <div
+              className="lg:col-span-12 rounded-3xl border p-5 sm:p-6 shadow-2xs space-y-5"
+              style={{
+                backgroundColor: 'var(--fernly-surface)',
+                borderColor: 'var(--fernly-border)',
+              }}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <div
+                    className="w-9 h-9 rounded-xl flex items-center justify-center"
+                    style={{
+                      backgroundColor: 'var(--fernly-accent-soft)',
+                      color: 'var(--fernly-accent-text)',
+                    }}
+                  >
+                    <Sparkles className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <h2 className="font-bold text-base">Sidebar Promo Card Builder</h2>
+                    <p className="text-xs" style={{ color: 'var(--fernly-text-muted)' }}>
+                      Display a custom dark callout card at the bottom of your student sidebar across {brand.name}.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={promoDraft.enabled}
+                  onClick={() => setPromoDraft((p) => ({ ...p, enabled: !p.enabled }))}
+                  className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full border text-xs font-bold cursor-pointer"
+                  style={{
+                    borderColor: promoDraft.enabled ? 'var(--fernly-accent)' : 'var(--fernly-border)',
+                    backgroundColor: promoDraft.enabled ? 'var(--fernly-accent-soft)' : 'transparent',
+                    color: promoDraft.enabled ? 'var(--fernly-accent-text)' : 'var(--fernly-text-muted)',
+                  }}
+                >
+                  <span>{promoDraft.enabled ? 'Enabled on Sidebar' : 'Hidden'}</span>
+                  <span
+                    className="w-8 h-4 rounded-full p-0.5 transition-colors inline-flex items-center"
+                    style={{
+                      backgroundColor: promoDraft.enabled ? 'var(--fernly-accent)' : 'var(--fernly-border)',
+                    }}
+                  >
+                    <span
+                      className={`w-3 h-3 rounded-full bg-white shadow transition-transform ${
+                        promoDraft.enabled ? 'translate-x-4' : 'translate-x-0'
+                      }`}
+                    />
+                  </span>
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+                <form onSubmit={handleSavePromoCard} className="lg:col-span-8 space-y-3 text-xs">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="font-semibold block mb-1">Badge Title</label>
+                      <input
+                        type="text"
+                        maxLength={60}
+                        value={promoDraft.badge}
+                        onChange={(e) => setPromoDraft((p) => ({ ...p, badge: e.target.value }))}
+                        placeholder="e.g. Live Hybrid Batches"
+                        className="w-full px-3 py-2 rounded-xl border focus:outline-none"
+                        style={{
+                          backgroundColor: 'var(--fernly-canvas)',
+                          borderColor: 'var(--fernly-border)',
+                        }}
+                      />
+                    </div>
+                    <div>
+                      <label className="font-semibold block mb-1">Button Label</label>
+                      <input
+                        type="text"
+                        maxLength={40}
+                        value={promoDraft.ctaLabel}
+                        onChange={(e) => setPromoDraft((p) => ({ ...p, ctaLabel: e.target.value }))}
+                        placeholder="e.g. Book Free Demo"
+                        className="w-full px-3 py-2 rounded-xl border focus:outline-none"
+                        style={{
+                          backgroundColor: 'var(--fernly-canvas)',
+                          borderColor: 'var(--fernly-border)',
+                        }}
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="font-semibold block mb-1">Short Description</label>
+                    <textarea
+                      rows={2}
+                      maxLength={180}
+                      value={promoDraft.description}
+                      onChange={(e) => setPromoDraft((p) => ({ ...p, description: e.target.value }))}
+                      placeholder="e.g. New spoken English & IELTS batch starting Monday."
+                      className="w-full px-3 py-2 rounded-xl border focus:outline-none resize-none"
+                      style={{
+                        backgroundColor: 'var(--fernly-canvas)',
+                        borderColor: 'var(--fernly-border)',
+                      }}
+                    />
+                  </div>
+                  <div>
+                    <label className="font-semibold block mb-1">Button Link / WhatsApp / Phone URL</label>
+                    <input
+                      type="text"
+                      maxLength={500}
+                      value={promoDraft.ctaUrl}
+                      onChange={(e) => setPromoDraft((p) => ({ ...p, ctaUrl: e.target.value }))}
+                      placeholder="https://wa.me/91XXXXXXXXXX or tel:+91XXXXXXXXXX"
+                      className="w-full px-3 py-2 rounded-xl border focus:outline-none font-mono text-[11px]"
+                      style={{
+                        backgroundColor: 'var(--fernly-canvas)',
+                        borderColor: 'var(--fernly-border)',
+                      }}
+                    />
+                  </div>
+                  {promoStatus && (
+                    <p
+                      className={`text-xs font-semibold ${
+                        promoStatus.type === 'ok' ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500'
+                      }`}
+                    >
+                      {promoStatus.text}
+                    </p>
+                  )}
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <button
+                      type="submit"
+                      disabled={promoSaving}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-white font-bold cursor-pointer hover:opacity-95 disabled:opacity-60"
+                      style={{ backgroundColor: 'var(--fernly-accent)' }}
+                    >
+                      <Save className="w-3.5 h-3.5" />
+                      <span>{promoSaving ? 'Saving...' : 'Save Promo Card'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={promoSaving}
+                      onClick={handleClearPromoCard}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-500 font-bold cursor-pointer disabled:opacity-60"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Remove Card</span>
+                    </button>
+                  </div>
+                </form>
+
+                {/* Live Dark-Card Preview */}
+                <div className="lg:col-span-4 space-y-2">
+                  <p className="text-[11px] font-bold uppercase tracking-wider" style={{ color: 'var(--fernly-text-muted)' }}>
+                    Live Sidebar Preview
+                  </p>
+                  <div className="relative overflow-hidden rounded-2xl bg-[#111614] text-white p-4 border border-white/10 shadow-sm">
+                    <div
+                      className="absolute inset-0 opacity-30 pointer-events-none"
+                      style={{
+                        backgroundImage:
+                          'repeating-linear-gradient(-45deg, rgba(255,255,255,0.08), rgba(255,255,255,0.08) 6px, transparent 6px, transparent 12px)',
+                      }}
+                    />
+                    <div
+                      className="absolute -right-6 -top-6 w-20 h-20 rounded-full opacity-35 blur-xl pointer-events-none"
+                      style={{ backgroundColor: 'var(--fernly-accent)' }}
+                    />
+                    <div className="relative z-10 space-y-2.5">
+                      <div
+                        className="inline-flex items-center gap-1.5 text-[11px] font-extrabold"
+                        style={{ color: 'var(--fernly-accent-text)' }}
+                      >
+                        <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                        <span className="text-white">
+                          {promoDraft.badge.trim() || 'Live Hybrid Batches'}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-zinc-300 leading-snug">
+                        {promoDraft.description.trim() ||
+                          'Promote upcoming batches, workshops, or free demo classes directly inside your student sidebar.'}
+                      </p>
+                      <div
+                        className="w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-xs font-semibold text-white"
+                        style={{ backgroundColor: 'var(--fernly-accent)' }}
+                      >
+                        <span>{promoDraft.ctaLabel.trim() || 'Book Free Demo'}</span>
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </div>
+                    </div>
+                  </div>
+                  {!promoDraft.enabled && (
+                    <p className="text-[11px]" style={{ color: 'var(--fernly-text-muted)' }}>
+                      Toggle &ldquo;Enabled on Sidebar&rdquo; above and click Save to display this card to students.
+                    </p>
+                  )}
+                </div>
+              </div>
             </div>
 
             {pendingParentLinks.length > 0 && (

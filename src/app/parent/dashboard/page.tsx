@@ -10,7 +10,10 @@ import {
 import { useAppStore, FeePaymentRecord } from '@/lib/store';
 import { FEATURE_FLAGS } from '@/lib/featureFlags';
 import { useTenantBranding, withAcademyParam } from '@/lib/useTenantBranding';
-import FernlyShell, { FernlyCustomNavItem } from '@/components/FernlyShell';
+import FernlyShell, {
+  FernlyCustomNavItem,
+  ShellNotificationPrefItem,
+} from '@/components/FernlyShell';
 import ProfilePhotoPicker from '@/components/ProfilePhotoPicker';
 import CertificateModal from '@/components/CertificateModal';
 import FeeReceiptModal from '@/components/FeeReceiptModal';
@@ -504,6 +507,29 @@ export default function ParentDashboardPage() {
     );
   }
 
+  const parentNotificationPrefs: ShellNotificationPrefItem[] = [
+    {
+      key: 'feeDue5Days',
+      title: 'Fee Due 5-Day Early Alert',
+      desc: 'Receive an early reminder 5 days before your child’s fee due date or when balance is pending.',
+    },
+    {
+      key: 'attendanceAlerts',
+      title: 'Child Attendance Alerts (<80%)',
+      desc: 'Instant alert if your child’s attendance falls below 80%.',
+    },
+    {
+      key: 'weeklyProgress',
+      title: 'Weekly XP, Games & Quiz Summary',
+      desc: 'Digest of your child’s weekly study time, games played, and quiz scores.',
+    },
+    {
+      key: 'childLiveClasses',
+      title: 'Child’s Upcoming Online Classes',
+      desc: 'Reminder before your child’s scheduled live Zoom/Meet sessions.',
+    },
+  ];
+
   return (
     <>
       <FernlyShell
@@ -515,6 +541,9 @@ export default function ParentDashboardPage() {
         searchPlaceholder="Search homework, receipts, remarks..."
         onSearchChange={(q) => setSearchQuery(q)}
         hideQuizzesItem
+        customNotificationPrefs={parentNotificationPrefs}
+        notificationStorageKey={`parent_notif_prefs:${brand.slug || 'default'}`}
+        notificationUpdateEvent="sys-role-notif-prefs-updated"
         promoCard={{
           badge: 'Parent Support Desk',
           description: `Questions about attendance, fees, or progress? Call ${brand.name} Help Desk.`,

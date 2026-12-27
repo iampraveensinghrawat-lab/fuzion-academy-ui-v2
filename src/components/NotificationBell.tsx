@@ -6,6 +6,7 @@ import { useAppStore, NotificationItem } from '@/lib/store';
 import { useAuthStore } from '@/lib/authStore';
 import { useTenantBranding } from '@/lib/useTenantBranding';
 import { FEATURE_FLAGS } from '@/lib/featureFlags';
+import { computeCertificateEligibility } from '@/lib/certificateUtils';
 import {
   Bell,
   Check,
@@ -20,11 +21,18 @@ import {
   ClipboardCheck,
   Video,
   ArrowRight,
+  AlertTriangle,
+  Award,
+  IndianRupee,
+  UserCheck,
+  HeartHandshake,
+  ShieldAlert,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 
 const READ_STORAGE_KEY = 'fuzion_read_notification_ids';
 const PREFS_EVENT_NAME = 'sys-student-notif-prefs-updated';
+const ROLE_PREFS_EVENT_NAME = 'sys-role-notif-prefs-updated';
 
 interface StudentNotifPrefs {
   sessionReminders: boolean;
@@ -64,7 +72,46 @@ interface OnlineMeetingSummary {
   joinUrl?: string;
 }
 
-type NotificationCategory = 'batch' | 'practice' | 'homework' | 'quiz' | 'meeting';
+type NotificationCategory =
+  | 'batch'
+  | 'practice'
+  | 'homework'
+  | 'quiz'
+  | 'meeting'
+  | 'fee'
+  | 'attendance'
+  | 'faculty'
+  | 'certificate'
+  | 'parent_link'
+  | 'capacity'
+  | 'progress';
+
+interface RoleAlertStudentRow {
+  id: string;
+  name: string;
+  email?: string;
+  batch?: string;
+  attendance?: number;
+  attendanceRate?: number;
+  feeStatus?: string;
+  enrolledAt?: string;
+  createdDate?: string;
+  courseDurationMonths?: number;
+  certificateReleased?: boolean;
+  xp?: number;
+}
+
+interface RoleAlertChildRow {
+  id: string;
+  name: string;
+  studentCode?: string;
+  batch?: string;
+  xp?: number;
+  streak?: number;
+  attendanceRate?: number;
+  feeStatus?: string;
+  feeHistory?: Array<{ status?: string; amount?: string; title?: string; dueDate?: string; date?: string }>;
+}
 
 interface DisplayNotificationItem extends NotificationItem {
   category: NotificationCategory;
@@ -128,19 +175,41 @@ export default function NotificationBell() {
   const [cloudNotifications, setCloudNotifications] = useState<NotificationItem[] | null>(null);
   const [readIds, setReadIds] = useState<string[]>([]);
 
-  // Persisted student notification preferences
+  // Persisted student & role notification preferences
   const [studentPrefs, setStudentPrefs] = useState<StudentNotifPrefs>(DEFAULT_STUDENT_PREFS);
+  const [rolePrefs, setRolePrefs] = useState<Record<string, boolean>>({});
 
-  // Live student notification data sources
+  // Live notification data sources
   const [studentActivity, setStudentActivity] = useState<StudentActivitySnapshot | null>(null);
   const [activityLoaded, setActivityLoaded] = useState(false);
   const [liveQuizzes, setLiveQuizzes] = useState<QuizSummary[]>([]);
   const [upcomingMeetings, setUpcomingMeetings] = useState<OnlineMeetingSummary[]>([]);
+  const [roleStudents, setRoleStudents] = useState<RoleAlertStudentRow[]>([]);
+  const [pendingFacultyCount, setPendingFacultyCount] = useState(0);
+  const [pendingLinkCount, setPendingLinkCount] = useState(0);
+  const [parentChildren, setParentChildren] = useState<RoleAlertChildRow[]>([]);
+  const [academyUsage, setAcademyUsage] = useState<{
+    studentCount: number;
+    studentLimit: number;
+    teacherCount: number;
+    teacherLimit: number;
+  } | null>(null);
 
   const isStaff =
     currentUser?.role === 'teacher' ||
     currentUser?.role === 'admin';
+  const isAdmin = currentUser?.role === 'admin';
+  const isTeacher = currentUser?.role === 'teacher';
+  const isParent = currentUser?.role === 'parent';
   const isStudent = currentUser?.role === 'student';
+
+  const rolePrefsStorageKey = isAdmin
+    ? `admin_notif_prefs:${brand.slug || 'default'}`
+    : isTeacher
+      ? `teacher_notif_prefs:${brand.slug || 'default'}`
+      : isParent
+        ? `parent_notif_prefs:${brand.slug || 'default'}`
+        : '';
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -197,10 +266,38 @@ export default function NotificationBell() {
     };
 
     window.addEventListener(PREFS_EVENT_NAME, handlePrefsUpdate);
+    const handleRolePrefsUpdate = (event: Event) => {
+      const custom = event as CustomEvent<Record<string, boolean> | undefined>;
+      if (custom.detail && typeof custom.detail === 'object') {
+        setRolePrefs((prev) => ({ ...prev, ...custom.detail }));
+      } else if (rolePrefsStorageKey) {
+        try {
+          const raw = window.localStorage.getItem(rolePrefsStorageKey);
+          if (raw) setRolePrefs(JSON.parse(raw));
+        } catch {}
+      }
+    };
+    window.addEventListener(ROLE_PREFS_EVENT_NAME, handleRolePrefsUpdate);
     return () => {
       window.removeEventListener(PREFS_EVENT_NAME, handlePrefsUpdate);
+      window.removeEventListener(ROLE_PREFS_EVENT_NAME, handleRolePrefsUpdate);
     };
-  }, [prefsStorageKey]);
+  }, [prefsStorageKey, rolePrefsStorageKey]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !rolePrefsStorageKey) return;
+    try {
+      const raw = window.localStorage.getItem(rolePrefsStorageKey);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          setRolePrefs(parsed);
+        }
+      }
+    } catch {
+      setRolePrefs({});
+    }
+  }, [rolePrefsStorageKey]);
 
   useEffect(() => {
     if (!currentUser) return;
@@ -211,27 +308,39 @@ export default function NotificationBell() {
     })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
-        if (!active || !data?.preferences) return;
-        const nextPrefs: StudentNotifPrefs = {
-          sessionReminders:
-            typeof data.preferences.sessionReminders === 'boolean'
-              ? data.preferences.sessionReminders
-              : true,
-          homeworkAlerts:
-            typeof data.preferences.homeworkAlerts === 'boolean'
-              ? data.preferences.homeworkAlerts
-              : true,
-          batchAnnouncements:
-            typeof data.preferences.batchAnnouncements === 'boolean'
-              ? data.preferences.batchAnnouncements
-              : true,
-        };
-        setStudentPrefs(nextPrefs);
-        if (typeof window !== 'undefined') {
-          try {
-            window.localStorage.setItem(prefsStorageKey, JSON.stringify(nextPrefs));
-          } catch {
-            // ignore storage errors
+        if (!active || !data) return;
+        if (data.preferences) {
+          const nextPrefs: StudentNotifPrefs = {
+            sessionReminders:
+              typeof data.preferences.sessionReminders === 'boolean'
+                ? data.preferences.sessionReminders
+                : true,
+            homeworkAlerts:
+              typeof data.preferences.homeworkAlerts === 'boolean'
+                ? data.preferences.homeworkAlerts
+                : true,
+            batchAnnouncements:
+              typeof data.preferences.batchAnnouncements === 'boolean'
+                ? data.preferences.batchAnnouncements
+                : true,
+          };
+          setStudentPrefs(nextPrefs);
+          if (typeof window !== 'undefined') {
+            try {
+              window.localStorage.setItem(prefsStorageKey, JSON.stringify(nextPrefs));
+            } catch {
+              // ignore storage errors
+            }
+          }
+        }
+        if (data.rolePrefs && typeof data.rolePrefs === 'object') {
+          setRolePrefs(data.rolePrefs);
+          if (typeof window !== 'undefined' && rolePrefsStorageKey) {
+            try {
+              window.localStorage.setItem(rolePrefsStorageKey, JSON.stringify(data.rolePrefs));
+            } catch {
+              // ignore storage errors
+            }
           }
         }
       })
@@ -240,7 +349,7 @@ export default function NotificationBell() {
     return () => {
       active = false;
     };
-  }, [currentUser, prefsStorageKey]);
+  }, [currentUser, prefsStorageKey, rolePrefsStorageKey]);
 
   // Listen to live student activity updates (heartbeats / game completions / quiz logs)
   useEffect(() => {
@@ -390,10 +499,108 @@ export default function NotificationBell() {
     brand.features.onlineClasses,
   ]);
 
+  // Fetch academy-scoped live data for Admin, Teacher, and Parent role alerts
+  useEffect(() => {
+    if (!isAdmin && !isTeacher && !isParent) {
+      setRoleStudents([]);
+      setPendingFacultyCount(0);
+      setPendingLinkCount(0);
+      setParentChildren([]);
+      setAcademyUsage(null);
+      return;
+    }
+
+    let active = true;
+
+    if (isAdmin || isTeacher) {
+      fetch(`/api/students?t=${Date.now()}`, { cache: 'no-store', credentials: 'include' })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (!active || !Array.isArray(data?.students)) return;
+          setRoleStudents(data.students);
+        })
+        .catch(() => {});
+    }
+
+    if (isAdmin) {
+      fetch(`/api/users?t=${Date.now()}`, { cache: 'no-store', credentials: 'include' })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (!active || !Array.isArray(data?.users)) return;
+          const pending = data.users.filter(
+            (u: any) => u.role === 'teacher' && (u.status === 'pending_approval' || u.status === 'Pending')
+          ).length;
+          setPendingFacultyCount(pending);
+        })
+        .catch(() => {});
+
+      fetch(`/api/parent/children?t=${Date.now()}`, { cache: 'no-store', credentials: 'include' })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (!active || !Array.isArray(data?.pendingRequests)) return;
+          setPendingLinkCount(data.pendingRequests.length);
+        })
+        .catch(() => {});
+
+      fetch('/api/admin/quota', { cache: 'no-store', credentials: 'include' })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (!active || !data?.usage) return;
+          setAcademyUsage({
+            studentCount: Number(data.usage.studentsCurrent ?? 0),
+            studentLimit: Number(data.usage.studentsLimit ?? 0),
+            teacherCount: Number(data.usage.teachersCurrent ?? 0),
+            teacherLimit: Number(data.usage.teachersLimit ?? 0),
+          });
+        })
+        .catch(() => {});
+    }
+
+    if (isParent) {
+      fetch(`/api/parent/children?t=${Date.now()}`, { cache: 'no-store', credentials: 'include' })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (!active || !Array.isArray(data?.children)) return;
+          setParentChildren(data.children);
+        })
+        .catch(() => {});
+    }
+
+    if (
+      (isTeacher || isParent) &&
+      FEATURE_FLAGS.ONLINE_CLASSES_ENABLED &&
+      brand.features.onlineClasses
+    ) {
+      fetch('/api/online-classes/meetings', { cache: 'no-store', credentials: 'include' })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (!active || !Array.isArray(data?.meetings)) return;
+          const now = Date.now();
+          const upcoming = (data.meetings as OnlineMeetingSummary[])
+            .filter((m) => {
+              if (!m || m.status === 'cancelled') return false;
+              const endMs = Date.parse(m.endTime || '');
+              const startMs = Date.parse(m.startTime || '');
+              if (Number.isFinite(endMs)) return endMs >= now;
+              if (Number.isFinite(startMs)) return startMs + 60 * 60_000 >= now;
+              return false;
+            })
+            .sort((a, b) => (Date.parse(a.startTime) || 0) - (Date.parse(b.startTime) || 0));
+          setUpcomingMeetings(upcoming);
+        })
+        .catch(() => {});
+    }
+
+    return () => {
+      active = false;
+    };
+  }, [isAdmin, isTeacher, isParent, isOpen, brand.features.onlineClasses]);
+
   const readSet = useMemo(() => new Set(readIds), [readIds]);
 
   const notifications: DisplayNotificationItem[] = useMemo(() => {
     const items: DisplayNotificationItem[] = [];
+    const isRolePrefOn = (key: string) => rolePrefs[key] !== false;
 
     if (isStudent) {
       // 1. Daily Practice Reminder (when sessionReminders is ON)
@@ -529,6 +736,253 @@ export default function NotificationBell() {
       }
     }
 
+    // 3b. Admin role-specific functional alerts
+    if (isAdmin) {
+      if (isRolePrefOn('facultyApprovals') && pendingFacultyCount > 0) {
+        const id = `admin-faculty-approvals-${pendingFacultyCount}`;
+        items.push({
+          id,
+          title: `${pendingFacultyCount} Faculty Approval${pendingFacultyCount > 1 ? 's' : ''} Pending`,
+          message: 'New teacher registrations are waiting for your verification before accessing faculty tools.',
+          mode: 'online',
+          timing: 'Action required',
+          createdAt: 'Admin',
+          read: readSet.has(id),
+          category: 'faculty',
+        });
+      }
+      if (isRolePrefOn('parentLinkRequests') && pendingLinkCount > 0) {
+        const id = `admin-parent-links-${pendingLinkCount}`;
+        items.push({
+          id,
+          title: `${pendingLinkCount} Parent–Child Link Request${pendingLinkCount > 1 ? 's' : ''}`,
+          message: 'Guardians submitted student codes requesting read-only progress access.',
+          mode: 'online',
+          timing: 'Review & approve',
+          createdAt: 'Parents',
+          read: readSet.has(id),
+          category: 'parent_link',
+        });
+      }
+      if (isRolePrefOn('overdueFees')) {
+        const pendingFeeStudents = roleStudents.filter(
+          (s) => s.feeStatus === 'Unpaid' || s.feeStatus === 'Partial'
+        );
+        if (pendingFeeStudents.length > 0) {
+          const id = `admin-overdue-fees-${pendingFeeStudents.length}`;
+          items.push({
+            id,
+            title: `${pendingFeeStudents.length} Student Fee${pendingFeeStudents.length > 1 ? 's' : ''} Pending / Overdue`,
+            message: pendingFeeStudents
+              .slice(0, 3)
+              .map((s) => s.name)
+              .join(', '),
+            mode: 'offline',
+            timing: 'Send WhatsApp reminder',
+            createdAt: 'Fees',
+            read: readSet.has(id),
+            category: 'fee',
+          });
+        }
+      }
+      if (isRolePrefOn('capacityAlerts') && academyUsage) {
+        const stuPct =
+          academyUsage.studentLimit > 0
+            ? academyUsage.studentCount / academyUsage.studentLimit
+            : 0;
+        const tchPct =
+          academyUsage.teacherLimit > 0
+            ? academyUsage.teacherCount / academyUsage.teacherLimit
+            : 0;
+        if (stuPct >= 0.85 || tchPct >= 0.85) {
+          const id = `admin-capacity-${academyUsage.studentCount}-${academyUsage.teacherCount}`;
+          items.push({
+            id,
+            title: 'Plan Capacity Alert',
+            message: `Students: ${academyUsage.studentCount}/${academyUsage.studentLimit} • Teachers: ${academyUsage.teacherCount}/${academyUsage.teacherLimit}.`,
+            mode: 'online',
+            timing: 'Approaching plan limit',
+            createdAt: 'Quota',
+            read: readSet.has(id),
+            category: 'capacity',
+          });
+        }
+      }
+    }
+
+    // 3c. Teacher role-specific functional alerts
+    if (isTeacher) {
+      if (isRolePrefOn('lowAttendance')) {
+        const lowAtt = roleStudents.filter(
+          (s) => Number(s.attendanceRate ?? s.attendance ?? 100) < 75
+        );
+        if (lowAtt.length > 0) {
+          const id = `teacher-low-att-${lowAtt.length}`;
+          items.push({
+            id,
+            title: `${lowAtt.length} Student${lowAtt.length > 1 ? 's' : ''} Below 75% Attendance`,
+            message: lowAtt
+              .slice(0, 3)
+              .map((s) => `${s.name} (${s.attendanceRate ?? s.attendance}%)`)
+              .join(', '),
+            mode: 'offline',
+            timing: 'Needs follow-up',
+            createdAt: 'Attendance',
+            read: readSet.has(id),
+            category: 'attendance',
+          });
+        }
+      }
+      if (isRolePrefOn('certificateMilestones')) {
+        const eligible = roleStudents.filter((s) => {
+          if (s.certificateReleased) return false;
+          const res = computeCertificateEligibility({
+            enrolledAt: s.enrolledAt,
+            createdDate: s.createdDate,
+            courseDurationMonths: s.courseDurationMonths,
+            certificateReleased: s.certificateReleased,
+          });
+          return res.isEligibleByDuration;
+        });
+        if (eligible.length > 0) {
+          const id = `teacher-cert-ready-${eligible.length}`;
+          items.push({
+            id,
+            title: `${eligible.length} Certificate${eligible.length > 1 ? 's' : ''} Ready for Release`,
+            message: `${eligible
+              .slice(0, 2)
+              .map((s) => s.name)
+              .join(', ')} completed their course duration milestone.`,
+            mode: 'online',
+            timing: 'Approve in Class & Records',
+            createdAt: 'Milestone',
+            read: readSet.has(id),
+            category: 'certificate',
+          });
+        }
+      }
+      if (isRolePrefOn('homeworkActivity') && homeworks.length > 0) {
+        const activeCount = homeworks.filter((h) => !h.completed).length;
+        if (activeCount > 0) {
+          const id = `teacher-hw-active-${activeCount}`;
+          items.push({
+            id,
+            title: `${activeCount} Active Homework Assignment${activeCount > 1 ? 's' : ''}`,
+            message: 'Track student submissions and quiz completions from your faculty console.',
+            mode: 'online',
+            timing: 'Faculty Monitor',
+            createdAt: 'Homework',
+            read: readSet.has(id),
+            category: 'homework',
+          });
+        }
+      }
+      if (isRolePrefOn('upcomingClasses') && upcomingMeetings.length > 0) {
+        for (const meeting of upcomingMeetings.slice(0, 3)) {
+          const { label, isLive } = formatMeetingTiming(meeting.startTime, meeting.endTime);
+          const id = `teacher-meeting-${meeting.id}`;
+          items.push({
+            id,
+            title: isLive ? `Live Now: ${meeting.title}` : `Upcoming Class: ${meeting.title}`,
+            message: `Scheduled ${meeting.provider === 'zoom' ? 'Zoom' : 'Google Meet'} session.`,
+            mode: 'online',
+            timing: label,
+            createdAt: isLive ? 'LIVE' : 'Class',
+            read: readSet.has(id),
+            category: 'meeting',
+            isLive,
+          });
+        }
+      }
+    }
+
+    // 3d. Parent role-specific functional alerts (including 5-day early fee alert)
+    if (isParent) {
+      if (isRolePrefOn('feeDue5Days')) {
+        const nowMs = Date.now();
+        const fiveDaysMs = 5 * 24 * 60 * 60 * 1000;
+        for (const child of parentChildren) {
+          const upcomingUnpaid = (child.feeHistory || []).find((f) => {
+            if (f?.status !== 'Unpaid') return false;
+            const dStr = f.dueDate || f.date;
+            if (!dStr) return true;
+            const parsed = Date.parse(dStr);
+            if (!Number.isFinite(parsed)) return true;
+            return parsed - nowMs <= fiveDaysMs;
+          });
+          if (child.feeStatus === 'Unpaid' || child.feeStatus === 'Partial' || upcomingUnpaid) {
+            const id = `parent-fee-alert-${child.id}`;
+            items.push({
+              id,
+              title: `Fee Reminder (5-Day Alert): ${child.name}`,
+              message: upcomingUnpaid?.title
+                ? `${upcomingUnpaid.title} (${upcomingUnpaid.amount || 'Due'}) requires payment soon.`
+                : `Fee status is ${child.feeStatus}. Complete payment on time to avoid late interruption.`,
+              mode: 'offline',
+              timing: upcomingUnpaid?.dueDate
+                ? `Due: ${upcomingUnpaid.dueDate}`
+                : 'Action recommended',
+              createdAt: 'Fee Alert',
+              read: readSet.has(id),
+              category: 'fee',
+            });
+          }
+        }
+      }
+      if (isRolePrefOn('attendanceAlerts')) {
+        for (const child of parentChildren) {
+          const rate = Number(child.attendanceRate ?? 100);
+          if (rate < 80) {
+            const id = `parent-att-alert-${child.id}-${rate}`;
+            items.push({
+              id,
+              title: `Attendance Alert: ${child.name} (${rate}%)`,
+              message: 'Attendance has dropped below 80%. Regular classes help improve speaking fluency.',
+              mode: 'offline',
+              timing: 'Below 80% target',
+              createdAt: 'Attendance',
+              read: readSet.has(id),
+              category: 'attendance',
+            });
+          }
+        }
+      }
+      if (isRolePrefOn('weeklyProgress')) {
+        for (const child of parentChildren.slice(0, 2)) {
+          const id = `parent-weekly-xp-${child.id}-${child.xp ?? 0}`;
+          items.push({
+            id,
+            title: `Weekly Progress: ${child.name}`,
+            message: `Earned ${child.xp ?? 0} XP • ${child.streak ?? 0}-day streak • ${child.attendanceRate ?? 100}% attendance.`,
+            mode: 'online',
+            timing: child.batch || 'Active Batch',
+            createdAt: 'Summary',
+            read: readSet.has(id),
+            category: 'progress',
+          });
+        }
+      }
+      if (isRolePrefOn('childLiveClasses') && upcomingMeetings.length > 0) {
+        for (const meeting of upcomingMeetings.slice(0, 3)) {
+          const { label, isLive } = formatMeetingTiming(meeting.startTime, meeting.endTime);
+          const id = `parent-meeting-${meeting.id}`;
+          items.push({
+            id,
+            title: isLive ? `Child's Class Live: ${meeting.title}` : `Upcoming Class: ${meeting.title}`,
+            message: meeting.teacherName
+              ? `With ${meeting.teacherName} on ${meeting.provider === 'zoom' ? 'Zoom' : 'Google Meet'}.`
+              : 'Scheduled live online class.',
+            mode: 'online',
+            timing: label,
+            createdAt: isLive ? 'LIVE' : 'Class',
+            read: readSet.has(id),
+            category: 'meeting',
+            isLive,
+          });
+        }
+      }
+    }
+
     // 4. Academy-scoped batch announcements (hidden for students when batchAnnouncements is OFF)
     const showBatchUpdates = !isStudent || studentPrefs.batchAnnouncements;
     if (showBatchUpdates) {
@@ -546,6 +1000,15 @@ export default function NotificationBell() {
     return items;
   }, [
     isStudent,
+    isAdmin,
+    isTeacher,
+    isParent,
+    rolePrefs,
+    roleStudents,
+    pendingFacultyCount,
+    pendingLinkCount,
+    parentChildren,
+    academyUsage,
     studentPrefs.sessionReminders,
     studentPrefs.homeworkAlerts,
     studentPrefs.batchAnnouncements,
@@ -661,6 +1124,62 @@ export default function NotificationBell() {
   };
 
   const getCategoryBadge = (item: DisplayNotificationItem) => {
+    if (item.category === 'fee') {
+      return (
+        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300">
+          <IndianRupee className="w-3 h-3" />
+          Fee Alert
+        </span>
+      );
+    }
+    if (item.category === 'attendance') {
+      return (
+        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">
+          <AlertTriangle className="w-3 h-3" />
+          Attendance
+        </span>
+      );
+    }
+    if (item.category === 'faculty') {
+      return (
+        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-sky-50 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300">
+          <UserCheck className="w-3 h-3" />
+          Faculty
+        </span>
+      );
+    }
+    if (item.category === 'parent_link') {
+      return (
+        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
+          <HeartHandshake className="w-3 h-3" />
+          Parent Link
+        </span>
+      );
+    }
+    if (item.category === 'certificate') {
+      return (
+        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">
+          <Award className="w-3 h-3" />
+          Certificate
+        </span>
+      );
+    }
+    if (item.category === 'capacity') {
+      return (
+        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300">
+          <ShieldAlert className="w-3 h-3" />
+          Plan Quota
+        </span>
+      );
+    }
+    if (item.category === 'progress') {
+      return (
+        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
+          <Award className="w-3 h-3" />
+          Weekly Summary
+        </span>
+      );
+    }
     if (item.category === 'practice') {
       return (
         <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">
@@ -741,7 +1260,15 @@ export default function NotificationBell() {
 
             <div className="relative z-10 min-w-0">
               <h3 className="text-[15px] font-bold tracking-tight truncate">
-                {isStudent ? 'Notifications & Reminders' : 'Batch & Academy Updates'}
+                {isAdmin
+                  ? 'Admin Alerts & Updates'
+                  : isTeacher
+                    ? 'Faculty Alerts & Updates'
+                    : isParent
+                      ? 'Parent Alerts & Reminders'
+                      : isStudent
+                        ? 'Notifications & Reminders'
+                        : 'Batch & Academy Updates'}
               </h3>
               <p className="text-xs text-white/80 mt-0.5">
                 {unreadCount > 0
