@@ -255,7 +255,6 @@ function HeroArcCard({ kind }: { kind: (typeof HERO_ARC_CARDS)[number]['kind'] }
           alt="Coaching session"
           fill
           sizes="180px"
-          quality={70}
           className="object-cover"
         />
         <div className="absolute inset-x-2 bottom-2 rounded-xl bg-white/95 backdrop-blur-sm p-2.5 grid grid-cols-2 gap-2 text-[#0D1117]">
@@ -534,7 +533,6 @@ export default function ShineYourSkillFlooLanding() {
             fill
             priority
             sizes="(max-width: 1400px) 100vw, 1380px"
-            quality={76}
             className="object-cover object-bottom pointer-events-none select-none"
           />
           <div
@@ -748,7 +746,6 @@ export default function ShineYourSkillFlooLanding() {
                 fill
                 loading="lazy"
                 sizes="(max-width: 1024px) 100vw, 380px"
-                quality={74}
                 className="object-cover"
               />
               <div className="absolute top-3 left-3 px-2.5 py-1 rounded-full bg-[#0D1117]/75 backdrop-blur-sm text-white font-[family-name:var(--font-geist-mono)] text-[10px] uppercase tracking-[0.1em]">
@@ -909,7 +906,6 @@ export default function ShineYourSkillFlooLanding() {
                         fill
                         loading="lazy"
                         sizes="(max-width: 1024px) 100vw, 240px"
-                        quality={74}
                         className="object-cover"
                       />
                       <div className="absolute inset-x-2.5 bottom-2.5 rounded-lg bg-[#0D1117]/80 backdrop-blur-sm px-3 py-2 text-white">
@@ -1266,7 +1262,6 @@ export default function ShineYourSkillFlooLanding() {
               fill
               loading="lazy"
               sizes="(max-width: 1024px) 100vw, 680px"
-              quality={75}
               className="object-cover opacity-75"
             />
             <div
@@ -1389,7 +1384,6 @@ export default function ShineYourSkillFlooLanding() {
             fill
             loading="lazy"
             sizes="(max-width: 1400px) 100vw, 1380px"
-            quality={75}
             className="object-cover object-bottom pointer-events-none select-none"
           />
           <div
