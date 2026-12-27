@@ -332,48 +332,19 @@ function resolveSubdomainSlugFromLocation(): string {
   return SUBDOMAIN_SLUG_ALIASES[sub] || normalizeClientSlug(sub);
 }
 
-function getInitialTargetSlug(
-  explicitSlug?: string | null,
-  userAcademySlug?: string | null
-): string {
-  const cleanExplicit = normalizeClientSlug(explicitSlug);
-  if (cleanExplicit) return cleanExplicit;
-  if (typeof window !== 'undefined') {
-    const querySlug = normalizeClientSlug(new URLSearchParams(window.location.search).get('academy'));
-    if (querySlug) return querySlug;
-    const subSlug = resolveSubdomainSlugFromLocation();
-    if (subSlug) return subSlug;
-  }
-  const cleanUser = normalizeClientSlug(userAcademySlug);
-  if (cleanUser) return cleanUser;
-  if (typeof window !== 'undefined') {
-    try {
-      const storedSlug = normalizeClientSlug(window.sessionStorage.getItem(STORAGE_KEY));
-      if (storedSlug) return storedSlug;
-    } catch {
-      // Ignore storage errors
-    }
-  }
-  return '';
-}
-
 export function useTenantBranding(explicitSlug?: string | null): TenantBrand {
   const currentUser = useAuthStore((s) => s.currentUser);
   const userAcademySlug = currentUser?.academySlug;
   const userAcademyId = currentUser?.academyId;
   const [refreshTick, setRefreshTick] = useState(0);
+  // Keep initial SSR & hydration render 100% deterministic to prevent React hydration error #418
+  // and avoid flashing Fuzion Academy branding on other coaching centers' subdomains.
   const [brand, setBrand] = useState<TenantBrand>(() => {
-    const target = getInitialTargetSlug(explicitSlug, userAcademySlug);
-    if (target && brandCache.has(target)) {
-      return brandCache.get(target)!;
+    const cleanExplicit = normalizeClientSlug(explicitSlug);
+    if (cleanExplicit === DEFAULT_ACADEMY_SLUG) {
+      return DEFAULT_TENANT_BRAND;
     }
-    if (
-      (target && target !== DEFAULT_ACADEMY_SLUG) ||
-      (userAcademyId && userAcademyId !== DEFAULT_FLAGSHIP_ACADEMY_ID)
-    ) {
-      return { ...NEUTRAL_LOADING_BRAND, slug: target };
-    }
-    return DEFAULT_TENANT_BRAND;
+    return { ...NEUTRAL_LOADING_BRAND, slug: cleanExplicit };
   });
 
   useEffect(() => {

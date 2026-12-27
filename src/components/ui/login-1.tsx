@@ -5,6 +5,11 @@ import Link from 'next/link';
 import { Eye, EyeOff, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import {
+  getAcademyInitials,
+  useTenantBranding,
+  withAcademyParam,
+} from '@/lib/useTenantBranding';
 import { cn } from '@/lib/utils';
 
 export function GoogleMark({ className }: { className?: string }) {
@@ -61,18 +66,11 @@ export interface Login1Props {
   onSubmit: (e: React.FormEvent) => void;
 }
 
-const DEFAULT_LOGO = {
-  url: '/auth',
-  src: '/fuzion-logo.jpg',
-  alt: 'Fuzion Academy',
-  title: 'Fuzion Academy',
-};
-
 const Login1 = ({
   embedded = false,
   heading,
   subheading,
-  logo = DEFAULT_LOGO,
+  logo,
   emailValue,
   onEmailChange,
   emailPlaceholder = 'Email',
@@ -93,21 +91,36 @@ const Login1 = ({
   alertSlot,
   onSubmit,
 }: Login1Props) => {
+  const brand = useTenantBranding();
   const [showPassword, setShowPassword] = useState(false);
+
+  const logoUrl = logo?.url ?? withAcademyParam('/auth', brand.slug);
+  const logoSrc = logo?.src ?? brand.logoUrl ?? '';
+  const logoAlt = logo?.alt ?? brand.name;
+  const logoTitle = logo?.title ?? brand.name;
 
   const card = (
     <div className="w-full max-w-[390px] mx-auto rounded-2xl border border-[#E5E4DE] dark:border-[#242C27] bg-white dark:bg-[#111513] px-7 py-9 shadow-sm flex flex-col gap-7">
       {/* Brand Lockup + Heading */}
       <div className="flex flex-col items-center gap-2 text-center">
-        <Link href={logo.url} className="inline-flex items-center gap-2.5 group">
-          <img
-            src={logo.src}
-            alt={logo.alt}
-            title={logo.title}
-            className="w-8 h-8 rounded-lg object-contain bg-white border border-[#E5E4DE] dark:border-[#242C27] p-0.5 shrink-0"
-          />
+        <Link href={logoUrl} className="inline-flex items-center gap-2.5 group">
+          {logoSrc ? (
+            <img
+              src={logoSrc}
+              alt={logoAlt}
+              title={logoTitle}
+              className="w-8 h-8 rounded-lg object-contain bg-white border border-[#E5E4DE] dark:border-[#242C27] p-0.5 shrink-0"
+            />
+          ) : (
+            <span
+              className="w-8 h-8 rounded-lg text-white font-extrabold text-[11px] flex items-center justify-center shrink-0"
+              style={{ backgroundColor: brand.primaryHex }}
+            >
+              {getAcademyInitials(logoTitle)}
+            </span>
+          )}
           <span className="text-base font-semibold tracking-tight text-[#131A15] dark:text-[#E7EEE9]">
-            {logo.title || logo.alt}
+            {logoTitle}
           </span>
         </Link>
 
