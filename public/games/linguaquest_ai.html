@@ -540,11 +540,45 @@
                 else if (interim) inputEl.value = interim;
             };
 
-            recognition.onerror = () => stopListeningState();
+            recognition.onerror = (event) => {
+                stopListeningState();
+                const err = event && event.error;
+                if (err === 'not-allowed' || err === 'service-not-allowed') {
+                    showMsg('Microphone Blocked', 'Microphone permission is blocked. Click the lock or mic icon in your browser address bar, allow Microphone, and try again.');
+                } else if (err === 'audio-capture') {
+                    showMsg('No Microphone Found', 'No working microphone was detected. Please connect or unmute your microphone and try again.');
+                } else if (err === 'no-speech') {
+                    const statusEl = document.getElementById('speechStatusText');
+                    if (statusEl) statusEl.innerText = 'No speech detected. Tap the microphone and speak clearly.';
+                }
+            };
             recognition.onend = () => stopListeningState();
         }
 
-        function toggleSpeechRecognition() {
+        let micPermissionGranted = false;
+        async function ensureMicPermission() {
+            if (micPermissionGranted) return true;
+            if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') return true;
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                stream.getTracks().forEach((track) => { try { track.stop(); } catch (_) {} });
+                micPermissionGranted = true;
+                return true;
+            } catch (err) {
+                const name = (err && err.name) || '';
+                if (name === 'NotAllowedError' || name === 'PermissionDeniedError' || name === 'SecurityError') {
+                    showMsg('Microphone Blocked', 'Microphone permission is blocked. Click the lock or mic icon in your browser address bar, allow Microphone, and try again.');
+                    return false;
+                }
+                if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+                    showMsg('No Microphone Found', 'No working microphone was detected. Please connect or unmute your microphone and try again.');
+                    return false;
+                }
+                return true;
+            }
+        }
+
+        async function toggleSpeechRecognition() {
             if (!recognition) {
                 showMsg('Not Supported', 'Speech recognition is not supported in your browser. Please type your response.');
                 return;
@@ -552,6 +586,8 @@
             if (isListening) {
                 recognition.stop();
             } else {
+                const ready = await ensureMicPermission();
+                if (!ready) return;
                 try {
                     recognition.start();
                     startListeningState();

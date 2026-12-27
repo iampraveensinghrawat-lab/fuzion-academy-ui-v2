@@ -48,6 +48,11 @@ export interface UserAccount {
   level?: number;
   streak?: number;
   attendanceRate?: number;
+  courseDurationMonths?: 3 | 6 | 12;
+  enrolledAt?: string;
+  certificateReleased?: boolean;
+  certificateReleasedBy?: string;
+  certificateReleasedAt?: string;
   // Teacher specific
   teacherCode?: string;
   qualification?: string;
@@ -258,6 +263,11 @@ export const useAuthStore = create<AuthState>()(
               level: serverUser.level,
               streak: serverUser.streak,
               attendanceRate: serverUser.attendanceRate,
+              courseDurationMonths: serverUser.courseDurationMonths,
+              enrolledAt: serverUser.enrolledAt,
+              certificateReleased: serverUser.certificateReleased,
+              certificateReleasedBy: serverUser.certificateReleasedBy,
+              certificateReleasedAt: serverUser.certificateReleasedAt,
               qualification: serverUser.qualification,
               experienceYears: serverUser.experienceYears,
               specialisation: serverUser.specialisation,
@@ -709,6 +719,11 @@ export const useAuthStore = create<AuthState>()(
             level: r.level ?? existing?.level,
             streak: r.streak ?? existing?.streak,
             attendanceRate: r.attendanceRate ?? existing?.attendanceRate,
+            courseDurationMonths: r.courseDurationMonths ?? existing?.courseDurationMonths,
+            enrolledAt: r.enrolledAt ?? existing?.enrolledAt,
+            certificateReleased: r.certificateReleased ?? existing?.certificateReleased,
+            certificateReleasedBy: r.certificateReleasedBy ?? existing?.certificateReleasedBy,
+            certificateReleasedAt: r.certificateReleasedAt ?? existing?.certificateReleasedAt,
             qualification: r.qualification ?? existing?.qualification,
             experienceYears: r.experienceYears ?? existing?.experienceYears,
             specialisation: r.specialisation ?? existing?.specialisation,

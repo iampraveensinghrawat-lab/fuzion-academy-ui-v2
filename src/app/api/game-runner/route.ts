@@ -81,6 +81,55 @@ try { void document.cookie; } catch (e) {
     });
   } catch (_) {}
 }
+(function patchSpeechRecognitionMicPreflight(){
+  var Ctor = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!Ctor || !Ctor.prototype || typeof Ctor.prototype.start !== 'function') return;
+  if (Ctor.prototype.__fuzionMicPreflightPatched) return;
+  var origStart = Ctor.prototype.start;
+  var micPermissionReady = false;
+  Ctor.prototype.__fuzionMicPreflightPatched = true;
+  Ctor.prototype.start = function(){
+    var self = this;
+    var args = arguments;
+    if (micPermissionReady || !navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
+      return origStart.apply(self, args);
+    }
+    navigator.mediaDevices.getUserMedia({ audio: true }).then(function(stream){
+      try {
+        stream.getTracks().forEach(function(track){ try { track.stop(); } catch(_){} });
+      } catch(_){}
+      micPermissionReady = true;
+      try {
+        origStart.apply(self, args);
+      } catch (startErr) {
+        if (typeof self.onerror === 'function') {
+          self.onerror({ error: 'audio-capture', message: (startErr && startErr.message) || 'Could not start speech recognition.' });
+        }
+      }
+    }).catch(function(err){
+      var name = (err && err.name) || '';
+      if (name === 'NotAllowedError' || name === 'PermissionDeniedError' || name === 'SecurityError') {
+        if (typeof self.onerror === 'function') {
+          self.onerror({
+            error: 'not-allowed',
+            message: 'Microphone permission is blocked. Click the lock or mic icon in your browser address bar, allow Microphone, and try again.'
+          });
+        }
+        return;
+      }
+      if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+        if (typeof self.onerror === 'function') {
+          self.onerror({
+            error: 'audio-capture',
+            message: 'No working microphone was found on this device. Please connect or unmute your microphone and try again.'
+          });
+        }
+        return;
+      }
+      try { origStart.apply(self, args); } catch(_){}
+    });
+  };
+})();
 })();</script>`;
 
 function injectSandboxCompatShim(html: string): string {
@@ -245,7 +294,8 @@ export async function GET(req: NextRequest) {
       headers: {
         'Content-Type': 'text/html; charset=utf-8',
         'Content-Security-Policy':
-          "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' https://cdn.tailwindcss.com https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://unpkg.com https://esm.sh; style-src 'unsafe-inline' https://cdn.tailwindcss.com https://fonts.googleapis.com https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://unpkg.com; font-src https://fonts.gstatic.com https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://unpkg.com data:; img-src data: blob: https:; media-src data: blob: https:; worker-src blob:; connect-src 'none'; form-action 'none'; frame-ancestors 'self'; object-src 'none'; base-uri 'none'; sandbox allow-scripts allow-forms allow-modals;",
+          "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' https://cdn.tailwindcss.com https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://unpkg.com https://esm.sh; style-src 'unsafe-inline' https://cdn.tailwindcss.com https://fonts.googleapis.com https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://unpkg.com; font-src https://fonts.gstatic.com https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://unpkg.com data:; img-src data: blob: https:; media-src data: blob: https:; worker-src blob:; connect-src 'none'; form-action 'none'; frame-ancestors 'self'; object-src 'none'; base-uri 'none'; sandbox allow-scripts allow-same-origin allow-forms allow-modals;",
+        'Permissions-Policy': 'camera=(), microphone=(self), geolocation=()',
         'X-Content-Type-Options': 'nosniff',
         'X-Frame-Options': 'SAMEORIGIN',
         'Referrer-Policy': 'no-referrer',

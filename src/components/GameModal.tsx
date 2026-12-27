@@ -285,7 +285,8 @@ export default function GameModal() {
             src={getEffectiveSrc()}
             title={activePlayingGame.title}
             className="w-full h-full border-0"
-            sandbox="allow-scripts allow-forms allow-modals"
+            allow="microphone; autoplay; fullscreen; clipboard-write"
+            sandbox="allow-scripts allow-same-origin allow-forms allow-modals"
             loading="lazy"
           />
         </div>

@@ -3,7 +3,7 @@
 import React from 'react';
 import { Star, MapPin, Navigation, Phone, ExternalLink } from 'lucide-react';
 import { GoogleMark } from '@/components/ui/login-1';
-import { ACADEMY_CONFIG } from '@/lib/academyConfig';
+import { useTenantBranding } from '@/lib/useTenantBranding';
 
 export interface GoogleBusinessCardProps {
   variant?: 'full' | 'review-cta';
@@ -12,6 +12,23 @@ export interface GoogleBusinessCardProps {
 export default function GoogleBusinessCard({
   variant = 'full',
 }: GoogleBusinessCardProps) {
+  const brand = useTenantBranding();
+
+  const businessUrl = brand.googleBusinessUrl?.trim() || null;
+  const reviewUrl = brand.googleReviewUrl?.trim() || null;
+
+  // Strict tenant isolation: hide the entire Google Business Profile section
+  // whenever neither a Google Business Profile URL nor a Google Review link is configured.
+  if (!businessUrl && !reviewUrl) {
+    return null;
+  }
+
+  const primaryTileUrl = businessUrl || reviewUrl!;
+  const displayName = brand.name.trim() || 'Our Coaching Center';
+  const displayLocation = brand.location.trim();
+  const displayHelpline = brand.helpline.trim();
+  const displayHelplineTel = brand.helplineTel.trim();
+
   if (variant === 'review-cta') {
     return (
       <div
@@ -38,41 +55,47 @@ export default function GoogleBusinessCard({
             </span>
           </div>
           <p className="text-sm font-bold leading-snug">
-            Love learning at {ACADEMY_CONFIG.name}?
+            Love learning at {displayName}?
           </p>
           <p
             className="text-xs leading-relaxed"
             style={{ color: 'var(--fernly-text-muted, #5C635F)' }}
           >
-            Share a quick Google review to help other learners in Ghaziabad discover us!
+            {displayLocation
+              ? `Share a quick Google review to help other learners near ${displayLocation} discover us!`
+              : 'Share a quick Google review to help other learners discover us!'}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          <a
-            href={ACADEMY_CONFIG.googleReviewUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold text-white shadow-xs transition-opacity hover:opacity-95 whitespace-nowrap"
-            style={{ backgroundColor: 'var(--accent, #0F5132)' }}
-          >
-            <Star className="w-3.5 h-3.5 fill-amber-300 text-amber-300" />
-            <span>Write a Google Review</span>
-          </a>
-          <a
-            href={ACADEMY_CONFIG.googleBusinessUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border text-xs font-semibold transition-colors hover:opacity-85 whitespace-nowrap"
-            style={{
-              backgroundColor: 'var(--fernly-canvas, #F7F6F3)',
-              borderColor: 'var(--fernly-border, #E6E4DD)',
-              color: 'var(--fernly-text, #141816)',
-            }}
-          >
-            <span>View Google Profile</span>
-            <ExternalLink className="w-3.5 h-3.5" />
-          </a>
+          {reviewUrl && (
+            <a
+              href={reviewUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold text-white shadow-xs transition-opacity hover:opacity-95 whitespace-nowrap"
+              style={{ backgroundColor: 'var(--accent, #0F5132)' }}
+            >
+              <Star className="w-3.5 h-3.5 fill-amber-300 text-amber-300" />
+              <span>Write a Google Review</span>
+            </a>
+          )}
+          {businessUrl && (
+            <a
+              href={businessUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border text-xs font-semibold transition-colors hover:opacity-85 whitespace-nowrap"
+              style={{
+                backgroundColor: 'var(--fernly-canvas, #F7F6F3)',
+                borderColor: 'var(--fernly-border, #E6E4DD)',
+                color: 'var(--fernly-text, #141816)',
+              }}
+            >
+              <span>View Google Profile</span>
+              <ExternalLink className="w-3.5 h-3.5" />
+            </a>
+          )}
         </div>
       </div>
     );
@@ -80,7 +103,7 @@ export default function GoogleBusinessCard({
 
   return (
     <section
-      aria-label="Fuzion Academy Google Business Profile"
+      aria-label={`${displayName} Google Business Profile`}
       className="rounded-2xl sm:rounded-3xl border overflow-hidden shadow-2xs grid grid-cols-1 lg:grid-cols-12"
       style={{
         backgroundColor: 'var(--fernly-surface, #FFFFFF)',
@@ -108,67 +131,79 @@ export default function GoogleBusinessCard({
           </div>
 
           <h2 className="text-xl sm:text-2xl font-bold tracking-tight leading-tight">
-            Visit {ACADEMY_CONFIG.name} &amp; Read Google Reviews
+            Visit {displayName} &amp; Read Google Reviews
           </h2>
 
           <p
             className="text-xs sm:text-sm leading-relaxed max-w-xl"
             style={{ color: 'var(--fernly-text-muted, #5C635F)' }}
           >
-            Explore student and parent reviews, check live campus hours, or get instant directions to our center in Ghaziabad.
+            {displayLocation
+              ? `Explore student and parent reviews, check live campus hours, or get instant directions to our center at ${displayLocation}.`
+              : 'Explore student and parent reviews, check live campus hours, or get instant directions to our campus.'}
           </p>
 
-          <div
-            className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-1 text-xs font-medium"
-            style={{ color: 'var(--fernly-text-muted, #5C635F)' }}
-          >
-            <span className="inline-flex items-center gap-1.5">
-              <MapPin className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent, #0F5132)' }} />
-              <span>{ACADEMY_CONFIG.location}</span>
-            </span>
-            <a
-              href={ACADEMY_CONFIG.helplineTel}
-              className="inline-flex items-center gap-1.5 hover:underline font-semibold tabular-nums"
-              style={{ color: 'var(--fernly-text, #141816)' }}
+          {(displayLocation || (displayHelpline && displayHelplineTel)) && (
+            <div
+              className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-1 text-xs font-medium"
+              style={{ color: 'var(--fernly-text-muted, #5C635F)' }}
             >
-              <Phone className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent, #0F5132)' }} />
-              <span>{ACADEMY_CONFIG.helpline}</span>
-            </a>
-          </div>
+              {displayLocation && (
+                <span className="inline-flex items-center gap-1.5">
+                  <MapPin className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent, #0F5132)' }} />
+                  <span>{displayLocation}</span>
+                </span>
+              )}
+              {displayHelpline && displayHelplineTel && (
+                <a
+                  href={displayHelplineTel}
+                  className="inline-flex items-center gap-1.5 hover:underline font-semibold tabular-nums"
+                  style={{ color: 'var(--fernly-text, #141816)' }}
+                >
+                  <Phone className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent, #0F5132)' }} />
+                  <span>{displayHelpline}</span>
+                </a>
+              )}
+            </div>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <a
-            href={ACADEMY_CONFIG.googleReviewUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full text-xs sm:text-sm font-bold text-white shadow-xs transition-opacity hover:opacity-95 whitespace-nowrap"
-            style={{ backgroundColor: 'var(--accent, #0F5132)' }}
-          >
-            <Star className="w-4 h-4 fill-amber-300 text-amber-300" />
-            <span>Leave a Google Review</span>
-          </a>
-          <a
-            href={ACADEMY_CONFIG.googleBusinessUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full border text-xs sm:text-sm font-semibold transition-colors hover:opacity-85 whitespace-nowrap"
-            style={{
-              backgroundColor: 'var(--fernly-canvas, #F7F6F3)',
-              borderColor: 'var(--fernly-border, #E6E4DD)',
-              color: 'var(--fernly-text, #141816)',
-            }}
-          >
-            <Navigation className="w-3.5 h-3.5" />
-            <span>Google Profile &amp; Directions</span>
-            <ExternalLink className="w-3.5 h-3.5 opacity-70" />
-          </a>
+          {reviewUrl && (
+            <a
+              href={reviewUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full text-xs sm:text-sm font-bold text-white shadow-xs transition-opacity hover:opacity-95 whitespace-nowrap"
+              style={{ backgroundColor: 'var(--accent, #0F5132)' }}
+            >
+              <Star className="w-4 h-4 fill-amber-300 text-amber-300" />
+              <span>Leave a Google Review</span>
+            </a>
+          )}
+          {businessUrl && (
+            <a
+              href={businessUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full border text-xs sm:text-sm font-semibold transition-colors hover:opacity-85 whitespace-nowrap"
+              style={{
+                backgroundColor: 'var(--fernly-canvas, #F7F6F3)',
+                borderColor: 'var(--fernly-border, #E6E4DD)',
+                color: 'var(--fernly-text, #141816)',
+              }}
+            >
+              <Navigation className="w-3.5 h-3.5" />
+              <span>Google Profile &amp; Directions</span>
+              <ExternalLink className="w-3.5 h-3.5 opacity-70" />
+            </a>
+          )}
         </div>
       </div>
 
       {/* Right Fernly Botanical Campus Location Tile (5 cols) */}
       <a
-        href={ACADEMY_CONFIG.googleBusinessUrl}
+        href={primaryTileUrl}
         target="_blank"
         rel="noopener noreferrer"
         className="lg:col-span-5 group relative overflow-hidden p-6 flex flex-col justify-between min-h-[220px] text-white border-t lg:border-t-0 lg:border-l transition-opacity hover:opacity-95"
@@ -195,7 +230,7 @@ export default function GoogleBusinessCard({
         <div className="relative z-10 flex items-center justify-between gap-2">
           <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 border border-white/20 backdrop-blur-xs text-[11px] font-semibold text-white">
             <MapPin className="w-3 h-3 shrink-0" />
-            <span>Campus Map &amp; Directions</span>
+            <span>{businessUrl ? 'Campus Map & Directions' : 'Verified Google Reviews'}</span>
           </span>
         </div>
 
@@ -206,11 +241,13 @@ export default function GoogleBusinessCard({
           </div>
           <div className="space-y-0.5">
             <p className="text-sm font-bold tracking-tight text-white">
-              {ACADEMY_CONFIG.name}
+              {displayName}
             </p>
-            <p className="text-xs text-white/80 max-w-[240px]">
-              {ACADEMY_CONFIG.location}
-            </p>
+            {displayLocation && (
+              <p className="text-xs text-white/80 max-w-[240px]">
+                {displayLocation}
+              </p>
+            )}
           </div>
         </div>
 
@@ -218,7 +255,7 @@ export default function GoogleBusinessCard({
         <div className="relative z-10 flex justify-center">
           <span className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white/15 group-hover:bg-white/25 border border-white/25 backdrop-blur-xs text-xs font-bold text-white transition-colors">
             <Navigation className="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5" />
-            <span>Open in Google Maps</span>
+            <span>{businessUrl ? 'Open in Google Maps' : 'Open on Google'}</span>
             <ExternalLink className="w-3 h-3 opacity-80" />
           </span>
         </div>

@@ -46,6 +46,11 @@ export async function GET(req: Request) {
           ...sanitizeUserRecord(matched),
           academyId: resolved.academyId,
           academySlug: resolved.academySlug,
+          courseDurationMonths: matched.courseDurationMonths ?? 3,
+          enrolledAt: matched.enrolledAt,
+          certificateReleased: Boolean(matched.certificateReleased),
+          certificateReleasedBy: matched.certificateReleasedBy,
+          certificateReleasedAt: matched.certificateReleasedAt,
         },
         impersonation: session.impersonatedBy
           ? {

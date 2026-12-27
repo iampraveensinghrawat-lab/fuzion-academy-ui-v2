@@ -2264,9 +2264,18 @@ renderScene();
         }
       };
 
-      rec.onerror = () => {
+      rec.onerror = (event) => {
         stopSpeechRecognitionUI();
-        showToast('Microphone access unavailable in sandbox; use the Sample Voice buttons or type below!');
+        const err = event && event.error;
+        if (err === 'not-allowed' || err === 'service-not-allowed') {
+          showToast('Microphone permission is blocked. Click the lock/mic icon in your browser address bar to Allow Microphone, or type below.');
+        } else if (err === 'audio-capture') {
+          showToast('No working microphone detected. Connect/unmute your mic or use the Sample Voice buttons below.');
+        } else if (err === 'no-speech') {
+          showToast('No speech detected. Click the mic and speak clearly, or type your response below.');
+        } else {
+          showToast('Microphone could not start. Check browser mic permissions or use the Sample Voice buttons below.');
+        }
       };
 
       rec.onend = () => {
@@ -2277,7 +2286,30 @@ renderScene();
       return rec;
     }
 
-    function toggleSpeechRecognition() {
+    let micPermissionGranted = false;
+    async function ensureMicPermission() {
+      if (micPermissionGranted) return true;
+      if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') return true;
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        stream.getTracks().forEach((track) => { try { track.stop(); } catch (_) {} });
+        micPermissionGranted = true;
+        return true;
+      } catch (err) {
+        const name = (err && err.name) || '';
+        if (name === 'NotAllowedError' || name === 'PermissionDeniedError' || name === 'SecurityError') {
+          showToast('Microphone permission is blocked. Click the lock/mic icon in your browser address bar to Allow Microphone, then retry.');
+          return false;
+        }
+        if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+          showToast('No working microphone detected. Please connect/unmute your microphone or type below.');
+          return false;
+        }
+        return true;
+      }
+    }
+
+    async function toggleSpeechRecognition() {
       if (isListening) {
         if (recognitionInstance) {
           try { recognitionInstance.stop(); } catch (e) {}
@@ -2296,6 +2328,9 @@ renderScene();
         showToast('Loaded simulated voice response (SpeechRecognition unavailable in this browser).');
         return;
       }
+
+      const ready = await ensureMicPermission();
+      if (!ready) return;
 
       try {
         isListening = true;

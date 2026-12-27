@@ -37,7 +37,13 @@ import {
   Layers,
   Clock,
   MessageCircle,
+  Lock,
+  Unlock,
 } from 'lucide-react';
+import {
+  computeCertificateEligibility,
+  CourseDurationMonths,
+} from '@/lib/certificateUtils';
 import {
   createAbsentAlertWhatsAppUrl,
   createFeeReminderWhatsAppUrl,
@@ -173,6 +179,65 @@ export default function FacultyPortalTab() {
     Array<{ id: string; studentId: string; studentEmail?: string; sentAt: string }>
   >([]);
   const [sendingReminderId, setSendingReminderId] = useState<string | null>(null);
+  const [certUpdatingId, setCertUpdatingId] = useState<string | null>(null);
+
+  const handleUpdateStudentCertificate = async (
+    std: StudentRecord,
+    updates: { courseDurationMonths?: CourseDurationMonths; certificateReleased?: boolean }
+  ) => {
+    setCertUpdatingId(std.id);
+    const prevDuration = std.courseDurationMonths ?? 3;
+    const prevReleased = Boolean(std.certificateReleased);
+
+    updateStudent(std.id, updates);
+
+    try {
+      const res = await fetch('/api/students', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          id: std.id,
+          email: std.email,
+          ...updates,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        updateStudent(std.id, {
+          courseDurationMonths: prevDuration,
+          certificateReleased: prevReleased,
+        });
+        toast.error(data.error || 'Could not update certificate settings');
+        return;
+      }
+      if (data?.student) {
+        updateStudent(std.id, {
+          courseDurationMonths: data.student.courseDurationMonths,
+          certificateReleased: data.student.certificateReleased,
+          certificateReleasedBy: data.student.certificateReleasedBy,
+          certificateReleasedAt: data.student.certificateReleasedAt,
+        });
+      }
+      if (typeof updates.certificateReleased === 'boolean') {
+        toast.success(
+          updates.certificateReleased
+            ? `Certificate released for ${std.name}`
+            : `Certificate locked for ${std.name}`
+        );
+      } else if (updates.courseDurationMonths) {
+        toast.success(`Course duration set to ${updates.courseDurationMonths} Months for ${std.name}`);
+      }
+    } catch {
+      updateStudent(std.id, {
+        courseDurationMonths: prevDuration,
+        certificateReleased: prevReleased,
+      });
+      toast.error('Network error updating certificate settings');
+    } finally {
+      setCertUpdatingId(null);
+    }
+  };
 
   const findStudentActivity = (std: StudentRecord) =>
     studentActivities.find(
@@ -1615,6 +1680,7 @@ export default function FacultyPortalTab() {
                   <th className="py-3.5 px-4 whitespace-nowrap">Fees</th>
                   <th className="py-3.5 px-4 whitespace-nowrap">Fee Record &amp; Alert</th>
                   <th className="py-3.5 px-4 whitespace-nowrap">WhatsApp (1-Tap)</th>
+                  <th className="py-3.5 px-4 whitespace-nowrap">Certificate</th>
                   <th className="py-3.5 px-4 min-w-[230px]">Teacher Remarks</th>
                   <th className="py-3.5 px-4 text-right whitespace-nowrap">Actions</th>
                 </tr>
@@ -1622,7 +1688,7 @@ export default function FacultyPortalTab() {
               <tbody className="divide-y font-medium" style={{ borderColor: 'var(--fernly-border, #E3E7E4)' }}>
                 {!studentsHydrated && filteredStudents.length === 0 ? (
                   <tr>
-                    <td colSpan={12} className="py-10 px-4 text-center" style={{ color: 'var(--fernly-text-muted)' }}>
+                    <td colSpan={13} className="py-10 px-4 text-center" style={{ color: 'var(--fernly-text-muted)' }}>
                       <div className="inline-flex items-center gap-2 font-semibold">
                         <Loader2 className="w-4 h-4 animate-spin" style={{ color: 'var(--accent, #0F5132)' }} />
                         <span>Loading live student records...</span>
@@ -1632,7 +1698,7 @@ export default function FacultyPortalTab() {
                 ) : filteredStudents.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={12}
+                      colSpan={13}
                       className="py-10 px-4 text-center font-semibold"
                       style={{ color: 'var(--fernly-text-muted)' }}
                     >
@@ -2066,6 +2132,78 @@ export default function FacultyPortalTab() {
                                     <span>No phone on file</span>
                                   </button>
                                 )}
+                              </div>
+                            );
+                          })()}
+                        </td>
+
+                        {/* Certificate Duration & Release Control */}
+                        <td className="py-3.5 px-4 whitespace-nowrap">
+                          {(() => {
+                            const dur = std.courseDurationMonths ?? 3;
+                            const released = Boolean(std.certificateReleased);
+                            const certElig = computeCertificateEligibility({
+                              enrolledAt: std.enrolledAt,
+                              createdDate: std.createdDate,
+                              courseDurationMonths: dur,
+                              certificateReleased: released,
+                            });
+                            const busy = certUpdatingId === std.id;
+                            return (
+                              <div className="flex flex-col gap-1.5 min-w-[140px]">
+                                <select
+                                  aria-label={`Course duration for ${std.name}`}
+                                  disabled={busy}
+                                  value={dur}
+                                  onChange={(e) =>
+                                    handleUpdateStudentCertificate(std, {
+                                      courseDurationMonths: Number(e.target.value) as CourseDurationMonths,
+                                    })
+                                  }
+                                  className="px-2 py-1 rounded-lg border text-[11px] font-semibold focus:outline-none cursor-pointer disabled:opacity-50"
+                                  style={{
+                                    backgroundColor: 'var(--fernly-surface, #FFFFFF)',
+                                    borderColor: 'var(--fernly-border, #E3E7E4)',
+                                    color: 'var(--fernly-text, #131A15)',
+                                  }}
+                                >
+                                  <option value={3}>3 Months</option>
+                                  <option value={6}>6 Months</option>
+                                  <option value={12}>12 Months</option>
+                                </select>
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() =>
+                                    handleUpdateStudentCertificate(std, {
+                                      certificateReleased: !released,
+                                    })
+                                  }
+                                  title={
+                                    released
+                                      ? 'Revoke manual release and lock certificate'
+                                      : 'Release certificate for immediate download'
+                                  }
+                                  className={`px-2 py-1 rounded-lg border text-[10px] font-bold inline-flex items-center justify-center gap-1 transition-colors cursor-pointer disabled:opacity-50 ${
+                                    released
+                                      ? 'bg-emerald-500/12 border-emerald-500/35 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20'
+                                      : certElig.isEligibleByDuration
+                                      ? 'bg-sky-500/12 border-sky-500/35 text-sky-700 dark:text-sky-300 hover:bg-sky-500/20'
+                                      : 'bg-amber-500/12 border-amber-500/35 text-amber-700 dark:text-amber-300 hover:bg-amber-500/20'
+                                  }`}
+                                >
+                                  {released ? (
+                                    <>
+                                      <Unlock className="w-3 h-3 shrink-0" />
+                                      <span>Released (Lock)</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Lock className="w-3 h-3 shrink-0" />
+                                      <span>Release Cert</span>
+                                    </>
+                                  )}
+                                </button>
                               </div>
                             );
                           })()}

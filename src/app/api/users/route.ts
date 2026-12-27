@@ -322,6 +322,24 @@ export async function POST(req: NextRequest) {
               .map((c: string) => c.trim().toUpperCase())
               .slice(0, 20)
           : undefined,
+      courseDurationMonths:
+        role === 'student'
+          ? body.courseDurationMonths === 6 || body.courseDurationMonths === 12
+            ? body.courseDurationMonths
+            : 3
+          : undefined,
+      enrolledAt:
+        role === 'student'
+          ? typeof body.enrolledAt === 'string' && !Number.isNaN(new Date(body.enrolledAt).getTime())
+            ? new Date(body.enrolledAt).toISOString()
+            : new Date().toISOString()
+          : undefined,
+      certificateReleased:
+        role === 'student'
+          ? isAdmin && typeof body.certificateReleased === 'boolean'
+            ? body.certificateReleased
+            : false
+          : undefined,
       avatar: isSignup ? verifiedGooglePicture : undefined,
       academyId: targetAcademy.academyId,
       academySlug: targetAcademy.academySlug,
@@ -494,6 +512,26 @@ export async function PATCH(req: NextRequest) {
     }
     if (typeof body.specialisation === 'string') {
       updates.specialisation = body.specialisation.trim().slice(0, 80);
+    }
+    if (
+      body.courseDurationMonths === 3 ||
+      body.courseDurationMonths === 6 ||
+      body.courseDurationMonths === 12
+    ) {
+      updates.courseDurationMonths = body.courseDurationMonths;
+    }
+    if (typeof body.enrolledAt === 'string' && !Number.isNaN(new Date(body.enrolledAt).getTime())) {
+      updates.enrolledAt = new Date(body.enrolledAt).toISOString();
+    }
+    if (typeof body.certificateReleased === 'boolean') {
+      updates.certificateReleased = body.certificateReleased;
+      if (body.certificateReleased) {
+        updates.certificateReleasedBy = session.email;
+        updates.certificateReleasedAt = new Date().toISOString();
+      } else {
+        updates.certificateReleasedBy = '';
+        updates.certificateReleasedAt = '';
+      }
     }
 
     if (Object.keys(updates).length === 0) {

@@ -60,6 +60,11 @@ export interface SyncedUserRecord {
   invitationCodeUsed?: string;
   relationship?: string;
   linkedStudentCodes?: string[];
+  courseDurationMonths?: 3 | 6 | 12;
+  enrolledAt?: string;
+  certificateReleased?: boolean;
+  certificateReleasedBy?: string;
+  certificateReleasedAt?: string;
   passwordHash?: string;
   sessionVersion?: number;
   academyId?: string;
@@ -917,6 +922,11 @@ export async function getCloudRegistry(
         feeHistory: ext.feeHistory ?? sqlUser.feeHistory,
         testMarks: ext.testMarks ?? sqlUser.testMarks,
         remarks: ext.remarks ?? sqlUser.remarks,
+        courseDurationMonths: ext.courseDurationMonths ?? sqlUser.courseDurationMonths,
+        enrolledAt: ext.enrolledAt ?? sqlUser.enrolledAt,
+        certificateReleased: ext.certificateReleased ?? sqlUser.certificateReleased,
+        certificateReleasedBy: ext.certificateReleasedBy ?? sqlUser.certificateReleasedBy,
+        certificateReleasedAt: ext.certificateReleasedAt ?? sqlUser.certificateReleasedAt,
         sessionVersion:
           Math.max(ext.sessionVersion ?? 0, sqlUser.sessionVersion ?? 0) || undefined,
         linkedStudentCodes: ext.linkedStudentCodes ?? sqlUser.linkedStudentCodes,

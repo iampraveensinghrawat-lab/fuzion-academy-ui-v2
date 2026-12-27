@@ -256,7 +256,6 @@ export default function FernlyShell({
     sessionReminders: true,
     homeworkAlerts: true,
     batchAnnouncements: true,
-    speakingFeedback: true,
   });
   const [customNotifState, setCustomNotifState] = useState<Record<string, boolean>>({});
 
@@ -516,14 +515,72 @@ export default function FernlyShell({
     }
 
     try {
-      const savedPrefs = window.localStorage.getItem('fuzion_notification_prefs');
+      const tenantPrefsKey = `fuzion_notification_prefs:${brand.slug || 'default'}`;
+      const savedPrefs =
+        window.localStorage.getItem(tenantPrefsKey) ||
+        window.localStorage.getItem('fuzion_notification_prefs');
       if (savedPrefs) {
-        setNotifPrefs((prev) => ({ ...prev, ...JSON.parse(savedPrefs) }));
+        const parsed = JSON.parse(savedPrefs);
+        setNotifPrefs({
+          sessionReminders:
+            typeof parsed.sessionReminders === 'boolean' ? parsed.sessionReminders : true,
+          homeworkAlerts:
+            typeof parsed.homeworkAlerts === 'boolean' ? parsed.homeworkAlerts : true,
+          batchAnnouncements:
+            typeof parsed.batchAnnouncements === 'boolean' ? parsed.batchAnnouncements : true,
+        });
       }
     } catch {
       // Ignore malformed localStorage
     }
   }, [applyCustomBrandHex, brand.isDefault, brand.slug, brandOverride]);
+
+  // Hydrate DB-persisted notification preferences for logged-in users
+  useEffect(() => {
+    if (typeof window === 'undefined' || customNotificationPrefs || !currentUser) return;
+    let active = true;
+    const tenantPrefsKey = `fuzion_notification_prefs:${brand.slug || 'default'}`;
+
+    fetch('/api/notifications/preferences', {
+      cache: 'no-store',
+      credentials: 'include',
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!active || !data?.preferences) return;
+        const nextPrefs = {
+          sessionReminders:
+            typeof data.preferences.sessionReminders === 'boolean'
+              ? data.preferences.sessionReminders
+              : true,
+          homeworkAlerts:
+            typeof data.preferences.homeworkAlerts === 'boolean'
+              ? data.preferences.homeworkAlerts
+              : true,
+          batchAnnouncements:
+            typeof data.preferences.batchAnnouncements === 'boolean'
+              ? data.preferences.batchAnnouncements
+              : true,
+        };
+        setNotifPrefs(nextPrefs);
+        try {
+          window.localStorage.setItem(tenantPrefsKey, JSON.stringify(nextPrefs));
+          window.localStorage.setItem('fuzion_notification_prefs', JSON.stringify(nextPrefs));
+        } catch {
+          // Ignore storage quota errors
+        }
+        window.dispatchEvent(
+          new CustomEvent('sys-student-notif-prefs-updated', { detail: nextPrefs })
+        );
+      })
+      .catch(() => {
+        // Keep localStorage fallback
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [currentUser, customNotificationPrefs, brand.slug]);
 
   // Hydrate custom notification toggles when provided (e.g. Super Admin operational alerts)
   useEffect(() => {
@@ -644,13 +701,32 @@ export default function FernlyShell({
   };
 
   const handleToggleNotifPref = (key: keyof typeof notifPrefs) => {
-    setNotifPrefs((prev) => {
-      const updated = { ...prev, [key]: !prev[key] };
-      if (typeof window !== 'undefined') {
+    const updated = { ...notifPrefs, [key]: !notifPrefs[key] };
+    setNotifPrefs(updated);
+
+    if (typeof window !== 'undefined') {
+      const tenantPrefsKey = `fuzion_notification_prefs:${brand.slug || 'default'}`;
+      try {
+        window.localStorage.setItem(tenantPrefsKey, JSON.stringify(updated));
         window.localStorage.setItem('fuzion_notification_prefs', JSON.stringify(updated));
+      } catch {
+        // Ignore storage errors
       }
-      return updated;
-    });
+      window.dispatchEvent(
+        new CustomEvent('sys-student-notif-prefs-updated', { detail: updated })
+      );
+    }
+
+    if (currentUser) {
+      fetch('/api/notifications/preferences', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify(updated),
+      }).catch(() => {
+        // Keep optimistic state + localStorage fallback on transient network error
+      });
+    }
   };
 
   const navigateToTab = useCallback(
@@ -1860,30 +1936,19 @@ export default function FernlyShell({
                     [
                       {
                         key: 'sessionReminders',
-                        title: 'Daily Speaking Reminders',
-                        desc: 'Gentle nudge to complete your 15-minute daily speaking goal.',
+                        title: 'Daily Practice Reminders',
+                        desc: 'Daily nudge to complete your practice session and maintain your streak.',
                       },
                       {
                         key: 'homeworkAlerts',
                         title: 'Homework & Quiz Alerts',
-                        desc: 'Notify when faculty assigns new practice tasks or quizzes.',
+                        desc: 'Notify when faculty assigns new homework tasks or quizzes.',
                       },
                       {
                         key: 'batchAnnouncements',
-                        title: 'Live Hybrid Batch Updates',
-                        desc: brand.location
-                          ? `Schedule updates for ${brand.location} offline & online batches.`
-                          : `Schedule updates for ${brand.name} offline & online batches.`,
+                        title: 'Online Meetings & Live Class Reminders',
+                        desc: 'Reminders for upcoming online classes, meetings, and batch updates.',
                       },
-                      ...(FEATURE_FLAGS.SPEAKING_LAB_ENABLED && brand.features.aiSpeakingCoach
-                        ? [
-                            {
-                              key: 'speakingFeedback' as const,
-                              title: 'AI Speaking Lab Reports',
-                              desc: 'Instant summary when pronunciation and grammar analysis finishes.',
-                            },
-                          ]
-                        : []),
                     ] as Array<{ key: keyof typeof notifPrefs; title: string; desc: string }>
                   ).map((pref) => {
                     const enabled = notifPrefs[pref.key];

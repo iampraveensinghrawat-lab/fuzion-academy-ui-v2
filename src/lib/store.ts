@@ -40,6 +40,12 @@ export interface StudentRecord {
   cefrLevel?: string;
   feeStatus?: 'Paid' | 'Unpaid' | 'Partial';
   feeHistory?: FeePaymentRecord[];
+  createdDate?: string;
+  courseDurationMonths?: 3 | 6 | 12;
+  enrolledAt?: string;
+  certificateReleased?: boolean;
+  certificateReleasedBy?: string;
+  certificateReleasedAt?: string;
 }
 
 function deduplicateStudentRecords(list: StudentRecord[]): StudentRecord[] {
@@ -165,6 +171,12 @@ export interface AppState {
       status?: string;
       feeStatus?: 'Paid' | 'Unpaid' | 'Partial';
       feeHistory?: FeePaymentRecord[];
+      createdDate?: string;
+      courseDurationMonths?: 3 | 6 | 12;
+      enrolledAt?: string;
+      certificateReleased?: boolean;
+      certificateReleasedBy?: string;
+      certificateReleasedAt?: string;
     }>,
     remoteDeletedKeys?: string[]
   ) => void;
@@ -186,6 +198,12 @@ export interface AppState {
       status?: string;
       feeStatus?: 'Paid' | 'Unpaid' | 'Partial';
       feeHistory?: FeePaymentRecord[];
+      createdDate?: string;
+      courseDurationMonths?: 3 | 6 | 12;
+      enrolledAt?: string;
+      certificateReleased?: boolean;
+      certificateReleasedBy?: string;
+      certificateReleasedAt?: string;
     }>,
     remoteDeletedKeys?: string[]
   ) => void;
@@ -390,6 +408,12 @@ export const useAppStore = create<AppState>()(
             remarks: u.remarks ?? existing?.remarks ?? 'Newly enrolled student. Ready for interactive speaking & grammar drills.',
             feeStatus: u.feeStatus ?? existing?.feeStatus ?? 'Unpaid',
             feeHistory: Array.isArray(u.feeHistory) ? u.feeHistory : existing?.feeHistory ?? [],
+            createdDate: u.createdDate ?? existing?.createdDate,
+            courseDurationMonths: u.courseDurationMonths ?? existing?.courseDurationMonths ?? 3,
+            enrolledAt: u.enrolledAt ?? existing?.enrolledAt,
+            certificateReleased: u.certificateReleased ?? existing?.certificateReleased ?? false,
+            certificateReleasedBy: u.certificateReleasedBy ?? existing?.certificateReleasedBy,
+            certificateReleasedAt: u.certificateReleasedAt ?? existing?.certificateReleasedAt,
           });
         }
 

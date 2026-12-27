@@ -2,7 +2,9 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Award, Check, Download, Share2, Sparkles, X } from 'lucide-react';
-import { ACADEMY_CONFIG } from '@/lib/academyConfig';
+import { getAcademyInitials, useTenantBranding } from '@/lib/useTenantBranding';
+import { getAcademyCodePrefix } from '@/lib/academyUserIds';
+import { buildAcademyPublicUrl } from '@/lib/certificateUtils';
 import { useModalEscape } from '@/lib/useModalEscape';
 
 const CARD_WIDTH = 1080;
@@ -172,31 +174,40 @@ function renderStoryCard(
     issuedDate: string;
     gradeLabel: string;
     logoImage: HTMLImageElement | null;
+    academyName: string;
+    academyTagline: string;
+    academyInitials: string;
+    founderName: string;
+    location: string;
+    helpline: string;
+    publicUrl: string;
+    primaryHex: string;
+    secondaryHex: string;
   }
 ) {
   const cx = CARD_WIDTH / 2;
 
   ctx.clearRect(0, 0, CARD_WIDTH, CARD_HEIGHT);
 
-  // 1. Deep forest green botanical gradient background (#0F5132 -> #072819)
+  // 1. Dynamic academy brand gradient background
   const bg = ctx.createLinearGradient(0, 0, CARD_WIDTH * 0.4, CARD_HEIGHT);
-  bg.addColorStop(0, '#0F5132');
-  bg.addColorStop(0.45, '#0B3E26');
-  bg.addColorStop(1, '#072819');
+  bg.addColorStop(0, opts.primaryHex || '#0F5132');
+  bg.addColorStop(0.55, opts.secondaryHex || '#082F1E');
+  bg.addColorStop(1, '#07130E');
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, CARD_WIDTH, CARD_HEIGHT);
 
-  // Soft ambient botanical light glows
+  // Soft ambient light glows
   const topGlow = ctx.createRadialGradient(cx, 260, 20, cx, 260, 620);
-  topGlow.addColorStop(0, 'rgba(52, 211, 153, 0.22)');
-  topGlow.addColorStop(0.55, 'rgba(16, 185, 129, 0.08)');
-  topGlow.addColorStop(1, 'rgba(15, 81, 50, 0)');
+  topGlow.addColorStop(0, 'rgba(255, 255, 255, 0.16)');
+  topGlow.addColorStop(0.55, 'rgba(255, 255, 255, 0.05)');
+  topGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
   ctx.fillStyle = topGlow;
   ctx.fillRect(0, 0, CARD_WIDTH, 960);
 
   const bottomGlow = ctx.createRadialGradient(CARD_WIDTH * 0.18, CARD_HEIGHT - 220, 10, CARD_WIDTH * 0.18, CARD_HEIGHT - 220, 520);
   bottomGlow.addColorStop(0, 'rgba(212, 175, 55, 0.10)');
-  bottomGlow.addColorStop(1, 'rgba(7, 40, 25, 0)');
+  bottomGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
   ctx.fillStyle = bottomGlow;
   ctx.fillRect(0, 960, CARD_WIDTH, 960);
 
@@ -266,15 +277,15 @@ function renderStoryCard(
     );
   } else {
     const embGrad = ctx.createLinearGradient(cx - emblemR, emblemY - emblemR, cx + emblemR, emblemY + emblemR);
-    embGrad.addColorStop(0, '#166534');
-    embGrad.addColorStop(1, '#052E16');
+    embGrad.addColorStop(0, opts.primaryHex || '#0F5132');
+    embGrad.addColorStop(1, opts.secondaryHex || '#082F1E');
     ctx.fillStyle = embGrad;
     ctx.fillRect(cx - emblemR, emblemY - emblemR, emblemR * 2, emblemR * 2);
     ctx.fillStyle = '#FFFFFF';
     ctx.font = `800 58px ${FONT_STACK}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('FA', cx, emblemY + 3);
+    ctx.fillText(opts.academyInitials || 'AC', cx, emblemY + 3);
   }
   ctx.restore();
 
@@ -288,12 +299,12 @@ function renderStoryCard(
   ctx.fillStyle = '#FFFFFF';
   ctx.textBaseline = 'alphabetic';
   ctx.font = `800 38px ${FONT_STACK}`;
-  drawSpacedText(ctx, ACADEMY_CONFIG.name.toUpperCase(), cx, 396, 6);
+  drawSpacedText(ctx, (opts.academyName || 'Learning Portal').toUpperCase(), cx, 396, 6);
 
-  ctx.fillStyle = 'rgba(209, 250, 229, 0.78)';
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.78)';
   ctx.font = `500 22px ${FONT_STACK}`;
   ctx.textAlign = 'center';
-  const taglineLines = wrapTextLines(ctx, ACADEMY_CONFIG.tagline, 820, 2);
+  const taglineLines = wrapTextLines(ctx, opts.academyTagline || '', 820, 2);
   taglineLines.forEach((line, i) => {
     ctx.fillText(line, cx, 438 + i * 30);
   });
@@ -336,7 +347,7 @@ function renderStoryCard(
     680
   );
 
-  const safeName = opts.studentName.trim() || 'Fuzion Learner';
+  const safeName = opts.studentName.trim() || 'Academy Learner';
   let nameFontSize = 84;
   ctx.font = `800 ${nameFontSize}px ${FONT_STACK}`;
   while (nameFontSize > 52 && ctx.measureText(safeName).width > 860) {
@@ -433,10 +444,10 @@ function renderStoryCard(
     ctx.font = `700 28px ${FONT_STACK}`;
     ctx.fillText(`Certificate ID: ${opts.certificateId}`, cx, certMetaY);
 
-    ctx.fillStyle = 'rgba(209, 250, 229, 0.78)';
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.78)';
     ctx.font = `500 24px ${FONT_STACK}`;
     ctx.fillText(
-      `Issued ${opts.issuedDate}  •  Verified by ${ACADEMY_CONFIG.founder}`,
+      `Issued ${opts.issuedDate}  •  Verified by ${opts.founderName || 'Academy Director'}`,
       cx,
       certMetaY + 44
     );
@@ -548,7 +559,10 @@ function renderStoryCard(
   ctx.stroke();
   ctx.restore();
 
-  const footerPrimary = `${ACADEMY_CONFIG.name} • ${ACADEMY_CONFIG.location} • ${ACADEMY_CONFIG.helpline}`;
+  const footerParts = [opts.academyName, opts.location, opts.helpline]
+    .map((p) => (p || '').trim())
+    .filter(Boolean);
+  const footerPrimary = footerParts.join(' • ');
   ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
   ctx.font = `700 25px ${FONT_STACK}`;
   ctx.textAlign = 'center';
@@ -558,10 +572,9 @@ function renderStoryCard(
     ctx.fillText(line, cx, footerStartY + i * 36);
   });
 
-  const cleanHost = ACADEMY_CONFIG.siteUrl.replace(/^https?:\/\//i, '').replace(/\/+$/, '');
-  ctx.fillStyle = 'rgba(167, 243, 208, 0.68)';
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.68)';
   ctx.font = `500 21px ${FONT_STACK}`;
-  ctx.fillText(cleanHost, cx, CARD_HEIGHT - 96);
+  ctx.fillText(opts.publicUrl, cx, CARD_HEIGHT - 96);
 }
 
 export default function ShareAchievementModal({
@@ -576,10 +589,11 @@ export default function ShareAchievementModal({
   streak = 0,
   batch = 'Spoken English',
   certificateTitle = 'Spoken English, Fluency & Professional Soft Skills',
-  certificateId = 'FA-CERT-2026-889',
-  issuedDate = 'November 2026',
+  certificateId,
+  issuedDate,
   gradeLabel = 'Grade: Distinction',
 }: ShareAchievementModalProps) {
+  const brand = useTenantBranding();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const logoRef = useRef<HTMLImageElement | null>(null);
   const [logoLoaded, setLogoLoaded] = useState(false);
@@ -589,6 +603,23 @@ export default function ShareAchievementModal({
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [isSharing, setIsSharing] = useState(false);
   const [canShareFile, setCanShareFile] = useState(false);
+
+  const effectiveCertificateId = useMemo(() => {
+    if (certificateId && certificateId.trim()) return certificateId.trim();
+    const prefix = getAcademyCodePrefix(brand.name);
+    return `${prefix}-CERT-${new Date().getFullYear()}-101`;
+  }, [certificateId, brand.name]);
+
+  const effectiveIssuedDate = useMemo(() => {
+    if (issuedDate && issuedDate.trim()) return issuedDate.trim();
+    return new Date().toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
+  }, [issuedDate]);
+
+  const publicUrl = useMemo(() => buildAcademyPublicUrl(brand.slug), [brand.slug]);
+  const academyInitials = useMemo(() => getAcademyInitials(brand.name), [brand.name]);
+  const primaryHex = brand.primaryHex || '#0F5132';
+  const secondaryHex = brand.secondaryHex || '#082F1E';
+  const directorName = brand.founderName?.trim() || 'Academy Director';
 
   useModalEscape(isOpen, onClose);
 
@@ -616,19 +647,29 @@ export default function ShareAchievementModal({
 
   useEffect(() => {
     if (!isOpen || typeof window === 'undefined') return;
-    if (logoRef.current) return;
+    if (!brand.logoUrl) {
+      logoRef.current = null;
+      setLogoLoaded(false);
+      return;
+    }
+    let active = true;
     const img = new Image();
     img.crossOrigin = 'anonymous';
     img.onload = () => {
+      if (!active) return;
       logoRef.current = img;
       setLogoLoaded(true);
     };
     img.onerror = () => {
+      if (!active) return;
       logoRef.current = null;
       setLogoLoaded(false);
     };
-    img.src = '/fuzion-logo.jpg';
-  }, [isOpen]);
+    img.src = brand.logoUrl;
+    return () => {
+      active = false;
+    };
+  }, [isOpen, brand.logoUrl]);
 
   const redraw = useCallback(() => {
     const canvas = canvasRef.current;
@@ -646,10 +687,19 @@ export default function ShareAchievementModal({
       streak,
       batch,
       certificateTitle,
-      certificateId,
-      issuedDate,
+      certificateId: effectiveCertificateId,
+      issuedDate: effectiveIssuedDate,
       gradeLabel,
       logoImage: logoLoaded ? logoRef.current : null,
+      academyName: brand.name,
+      academyTagline: brand.tagline,
+      academyInitials,
+      founderName: directorName,
+      location: brand.location || '',
+      helpline: brand.helpline || '',
+      publicUrl,
+      primaryHex,
+      secondaryHex,
     });
   }, [
     variant,
@@ -661,10 +711,19 @@ export default function ShareAchievementModal({
     streak,
     batch,
     certificateTitle,
-    certificateId,
-    issuedDate,
+    effectiveCertificateId,
+    effectiveIssuedDate,
     gradeLabel,
     logoLoaded,
+    brand.name,
+    brand.tagline,
+    brand.location,
+    brand.helpline,
+    academyInitials,
+    directorName,
+    publicUrl,
+    primaryHex,
+    secondaryHex,
   ]);
 
   useEffect(() => {
@@ -682,20 +741,39 @@ export default function ShareAchievementModal({
   }, [isOpen, redraw]);
 
   const fileName = useMemo(() => {
-    const slug = (variant === 'certificate' ? certificateId : studentName)
+    const brandPrefix = (brand.slug || 'academy')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 24);
+    const slug = (variant === 'certificate' ? effectiveCertificateId : studentName)
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-+|-+$/g, '')
       .slice(0, 40);
-    return `fuzion-${variant}-${slug || 'story'}.png`;
-  }, [variant, certificateId, studentName]);
+    return `${brandPrefix || 'academy'}-${variant}-${slug || 'story'}.png`;
+  }, [brand.slug, variant, effectiveCertificateId, studentName]);
 
   const shareText = useMemo(() => {
+    const contactTail = [brand.location, brand.helpline, publicUrl].filter(Boolean).join(' • ');
     if (variant === 'certificate') {
-      return `Proud to share my ${certificateTitle} certificate (${cefrLevel}) from ${ACADEMY_CONFIG.name}! Certificate ID: ${certificateId}. ${ACADEMY_CONFIG.location} • ${ACADEMY_CONFIG.helpline}`;
+      return `Proud to share my ${certificateTitle} certificate (${cefrLevel}) from ${brand.name}! Certificate ID: ${effectiveCertificateId}.${contactTail ? ` ${contactTail}` : ''}`;
     }
-    return `Celebrating my ${selectedBadge} at ${ACADEMY_CONFIG.name}! ${cefrLevel} • ${xp.toLocaleString()} XP • ${streak}-day streak (${batch}). ${ACADEMY_CONFIG.location} • ${ACADEMY_CONFIG.helpline}`;
-  }, [variant, certificateTitle, cefrLevel, certificateId, selectedBadge, xp, streak, batch]);
+    return `Celebrating my ${selectedBadge} at ${brand.name}! ${cefrLevel} • ${xp.toLocaleString()} XP • ${streak}-day streak (${batch}).${contactTail ? ` ${contactTail}` : ''}`;
+  }, [
+    variant,
+    certificateTitle,
+    cefrLevel,
+    effectiveCertificateId,
+    selectedBadge,
+    xp,
+    streak,
+    batch,
+    brand.name,
+    brand.location,
+    brand.helpline,
+    publicUrl,
+  ]);
 
   const whatsappFallbackUrl = useMemo(
     () => `https://wa.me/?text=${encodeURIComponent(shareText)}`,
@@ -750,7 +828,7 @@ export default function ShareAchievementModal({
         if (navigator.canShare?.({ files: [file] })) {
           await navigator.share({
             files: [file],
-            title: `${ACADEMY_CONFIG.name} — ${selectedBadge}`,
+            title: `${brand.name} — ${selectedBadge}`,
             text: shareText,
           });
           setStatusMessage('Card shared successfully!');
@@ -789,7 +867,7 @@ export default function ShareAchievementModal({
             <div
               className="w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 text-white"
               style={{
-                background: 'linear-gradient(135deg, #0F5132 0%, #072819 100%)',
+                background: `linear-gradient(135deg, ${primaryHex} 0%, ${secondaryHex} 100%)`,
               }}
             >
               {variant === 'certificate' ? (
@@ -830,7 +908,7 @@ export default function ShareAchievementModal({
                   onClick={() => setSelectedBadge(label)}
                   style={
                     active
-                      ? { backgroundColor: '#0F5132', borderColor: '#0F5132' }
+                      ? { backgroundColor: primaryHex, borderColor: primaryHex }
                       : undefined
                   }
                   className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors cursor-pointer ${
@@ -852,7 +930,7 @@ export default function ShareAchievementModal({
             ref={canvasRef}
             width={CARD_WIDTH}
             height={CARD_HEIGHT}
-            aria-label={`${ACADEMY_CONFIG.name} shareable achievement card preview for ${studentName}`}
+            aria-label={`${brand.name} shareable achievement card preview for ${studentName}`}
             className="aspect-[9/16] h-[52vh] max-h-[500px] w-auto max-w-full rounded-2xl shadow-2xl border border-black/15"
           />
         </div>
@@ -872,7 +950,7 @@ export default function ShareAchievementModal({
             onClick={handleDownload}
             className="flex-1 inline-flex items-center justify-center gap-2 px-5 py-3 rounded-full text-sm font-bold text-white shadow-sm hover:opacity-95 transition-opacity cursor-pointer"
             style={{
-              background: 'linear-gradient(135deg, #0F5132 0%, #072819 100%)',
+              background: `linear-gradient(135deg, ${primaryHex} 0%, ${secondaryHex} 100%)`,
             }}
           >
             <Download className="w-4 h-4 shrink-0" />

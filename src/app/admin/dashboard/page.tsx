@@ -49,7 +49,12 @@ import {
   Check,
   Video,
   MessageCircle,
+  Lock,
+  Unlock,
 } from 'lucide-react';
+import {
+  CourseDurationMonths,
+} from '@/lib/certificateUtils';
 import {
   createFeeReminderWhatsAppUrl,
   createWeeklyProgressWhatsAppUrl,
@@ -491,6 +496,35 @@ export default function AdminDashboardPage() {
       setInviteError('Network error while revoking invitation code.');
     } finally {
       setDeletingInviteId(null);
+    }
+  };
+
+  const [certUpdatingKey, setCertUpdatingKey] = useState<string | null>(null);
+
+  const handleUpdateStudentCertificate = async (
+    user: UserAccount,
+    updates: { courseDurationMonths?: CourseDurationMonths; certificateReleased?: boolean }
+  ) => {
+    const key = user.id || user.email;
+    setCertUpdatingKey(key);
+    try {
+      const res = await fetch('/api/students', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          id: user.id,
+          email: user.email,
+          ...updates,
+        }),
+      });
+      if (res.ok) {
+        await syncAllUsers();
+      }
+    } catch {
+      // Ignore transient network errors
+    } finally {
+      setCertUpdatingKey(null);
     }
   };
 
@@ -2264,9 +2298,68 @@ export default function AdminDashboardPage() {
                                   academyHelpline: brand.helpline,
                                 });
                                 const missingPhoneTitle = 'No valid 10-digit Indian mobile number on file';
+                                const currentDuration: CourseDurationMonths =
+                                  std?.courseDurationMonths ?? u.courseDurationMonths ?? 3;
+                                const isCertReleased = Boolean(
+                                  std?.certificateReleased ?? u.certificateReleased
+                                );
+                                const isCertBusy = certUpdatingKey === (u.id || u.email);
 
                                 return (
                                   <>
+                                    <select
+                                      aria-label={`Course duration for ${u.name}`}
+                                      disabled={isCertBusy}
+                                      value={currentDuration}
+                                      onChange={(e) =>
+                                        handleUpdateStudentCertificate(u, {
+                                          courseDurationMonths: Number(
+                                            e.target.value
+                                          ) as CourseDurationMonths,
+                                        })
+                                      }
+                                      className="px-2 py-1 rounded-lg border text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                                      style={{
+                                        backgroundColor: 'var(--fernly-surface)',
+                                        borderColor: 'var(--fernly-border)',
+                                      }}
+                                      title="Course Duration Milestone"
+                                    >
+                                      <option value={3}>3M</option>
+                                      <option value={6}>6M</option>
+                                      <option value={12}>12M</option>
+                                    </select>
+                                    <button
+                                      type="button"
+                                      disabled={isCertBusy}
+                                      onClick={() =>
+                                        handleUpdateStudentCertificate(u, {
+                                          certificateReleased: !isCertReleased,
+                                        })
+                                      }
+                                      title={
+                                        isCertReleased
+                                          ? 'Certificate Released — click to Revoke/Lock'
+                                          : 'Certificate Locked — click to Release'
+                                      }
+                                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-bold transition-colors cursor-pointer disabled:opacity-50 ${
+                                        isCertReleased
+                                          ? 'bg-emerald-500/12 border-emerald-500/35 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20'
+                                          : 'bg-amber-500/12 border-amber-500/35 text-amber-700 dark:text-amber-300 hover:bg-amber-500/20'
+                                      }`}
+                                    >
+                                      {isCertReleased ? (
+                                        <>
+                                          <Unlock className="w-3 h-3 shrink-0" />
+                                          <span>Lock Cert</span>
+                                        </>
+                                      ) : (
+                                        <>
+                                          <Lock className="w-3 h-3 shrink-0" />
+                                          <span>Release Cert</span>
+                                        </>
+                                      )}
+                                    </button>
                                     {feeUrl ? (
                                       <a
                                         href={feeUrl}

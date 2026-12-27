@@ -102,6 +102,8 @@ interface AcademyFormState {
   whatsappNumber: string;
   upiId: string;
   upiPayee: string;
+  googleBusinessUrl: string;
+  googleReviewUrl: string;
   customDomain: string;
   currency: AcademyCurrency;
   timezone: string;
@@ -191,6 +193,8 @@ const DEFAULT_FORM: AcademyFormState = {
   whatsappNumber: '',
   upiId: '',
   upiPayee: '',
+  googleBusinessUrl: '',
+  googleReviewUrl: '',
   customDomain: '',
   currency: 'INR',
   timezone: 'Asia/Kolkata',
@@ -390,6 +394,8 @@ export default function SuperAdminPage() {
       whatsappNumber: academy.whatsappNumber,
       upiId: academy.upiId || '',
       upiPayee: academy.upiPayee || '',
+      googleBusinessUrl: academy.googleBusinessUrl || '',
+      googleReviewUrl: academy.googleReviewUrl || '',
       customDomain: academy.customDomain || '',
       currency: academy.currency,
       timezone: academy.timezone,
@@ -563,6 +569,17 @@ export default function SuperAdminPage() {
       return;
     }
 
+    const trimmedGoogleBusinessUrl = form.googleBusinessUrl.trim();
+    if (trimmedGoogleBusinessUrl && !/^https:\/\/.+/i.test(trimmedGoogleBusinessUrl)) {
+      setFormError('Google Business / Maps Profile URL must start with https://');
+      return;
+    }
+    const trimmedGoogleReviewUrl = form.googleReviewUrl.trim();
+    if (trimmedGoogleReviewUrl && !/^https:\/\/.+/i.test(trimmedGoogleReviewUrl)) {
+      setFormError('Google Review Link must start with https://');
+      return;
+    }
+
     setSubmitting(true);
     try {
       const isEditing = Boolean(form.id);
@@ -582,6 +599,8 @@ export default function SuperAdminPage() {
           customDomain: form.customDomain.trim() || null,
           upiId: form.upiId.trim() || null,
           upiPayee: form.upiPayee.trim() || null,
+          googleBusinessUrl: trimmedGoogleBusinessUrl || null,
+          googleReviewUrl: trimmedGoogleReviewUrl || null,
           gamesLibraryEnabled: form.features.games_library_enabled,
           whatsappAlertsEnabled: form.features.whatsapp_alerts_enabled,
           features: form.features,
@@ -2299,6 +2318,48 @@ export default function SuperAdminPage() {
                         color: 'var(--fernly-text)',
                       }}
                     />
+                  </label>
+
+                  <label className="space-y-1 sm:col-span-2">
+                    <span className="font-bold">Google Business / Maps Profile URL (optional)</span>
+                    <input
+                      type="url"
+                      placeholder="https://maps.google.com/?cid=... or https://g.page/..."
+                      value={form.googleBusinessUrl}
+                      onChange={(e) =>
+                        setForm((prev) => ({ ...prev, googleBusinessUrl: e.target.value }))
+                      }
+                      className="w-full rounded-xl border px-3 py-2.5 font-mono text-xs"
+                      style={{
+                        backgroundColor: 'var(--fernly-canvas)',
+                        borderColor: 'var(--fernly-border)',
+                        color: 'var(--fernly-text)',
+                      }}
+                    />
+                  </label>
+
+                  <label className="space-y-1 sm:col-span-2">
+                    <span className="font-bold">Google Review Link (optional)</span>
+                    <input
+                      type="url"
+                      placeholder="https://g.page/r/.../review"
+                      value={form.googleReviewUrl}
+                      onChange={(e) =>
+                        setForm((prev) => ({ ...prev, googleReviewUrl: e.target.value }))
+                      }
+                      className="w-full rounded-xl border px-3 py-2.5 font-mono text-xs"
+                      style={{
+                        backgroundColor: 'var(--fernly-canvas)',
+                        borderColor: 'var(--fernly-border)',
+                        color: 'var(--fernly-text)',
+                      }}
+                    />
+                    <span
+                      className="block text-[10px]"
+                      style={{ color: 'var(--fernly-text-muted)' }}
+                    >
+                      Must start with https://. Leave both blank to hide the Google Business Profile card on this center&apos;s dashboard.
+                    </span>
                   </label>
                 </div>
 

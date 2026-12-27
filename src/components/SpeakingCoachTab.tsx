@@ -87,11 +87,21 @@ export default function SpeakingCoachTab() {
             setErrorMessage(
               'Microphone permission is blocked. Click the lock/mic icon in your browser address bar to Allow Microphone, or click "Edit / Type Text" below.'
             );
+            if (!mediaRecorderRef.current || mediaRecorderRef.current.state === 'inactive') {
+              isRecordingRef.current = false;
+              setIsRecording(false);
+              if (timerRef.current) clearInterval(timerRef.current);
+            }
           } else if (event.error === 'audio-capture') {
             speechBlockedRef.current = true;
             setErrorMessage(
               'No working microphone was found on this device. Please connect a mic or type your answer below.'
             );
+            if (!mediaRecorderRef.current || mediaRecorderRef.current.state === 'inactive') {
+              isRecordingRef.current = false;
+              setIsRecording(false);
+              if (timerRef.current) clearInterval(timerRef.current);
+            }
           } else if (event.error === 'network') {
             speechBlockedRef.current = true;
             setInfoNotice(
@@ -124,6 +134,11 @@ export default function SpeakingCoachTab() {
       if (recognitionRef.current) {
         try {
           recognitionRef.current.stop();
+        } catch {}
+      }
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+        try {
+          mediaRecorderRef.current.stop();
         } catch {}
       }
     };
@@ -201,6 +216,19 @@ export default function SpeakingCoachTab() {
       }
     } catch (micErr: any) {
       devWarn('MediaRecorder microphone capture:', micErr?.message || micErr);
+      const errName = micErr?.name || '';
+      if (errName === 'NotAllowedError' || errName === 'PermissionDeniedError' || errName === 'SecurityError') {
+        setErrorMessage(
+          'Microphone permission is blocked. Click the lock/mic icon in your browser address bar to Allow Microphone, then try again—or click "Edit / Type Text" below.'
+        );
+        return;
+      }
+      if (errName === 'NotFoundError' || errName === 'DevicesNotFoundError') {
+        setErrorMessage(
+          'No working microphone was found on this device. Please connect or unmute your mic, or click "Edit / Type Text" below.'
+        );
+        return;
+      }
       if (!recognitionRef.current) {
         setErrorMessage(
           'Could not access your microphone. Please allow microphone permission in your browser (or use HTTPS/localhost) or click "Edit / Type Text" below.'

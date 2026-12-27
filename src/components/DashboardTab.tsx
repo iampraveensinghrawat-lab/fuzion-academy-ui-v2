@@ -8,7 +8,6 @@ import { useAuthStore } from '@/lib/authStore';
 import { useTenantBranding } from '@/lib/useTenantBranding';
 import { STUDY_MATERIALS } from '@/lib/materialsData';
 import { FEATURE_FLAGS } from '@/lib/featureFlags';
-import { ACADEMY_CONFIG } from '@/lib/academyConfig';
 import GoogleBusinessCard from '@/components/GoogleBusinessCard';
 import ShareAchievementModal from '@/components/ShareAchievementModal';
 import {
@@ -686,10 +685,14 @@ export default function DashboardTab() {
   const hiddenSet = new Set(layoutState.hidden);
   const hasOnlineClassesWidget =
     FEATURE_FLAGS.ONLINE_CLASSES_ENABLED && currentUser?.role === 'student';
+  const hasGoogleBusinessWidget = Boolean(
+    brand.googleBusinessUrl?.trim() || brand.googleReviewUrl?.trim()
+  );
 
   const visibleWidgetIds = layoutState.order.filter((id) => {
     if (hiddenSet.has(id)) return false;
     if (id === 'online-classes' && !hasOnlineClassesWidget) return false;
+    if (id === 'google-business' && !hasGoogleBusinessWidget) return false;
     return true;
   });
 
@@ -722,6 +725,7 @@ export default function DashboardTab() {
     updateLayout((prev) => {
       const effectiveHidden = new Set<DashboardWidgetId>(prev.hidden);
       if (!hasOnlineClassesWidget) effectiveHidden.add('online-classes');
+      if (!hasGoogleBusinessWidget) effectiveHidden.add('google-business');
       return {
         ...prev,
         order: nudgeWidget(prev.order, id, direction, effectiveHidden),
@@ -740,9 +744,11 @@ export default function DashboardTab() {
     setDragOverId(null);
   };
 
-  const hiddenRestorable = layoutState.hidden.filter(
-    (id) => id !== 'online-classes' || hasOnlineClassesWidget
-  );
+  const hiddenRestorable = layoutState.hidden.filter((id) => {
+    if (id === 'online-classes' && !hasOnlineClassesWidget) return false;
+    if (id === 'google-business' && !hasGoogleBusinessWidget) return false;
+    return true;
+  });
 
   return (
     <div className="w-full space-y-6">
@@ -951,13 +957,15 @@ export default function DashboardTab() {
                 <Receipt className="w-3.5 h-3.5" />
                 <span>View Fee History</span>
               </button>
-              <a
-                href={ACADEMY_CONFIG.helplineTel}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border border-slate-200 dark:border-white/15 bg-white dark:bg-[#141A18] text-xs font-semibold text-slate-700 dark:text-slate-200 hover:opacity-85 transition-opacity"
-              >
-                <Phone className="w-3.5 h-3.5" />
-                <span>{ACADEMY_CONFIG.helpline}</span>
-              </a>
+              {brand.helpline && brand.helplineTel && (
+                <a
+                  href={brand.helplineTel}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border border-slate-200 dark:border-white/15 bg-white dark:bg-[#141A18] text-xs font-semibold text-slate-700 dark:text-slate-200 hover:opacity-85 transition-opacity"
+                >
+                  <Phone className="w-3.5 h-3.5" />
+                  <span>{brand.helpline}</span>
+                </a>
+              )}
               <button
                 type="button"
                 onClick={handleDismissFeeReminder}
@@ -1817,7 +1825,7 @@ export default function DashboardTab() {
           </div>
             );
           } else if (widgetId === 'google-business') {
-            content = <GoogleBusinessCard variant="full" />;
+            content = hasGoogleBusinessWidget ? <GoogleBusinessCard variant="full" /> : null;
           }
 
           if (!content) return null;

@@ -7,6 +7,7 @@ import {
   permanentlyDeleteAcademy,
   softDeleteAcademy,
   updateAcademy,
+  validateOptionalHttpsUrl,
   type CreateAcademyInput,
   type UpdateAcademyInput,
 } from '@/lib/academiesStore';
@@ -103,6 +104,21 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const googleBusinessCheck = validateOptionalHttpsUrl(
+      body.googleBusinessUrl,
+      'Google Business / Maps Profile URL'
+    );
+    if (!googleBusinessCheck.ok) {
+      return NextResponse.json({ error: googleBusinessCheck.error }, { status: 400 });
+    }
+    const googleReviewCheck = validateOptionalHttpsUrl(
+      body.googleReviewUrl,
+      'Google Review Link'
+    );
+    if (!googleReviewCheck.ok) {
+      return NextResponse.json({ error: googleReviewCheck.error }, { status: 400 });
+    }
+
     const result = await createAcademy({
       slug: String(body.slug || body.name),
       name: String(body.name),
@@ -123,9 +139,8 @@ export async function POST(req: NextRequest) {
       upiId: typeof body.upiId === 'string' ? body.upiId : null,
       upiPayee: typeof body.upiPayee === 'string' ? body.upiPayee : null,
       upiQrUrl: typeof body.upiQrUrl === 'string' ? body.upiQrUrl : null,
-      googleBusinessUrl:
-        typeof body.googleBusinessUrl === 'string' ? body.googleBusinessUrl : null,
-      googleReviewUrl: typeof body.googleReviewUrl === 'string' ? body.googleReviewUrl : null,
+      googleBusinessUrl: googleBusinessCheck.value,
+      googleReviewUrl: googleReviewCheck.value,
       currency: body.currency,
       timezone: typeof body.timezone === 'string' ? body.timezone : undefined,
       plan: body.plan,
@@ -190,10 +205,37 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ error: 'Academy id is required.' }, { status: 400 });
     }
 
+    let validatedGoogleBusinessUrl: string | null | undefined;
+    if (body.googleBusinessUrl !== undefined) {
+      const check = validateOptionalHttpsUrl(
+        body.googleBusinessUrl,
+        'Google Business / Maps Profile URL'
+      );
+      if (!check.ok) {
+        return NextResponse.json({ error: check.error }, { status: 400 });
+      }
+      validatedGoogleBusinessUrl = check.value;
+    }
+
+    let validatedGoogleReviewUrl: string | null | undefined;
+    if (body.googleReviewUrl !== undefined) {
+      const check = validateOptionalHttpsUrl(body.googleReviewUrl, 'Google Review Link');
+      if (!check.ok) {
+        return NextResponse.json({ error: check.error }, { status: 400 });
+      }
+      validatedGoogleReviewUrl = check.value;
+    }
+
     const { features: featurePatch, ...academyPatch } = body;
     const result = await updateAcademy({
       ...(academyPatch as UpdateAcademyInput),
       id: body.id,
+      ...(validatedGoogleBusinessUrl !== undefined
+        ? { googleBusinessUrl: validatedGoogleBusinessUrl }
+        : {}),
+      ...(validatedGoogleReviewUrl !== undefined
+        ? { googleReviewUrl: validatedGoogleReviewUrl }
+        : {}),
       ...(typeof featurePatch?.games_library_enabled === 'boolean'
         ? { gamesLibraryEnabled: featurePatch.games_library_enabled }
         : {}),

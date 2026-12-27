@@ -1,29 +1,116 @@
 'use client';
 
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { useAppStore, NotificationItem } from '@/lib/store';
 import { useAuthStore } from '@/lib/authStore';
 import { useTenantBranding } from '@/lib/useTenantBranding';
+import { FEATURE_FLAGS } from '@/lib/featureFlags';
 import {
   Bell,
   Check,
   Globe,
   Building2,
-  Sparkles,
   Plus,
   Trash2,
   Clock,
   X,
   Phone,
+  Flame,
+  ClipboardCheck,
+  Video,
+  ArrowRight,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 
 const READ_STORAGE_KEY = 'fuzion_read_notification_ids';
+const PREFS_EVENT_NAME = 'sys-student-notif-prefs-updated';
+
+interface StudentNotifPrefs {
+  sessionReminders: boolean;
+  homeworkAlerts: boolean;
+  batchAnnouncements: boolean;
+}
+
+const DEFAULT_STUDENT_PREFS: StudentNotifPrefs = {
+  sessionReminders: true,
+  homeworkAlerts: true,
+  batchAnnouncements: true,
+};
+
+interface StudentActivitySnapshot {
+  todayTimeSeconds: number;
+  todayDate?: string;
+  gamesPlayedCount: number;
+  quizAttempts?: Array<{ quizId?: string; quizTitle?: string }>;
+}
+
+interface QuizSummary {
+  id: string;
+  title: string;
+  url?: string;
+  batch?: string;
+  questions?: number;
+}
+
+interface OnlineMeetingSummary {
+  id: string;
+  title: string;
+  provider?: string;
+  teacherName?: string;
+  startTime: string;
+  endTime: string;
+  status?: string;
+  joinUrl?: string;
+}
+
+type NotificationCategory = 'batch' | 'practice' | 'homework' | 'quiz' | 'meeting';
+
+interface DisplayNotificationItem extends NotificationItem {
+  category: NotificationCategory;
+  isLive?: boolean;
+  actionLabel?: string;
+  onAction?: () => void;
+}
+
+function formatMeetingTiming(startIso: string, endIso: string): { label: string; isLive: boolean } {
+  const now = Date.now();
+  const startMs = Date.parse(startIso);
+  const endMs = Date.parse(endIso);
+  if (!Number.isFinite(startMs)) {
+    return { label: 'Scheduled Online', isLive: false };
+  }
+  const isLive = startMs <= now && (!Number.isFinite(endMs) || endMs >= now);
+  const startDate = new Date(startMs);
+  const timeStr = startDate.toLocaleTimeString('en-IN', {
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+  });
+  if (isLive) {
+    return { label: `Live Now • Started ${timeStr}`, isLive: true };
+  }
+  const today = new Date();
+  const isToday =
+    startDate.getFullYear() === today.getFullYear() &&
+    startDate.getMonth() === today.getMonth() &&
+    startDate.getDate() === today.getDate();
+  if (isToday) {
+    return { label: `Today • ${timeStr}`, isLive: false };
+  }
+  const dateStr = startDate.toLocaleDateString('en-GB', {
+    day: '2-digit',
+    month: 'short',
+  });
+  return { label: `${dateStr} • ${timeStr}`, isLive: false };
+}
 
 export default function NotificationBell() {
   const {
     notifications: storeNotifications = [],
+    homeworks = [],
+    studentBatch,
+    setActiveTab,
     addNotification,
     markNotificationRead,
     markAllNotificationsRead,
@@ -32,6 +119,7 @@ export default function NotificationBell() {
   const { currentUser } = useAuthStore();
   const brand = useTenantBranding();
   const readStorageKey = `${READ_STORAGE_KEY}:${brand.slug || 'default'}`;
+  const prefsStorageKey = `fuzion_notification_prefs:${brand.slug || 'default'}`;
 
   const [isOpen, setIsOpen] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
@@ -39,6 +127,20 @@ export default function NotificationBell() {
   const [showPostForm, setShowPostForm] = useState(false);
   const [cloudNotifications, setCloudNotifications] = useState<NotificationItem[] | null>(null);
   const [readIds, setReadIds] = useState<string[]>([]);
+
+  // Persisted student notification preferences
+  const [studentPrefs, setStudentPrefs] = useState<StudentNotifPrefs>(DEFAULT_STUDENT_PREFS);
+
+  // Live student notification data sources
+  const [studentActivity, setStudentActivity] = useState<StudentActivitySnapshot | null>(null);
+  const [activityLoaded, setActivityLoaded] = useState(false);
+  const [liveQuizzes, setLiveQuizzes] = useState<QuizSummary[]>([]);
+  const [upcomingMeetings, setUpcomingMeetings] = useState<OnlineMeetingSummary[]>([]);
+
+  const isStaff =
+    currentUser?.role === 'teacher' ||
+    currentUser?.role === 'admin';
+  const isStudent = currentUser?.role === 'student';
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -50,6 +152,117 @@ export default function NotificationBell() {
       setReadIds([]);
     }
   }, [readStorageKey]);
+
+  // Hydrate notification preferences from localStorage + API, and react to live toggle changes
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      const raw =
+        window.localStorage.getItem(prefsStorageKey) ||
+        window.localStorage.getItem('fuzion_notification_prefs');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        setStudentPrefs({
+          sessionReminders:
+            typeof parsed.sessionReminders === 'boolean' ? parsed.sessionReminders : true,
+          homeworkAlerts:
+            typeof parsed.homeworkAlerts === 'boolean' ? parsed.homeworkAlerts : true,
+          batchAnnouncements:
+            typeof parsed.batchAnnouncements === 'boolean' ? parsed.batchAnnouncements : true,
+        });
+      }
+    } catch {
+      setStudentPrefs(DEFAULT_STUDENT_PREFS);
+    }
+
+    const handlePrefsUpdate = (event: Event) => {
+      const custom = event as CustomEvent<Partial<StudentNotifPrefs> | undefined>;
+      const detail = custom.detail;
+      if (detail && typeof detail === 'object') {
+        setStudentPrefs((prev) => ({
+          sessionReminders:
+            typeof detail.sessionReminders === 'boolean'
+              ? detail.sessionReminders
+              : prev.sessionReminders,
+          homeworkAlerts:
+            typeof detail.homeworkAlerts === 'boolean'
+              ? detail.homeworkAlerts
+              : prev.homeworkAlerts,
+          batchAnnouncements:
+            typeof detail.batchAnnouncements === 'boolean'
+              ? detail.batchAnnouncements
+              : prev.batchAnnouncements,
+        }));
+      }
+    };
+
+    window.addEventListener(PREFS_EVENT_NAME, handlePrefsUpdate);
+    return () => {
+      window.removeEventListener(PREFS_EVENT_NAME, handlePrefsUpdate);
+    };
+  }, [prefsStorageKey]);
+
+  useEffect(() => {
+    if (!currentUser) return;
+    let active = true;
+    fetch('/api/notifications/preferences', {
+      cache: 'no-store',
+      credentials: 'include',
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!active || !data?.preferences) return;
+        const nextPrefs: StudentNotifPrefs = {
+          sessionReminders:
+            typeof data.preferences.sessionReminders === 'boolean'
+              ? data.preferences.sessionReminders
+              : true,
+          homeworkAlerts:
+            typeof data.preferences.homeworkAlerts === 'boolean'
+              ? data.preferences.homeworkAlerts
+              : true,
+          batchAnnouncements:
+            typeof data.preferences.batchAnnouncements === 'boolean'
+              ? data.preferences.batchAnnouncements
+              : true,
+        };
+        setStudentPrefs(nextPrefs);
+        if (typeof window !== 'undefined') {
+          try {
+            window.localStorage.setItem(prefsStorageKey, JSON.stringify(nextPrefs));
+          } catch {
+            // ignore storage errors
+          }
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+    };
+  }, [currentUser, prefsStorageKey]);
+
+  // Listen to live student activity updates (heartbeats / game completions / quiz logs)
+  useEffect(() => {
+    if (typeof window === 'undefined' || !isStudent) return;
+    const onActivityUpdated = (event: Event) => {
+      const detail = (event as CustomEvent)?.detail;
+      const act = detail?.activity ?? detail;
+      if (act && typeof act === 'object') {
+        setStudentActivity({
+          todayTimeSeconds: Number(act.todayTimeSeconds) || 0,
+          todayDate: typeof act.todayDate === 'string' ? act.todayDate : undefined,
+          gamesPlayedCount: Number(act.gamesPlayedCount) || 0,
+          quizAttempts: Array.isArray(act.quizAttempts) ? act.quizAttempts : undefined,
+        });
+        setActivityLoaded(true);
+      }
+    };
+    window.addEventListener('fuzion-activity-updated', onActivityUpdated);
+    return () => {
+      window.removeEventListener('fuzion-activity-updated', onActivityUpdated);
+    };
+  }, [isStudent]);
 
   // New notification form state
   const [title, setTitle] = useState('');
@@ -69,41 +282,287 @@ export default function NotificationBell() {
     return () => mq.removeEventListener('change', sync);
   }, []);
 
-  const isStaff =
-    currentUser?.role === 'teacher' ||
-    currentUser?.role === 'admin';
-
   useEffect(() => {
     setCloudNotifications(null);
   }, [brand.slug]);
 
+  // Fetch academy-scoped batch announcements
   useEffect(() => {
     let active = true;
-    const load = () => {
-      fetch(
-        `/api/notifications?academy=${encodeURIComponent(brand.slug)}&t=${Date.now()}`,
-        { cache: 'no-store', credentials: 'include' }
-      )
-        .then((res) => (res.ok ? res.json() : null))
-        .then((data) => {
-          if (!active || !data || !Array.isArray(data.notifications)) return;
-          setCloudNotifications(data.notifications);
-        })
-        .catch(() => {});
-    };
-    load();
+    fetch(
+      `/api/notifications?academy=${encodeURIComponent(brand.slug)}&t=${Date.now()}`,
+      { cache: 'no-store', credentials: 'include' }
+    )
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!active || !data || !Array.isArray(data.notifications)) return;
+        setCloudNotifications(data.notifications);
+      })
+      .catch(() => {});
     return () => {
       active = false;
     };
   }, [isOpen, brand.slug]);
 
-  const rawNotifications =
-    cloudNotifications ?? (brand.isDefault ? storeNotifications : []);
-  const readSet = new Set(readIds);
-  const notifications: NotificationItem[] = rawNotifications.map((n) => ({
-    ...n,
-    read: Boolean(n.read) || readSet.has(n.id),
-  }));
+  // Fetch real student activity, quizzes, and upcoming online classes when logged in as a student
+  useEffect(() => {
+    if (!isStudent) {
+      setStudentActivity(null);
+      setActivityLoaded(false);
+      setLiveQuizzes([]);
+      setUpcomingMeetings([]);
+      return;
+    }
+
+    let active = true;
+
+    if (studentPrefs.sessionReminders || studentPrefs.homeworkAlerts) {
+      fetch('/api/student-activity', { cache: 'no-store', credentials: 'include' })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (!active) return;
+          if (data?.activity && typeof data.activity === 'object') {
+            setStudentActivity({
+              todayTimeSeconds: Number(data.activity.todayTimeSeconds) || 0,
+              todayDate:
+                typeof data.activity.todayDate === 'string' ? data.activity.todayDate : undefined,
+              gamesPlayedCount: Number(data.activity.gamesPlayedCount) || 0,
+              quizAttempts: Array.isArray(data.activity.quizAttempts)
+                ? data.activity.quizAttempts
+                : undefined,
+            });
+          } else {
+            setStudentActivity({ todayTimeSeconds: 0, gamesPlayedCount: 0 });
+          }
+          setActivityLoaded(true);
+        })
+        .catch(() => {});
+    }
+
+    if (studentPrefs.homeworkAlerts) {
+      fetch('/api/quizzes', { cache: 'no-store', credentials: 'include' })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (!active || !Array.isArray(data?.quizzes)) return;
+          setLiveQuizzes(data.quizzes);
+        })
+        .catch(() => {});
+    } else {
+      setLiveQuizzes([]);
+    }
+
+    if (
+      studentPrefs.batchAnnouncements &&
+      FEATURE_FLAGS.ONLINE_CLASSES_ENABLED &&
+      brand.features.onlineClasses
+    ) {
+      fetch('/api/online-classes/meetings', { cache: 'no-store', credentials: 'include' })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (!active || !Array.isArray(data?.meetings)) return;
+          const now = Date.now();
+          const upcoming = (data.meetings as OnlineMeetingSummary[])
+            .filter((m) => {
+              if (!m || m.status === 'cancelled') return false;
+              const endMs = Date.parse(m.endTime || '');
+              const startMs = Date.parse(m.startTime || '');
+              if (Number.isFinite(endMs)) return endMs >= now;
+              if (Number.isFinite(startMs)) return startMs + 60 * 60_000 >= now;
+              return false;
+            })
+            .sort((a, b) => (Date.parse(a.startTime) || 0) - (Date.parse(b.startTime) || 0));
+          setUpcomingMeetings(upcoming);
+        })
+        .catch(() => {});
+    } else {
+      setUpcomingMeetings([]);
+    }
+
+    return () => {
+      active = false;
+    };
+  }, [
+    isStudent,
+    isOpen,
+    studentPrefs.sessionReminders,
+    studentPrefs.homeworkAlerts,
+    studentPrefs.batchAnnouncements,
+    brand.features.onlineClasses,
+  ]);
+
+  const readSet = useMemo(() => new Set(readIds), [readIds]);
+
+  const notifications: DisplayNotificationItem[] = useMemo(() => {
+    const items: DisplayNotificationItem[] = [];
+
+    if (isStudent) {
+      // 1. Daily Practice Reminder (when sessionReminders is ON)
+      if (studentPrefs.sessionReminders && activityLoaded) {
+        const todayTimeSeconds = studentActivity?.todayTimeSeconds ?? 0;
+        const gamesPlayedCount = studentActivity?.gamesPlayedCount ?? 0;
+        if (todayTimeSeconds < 300 && gamesPlayedCount === 0) {
+          const todayKey =
+            studentActivity?.todayDate || new Date().toISOString().slice(0, 10);
+          const minsDone = Math.floor(todayTimeSeconds / 60);
+          items.push({
+            id: `student-daily-practice-${todayKey}`,
+            title: 'Daily Practice Reminder',
+            message:
+              'Complete at least 5 minutes of practice or 1 interactive game today to keep your learning streak alive.',
+            mode: 'online',
+            timing:
+              minsDone > 0
+                ? `${minsDone} min / 5 min completed today`
+                : '0 min completed today • 5 min daily goal',
+            createdAt: 'Today',
+            read: readSet.has(`student-daily-practice-${todayKey}`),
+            category: 'practice',
+            actionLabel: 'Start Practice',
+            onAction: () => {
+              setActiveTab(brand.features.gamesLibrary ? 'games' : 'dashboard');
+              setIsOpen(false);
+            },
+          });
+        }
+      }
+
+      // 2. Online Meetings & Live Class Reminders (when batchAnnouncements is ON)
+      if (studentPrefs.batchAnnouncements && upcomingMeetings.length > 0) {
+        for (const meeting of upcomingMeetings.slice(0, 4)) {
+          const { label, isLive } = formatMeetingTiming(meeting.startTime, meeting.endTime);
+          const providerLabel = meeting.provider === 'zoom' ? 'Zoom' : 'Google Meet';
+          const notifId = `student-meeting-${meeting.id}`;
+          items.push({
+            id: notifId,
+            title: isLive ? `Live Now: ${meeting.title}` : `Upcoming Class: ${meeting.title}`,
+            message: meeting.teacherName
+              ? `Hosted by ${meeting.teacherName} on ${providerLabel}. Join on time to stay on track.`
+              : `Scheduled live online class on ${providerLabel}.`,
+            mode: 'online',
+            timing: label,
+            createdAt: isLive ? 'LIVE' : 'Upcoming',
+            read: readSet.has(notifId),
+            category: 'meeting',
+            isLive,
+            actionLabel: isLive ? 'Join Class' : 'View Classes',
+            onAction: () => {
+              setActiveTab('online-classes');
+              setIsOpen(false);
+            },
+          });
+        }
+      }
+
+      // 3. Homework & Quiz Alerts (when homeworkAlerts is ON)
+      if (studentPrefs.homeworkAlerts) {
+        const activeBatch = currentUser?.batch || studentBatch;
+        const incompleteHomeworks = homeworks.filter(
+          (hw) =>
+            !hw.completed &&
+            (!activeBatch || !hw.batch || hw.batch === 'All Batches' || hw.batch === activeBatch)
+        );
+        if (incompleteHomeworks.length > 0) {
+          const hwId = `student-homework-pending-${incompleteHomeworks.length}`;
+          const previewTitles = incompleteHomeworks
+            .slice(0, 2)
+            .map((h) => h.title)
+            .join(' • ');
+          items.push({
+            id: hwId,
+            title: `${incompleteHomeworks.length} Pending Homework Task${
+              incompleteHomeworks.length > 1 ? 's' : ''
+            }`,
+            message: previewTitles,
+            mode: 'online',
+            timing: incompleteHomeworks[0]?.dueDate
+              ? `Next due: ${incompleteHomeworks[0].dueDate}`
+              : 'Action required',
+            createdAt: 'Pending',
+            read: readSet.has(hwId),
+            category: 'homework',
+            actionLabel: 'Open Dashboard',
+            onAction: () => {
+              setActiveTab('dashboard');
+              setIsOpen(false);
+            },
+          });
+        }
+
+        const completedQuizKeys = new Set<string>();
+        for (const attempt of studentActivity?.quizAttempts || []) {
+          if (attempt.quizId) completedQuizKeys.add(attempt.quizId.toLowerCase());
+          if (attempt.quizTitle) completedQuizKeys.add(attempt.quizTitle.toLowerCase());
+        }
+
+        const pendingQuizzes = liveQuizzes.filter((q) => {
+          const batchMatch = !q.batch || q.batch === 'All Batches' || q.batch === activeBatch;
+          if (!batchMatch) return false;
+          if (q.id && completedQuizKeys.has(q.id.toLowerCase())) return false;
+          if (q.title && completedQuizKeys.has(q.title.toLowerCase())) return false;
+          return true;
+        });
+
+        for (const quiz of pendingQuizzes.slice(0, 3)) {
+          const quizNotifId = `student-quiz-${quiz.id}`;
+          items.push({
+            id: quizNotifId,
+            title: `Quiz Alert: ${quiz.title}`,
+            message: `Assigned for ${quiz.batch || 'All Batches'} (${
+              quiz.questions || 15
+            } questions). Complete to earn XP.`,
+            mode: 'online',
+            timing: `${quiz.questions || 15} Questions`,
+            createdAt: 'Quiz',
+            read: readSet.has(quizNotifId),
+            category: 'quiz',
+            actionLabel: 'Take Quiz',
+            onAction: () => {
+              if (quiz.url && /^https?:\/\//i.test(quiz.url)) {
+                window.open(quiz.url, '_blank', 'noopener,noreferrer');
+              } else {
+                setActiveTab('dashboard');
+              }
+              setIsOpen(false);
+            },
+          });
+        }
+      }
+    }
+
+    // 4. Academy-scoped batch announcements (hidden for students when batchAnnouncements is OFF)
+    const showBatchUpdates = !isStudent || studentPrefs.batchAnnouncements;
+    if (showBatchUpdates) {
+      const rawBatch =
+        cloudNotifications ?? (brand.isDefault ? storeNotifications : []);
+      for (const n of rawBatch) {
+        items.push({
+          ...n,
+          read: Boolean(n.read) || readSet.has(n.id),
+          category: 'batch',
+        });
+      }
+    }
+
+    return items;
+  }, [
+    isStudent,
+    studentPrefs.sessionReminders,
+    studentPrefs.homeworkAlerts,
+    studentPrefs.batchAnnouncements,
+    activityLoaded,
+    studentActivity,
+    upcomingMeetings,
+    homeworks,
+    liveQuizzes,
+    currentUser?.batch,
+    studentBatch,
+    cloudNotifications,
+    brand.isDefault,
+    brand.features.gamesLibrary,
+    storeNotifications,
+    readSet,
+    setActiveTab,
+  ]);
 
   const unreadCount = notifications.filter((n) => !n.read).length;
 
@@ -201,15 +660,45 @@ export default function NotificationBell() {
     setShowPostForm(false);
   };
 
-  const getModeBadge = (itemMode: NotificationItem['mode']) => {
-    if (itemMode === 'online') {
+  const getCategoryBadge = (item: DisplayNotificationItem) => {
+    if (item.category === 'practice') {
+      return (
+        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">
+          <Flame className="w-3 h-3" />
+          Daily Practice
+        </span>
+      );
+    }
+    if (item.category === 'homework' || item.category === 'quiz') {
+      return (
+        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300">
+          <ClipboardCheck className="w-3 h-3" />
+          {item.category === 'homework' ? 'Homework' : 'Quiz Alert'}
+        </span>
+      );
+    }
+    if (item.category === 'meeting') {
+      return (
+        <span
+          className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
+            item.isLive
+              ? 'bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300'
+              : 'bg-sky-50 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300'
+          }`}
+        >
+          <Video className="w-3 h-3" />
+          {item.isLive ? 'Live Class' : 'Online Meeting'}
+        </span>
+      );
+    }
+    if (item.mode === 'online') {
       return (
         <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
           Online Batch
         </span>
       );
     }
-    if (itemMode === 'offline') {
+    if (item.mode === 'offline') {
       return (
         <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">
           Offline Batch
@@ -252,11 +741,11 @@ export default function NotificationBell() {
 
             <div className="relative z-10 min-w-0">
               <h3 className="text-[15px] font-bold tracking-tight truncate">
-                Batch &amp; Academy Updates
+                {isStudent ? 'Notifications & Reminders' : 'Batch & Academy Updates'}
               </h3>
               <p className="text-xs text-white/80 mt-0.5">
                 {unreadCount > 0
-                  ? `${unreadCount} unread announcement${unreadCount > 1 ? 's' : ''}`
+                  ? `${unreadCount} unread notification${unreadCount > 1 ? 's' : ''}`
                   : 'All caught up!'}
               </p>
             </div>
@@ -425,7 +914,14 @@ export default function NotificationBell() {
                 style={{ color: 'var(--fernly-text-muted, #646D67)' }}
               >
                 <Bell className="w-8 h-8 mx-auto mb-2 opacity-30" />
-                <p className="text-xs font-medium">No updates in this category right now.</p>
+                <p className="text-xs font-medium">
+                  {isStudent &&
+                  !studentPrefs.sessionReminders &&
+                  !studentPrefs.homeworkAlerts &&
+                  !studentPrefs.batchAnnouncements
+                    ? 'All student notification alerts are turned off in Settings.'
+                    : 'No updates in this category right now.'}
+                </p>
               </div>
             ) : (
               filteredNotifications.map((item) => (
@@ -448,7 +944,7 @@ export default function NotificationBell() {
                           title="Unread"
                         />
                       )}
-                      {getModeBadge(item.mode)}
+                      {getCategoryBadge(item)}
                     </div>
 
                     <div className="flex items-center gap-1.5 shrink-0">
@@ -458,7 +954,7 @@ export default function NotificationBell() {
                       >
                         {item.createdAt}
                       </span>
-                      {isStaff && (
+                      {isStaff && item.category === 'batch' && (
                         <button
                           type="button"
                           onClick={async (e) => {
@@ -491,19 +987,37 @@ export default function NotificationBell() {
                     {item.message}
                   </p>
 
-                  {item.timing && (
-                    <div
-                      className="inline-flex items-center gap-1.5 text-[11px] font-medium px-2.5 py-1 rounded-full border"
-                      style={{
-                        backgroundColor: 'var(--fernly-canvas, #F5F6F5)',
-                        borderColor: 'var(--fernly-border, #E3E7E4)',
-                        color: 'var(--fernly-text-muted, #646D67)',
-                      }}
-                    >
-                      <Clock className="w-3 h-3 shrink-0" />
-                      <span>{item.timing}</span>
-                    </div>
-                  )}
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    {item.timing && (
+                      <div
+                        className="inline-flex items-center gap-1.5 text-[11px] font-medium px-2.5 py-1 rounded-full border"
+                        style={{
+                          backgroundColor: 'var(--fernly-canvas, #F5F6F5)',
+                          borderColor: 'var(--fernly-border, #E3E7E4)',
+                          color: 'var(--fernly-text-muted, #646D67)',
+                        }}
+                      >
+                        <Clock className="w-3 h-3 shrink-0" />
+                        <span>{item.timing}</span>
+                      </div>
+                    )}
+
+                    {item.actionLabel && item.onAction && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleMarkOneRead(item.id);
+                          item.onAction?.();
+                        }}
+                        className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1 rounded-full text-white transition-opacity hover:opacity-90 cursor-pointer"
+                        style={{ backgroundColor: 'var(--accent, #0F5132)' }}
+                      >
+                        <span>{item.actionLabel}</span>
+                        <ArrowRight className="w-3 h-3" />
+                      </button>
+                    )}
+                  </div>
                 </div>
               ))
             )}

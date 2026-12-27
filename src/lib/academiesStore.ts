@@ -135,6 +135,31 @@ export function normalizeHex(raw: unknown, fallback: string): string {
   return HEX_COLOR_RE.test(trimmed) ? trimmed.toUpperCase() : fallback;
 }
 
+export function validateOptionalHttpsUrl(
+  raw: unknown,
+  fieldLabel: string
+): { ok: true; value: string | null } | { ok: false; error: string } {
+  if (raw === undefined || raw === null) {
+    return { ok: true, value: null };
+  }
+  if (typeof raw !== 'string') {
+    return { ok: false, error: `${fieldLabel} must be a valid https:// URL.` };
+  }
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return { ok: true, value: null };
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:') {
+      return { ok: false, error: `${fieldLabel} must start with https://` };
+    }
+    return { ok: true, value: parsed.toString() };
+  } catch {
+    return { ok: false, error: `${fieldLabel} must be a valid https:// URL.` };
+  }
+}
+
 const RESERVED_SLUGS = new Set([
   'admin',
   'api',
@@ -463,6 +488,21 @@ export async function createAcademy(
     return { ok: false, status: 400, error: 'Valid owner admin email is required.' };
   }
 
+  const googleBusinessCheck = validateOptionalHttpsUrl(
+    input.googleBusinessUrl,
+    'Google Business / Maps Profile URL'
+  );
+  if (!googleBusinessCheck.ok) {
+    return { ok: false, status: 400, error: googleBusinessCheck.error };
+  }
+  const googleReviewCheck = validateOptionalHttpsUrl(
+    input.googleReviewUrl,
+    'Google Review Link'
+  );
+  if (!googleReviewCheck.ok) {
+    return { ok: false, status: 400, error: googleReviewCheck.error };
+  }
+
   const accentColor: AcademyAccent = VALID_ACCENTS.has(input.accentColor as AcademyAccent)
     ? (input.accentColor as AcademyAccent)
     : 'forest';
@@ -501,8 +541,8 @@ export async function createAcademy(
     upiId: input.upiId?.trim() || null,
     upiPayee: input.upiPayee?.trim() || null,
     upiQrUrl: input.upiQrUrl?.trim() || null,
-    googleBusinessUrl: input.googleBusinessUrl?.trim() || null,
-    googleReviewUrl: input.googleReviewUrl?.trim() || null,
+    googleBusinessUrl: googleBusinessCheck.value,
+    googleReviewUrl: googleReviewCheck.value,
     currency,
     timezone: input.timezone?.trim() || 'Asia/Kolkata',
     plan,
@@ -611,6 +651,27 @@ export async function updateAcademy(
       ? input.accentColor
       : current.accentColor;
 
+  let nextGoogleBusinessUrl = current.googleBusinessUrl;
+  if (input.googleBusinessUrl !== undefined) {
+    const check = validateOptionalHttpsUrl(
+      input.googleBusinessUrl,
+      'Google Business / Maps Profile URL'
+    );
+    if (!check.ok) {
+      return { ok: false, status: 400, error: check.error };
+    }
+    nextGoogleBusinessUrl = check.value;
+  }
+
+  let nextGoogleReviewUrl = current.googleReviewUrl;
+  if (input.googleReviewUrl !== undefined) {
+    const check = validateOptionalHttpsUrl(input.googleReviewUrl, 'Google Review Link');
+    if (!check.ok) {
+      return { ok: false, status: 400, error: check.error };
+    }
+    nextGoogleReviewUrl = check.value;
+  }
+
   const updated: AcademyRecord = {
     ...current,
     name: input.name !== undefined ? input.name.trim() || current.name : current.name,
@@ -637,14 +698,8 @@ export async function updateAcademy(
     upiId: input.upiId !== undefined ? input.upiId?.trim() || null : current.upiId,
     upiPayee: input.upiPayee !== undefined ? input.upiPayee?.trim() || null : current.upiPayee,
     upiQrUrl: input.upiQrUrl !== undefined ? input.upiQrUrl?.trim() || null : current.upiQrUrl,
-    googleBusinessUrl:
-      input.googleBusinessUrl !== undefined
-        ? input.googleBusinessUrl?.trim() || null
-        : current.googleBusinessUrl,
-    googleReviewUrl:
-      input.googleReviewUrl !== undefined
-        ? input.googleReviewUrl?.trim() || null
-        : current.googleReviewUrl,
+    googleBusinessUrl: nextGoogleBusinessUrl,
+    googleReviewUrl: nextGoogleReviewUrl,
     currency:
       input.currency && VALID_CURRENCIES.has(input.currency) ? input.currency : current.currency,
     timezone: input.timezone !== undefined ? input.timezone.trim() || current.timezone : current.timezone,

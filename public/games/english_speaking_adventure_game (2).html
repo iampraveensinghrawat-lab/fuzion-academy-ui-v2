@@ -646,6 +646,18 @@
             recognition.onerror = (event) => {
                 console.error("Speech recognition error", event.error);
                 stopListeningState();
+                if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+                    alert("Microphone permission is blocked. Click the lock or mic icon in your browser address bar, set Microphone to Allow, and try again.");
+                } else if (event.error === 'audio-capture') {
+                    alert("No working microphone was detected. Please connect or unmute your microphone and try again.");
+                } else if (event.error === 'no-speech') {
+                    const rapidEl = document.getElementById('rapid-status-text');
+                    const storyEl = document.getElementById('story-status-text');
+                    const roleEl = document.getElementById('roleplay-status');
+                    if (currentMode === 'rapid' && rapidEl) rapidEl.innerText = "No speech detected. Tap the mic and speak clearly.";
+                    if (currentMode === 'story' && storyEl) storyEl.innerText = "No speech detected. Tap the mic and speak clearly.";
+                    if (currentMode === 'roleplay' && roleEl) roleEl.innerText = "No speech detected. Tap the mic and speak clearly.";
+                }
             };
 
             recognition.onend = () => {
@@ -866,7 +878,30 @@
             });
         }
 
-        function toggleSpeechRecognition(mode) {
+        let micPermissionGranted = false;
+        async function ensureMicPermission() {
+            if (micPermissionGranted) return true;
+            if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') return true;
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                stream.getTracks().forEach((track) => { try { track.stop(); } catch (_) {} });
+                micPermissionGranted = true;
+                return true;
+            } catch (err) {
+                const name = (err && err.name) || '';
+                if (name === 'NotAllowedError' || name === 'PermissionDeniedError' || name === 'SecurityError') {
+                    alert("Microphone permission is blocked. Click the lock or mic icon in your browser address bar, set Microphone to Allow, and try again.");
+                    return false;
+                }
+                if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+                    alert("No working microphone was detected. Please connect or unmute your microphone and try again.");
+                    return false;
+                }
+                return true;
+            }
+        }
+
+        async function toggleSpeechRecognition(mode) {
             if (!recognition) {
                 if(!initSpeechRecognition()) return;
             }
@@ -875,6 +910,8 @@
                 recognition.stop();
                 stopListeningState();
             } else {
+                const ready = await ensureMicPermission();
+                if (!ready) return;
                 try {
                     recognition.start();
                     startListeningState(mode);

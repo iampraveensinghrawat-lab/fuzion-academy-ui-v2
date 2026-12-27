@@ -86,6 +86,19 @@ function normalizeFeeStatus(raw: unknown): 'Paid' | 'Unpaid' | 'Partial' | undef
   return undefined;
 }
 
+function normalizeCourseDuration(raw: unknown): 3 | 6 | 12 | undefined {
+  const n = typeof raw === 'number' ? raw : typeof raw === 'string' ? Number(raw.trim()) : NaN;
+  if (n === 3 || n === 6 || n === 12) return n;
+  return undefined;
+}
+
+function normalizeIsoTimestamp(raw: unknown): string | undefined {
+  if (typeof raw !== 'string' || !raw.trim()) return undefined;
+  const parsed = new Date(raw.trim());
+  if (Number.isNaN(parsed.getTime())) return undefined;
+  return parsed.toISOString();
+}
+
 function mapCloudStudent(u: SyncedUserRecord) {
   const attendance = typeof u.attendance === 'number' ? u.attendance : u.attendanceRate ?? 100;
   return {
@@ -107,6 +120,12 @@ function mapCloudStudent(u: SyncedUserRecord) {
     status: normalizeStudentStatus(u.status),
     academyId: u.academyId,
     academySlug: u.academySlug,
+    createdDate: u.createdDate,
+    courseDurationMonths: u.courseDurationMonths ?? 3,
+    enrolledAt: u.enrolledAt,
+    certificateReleased: Boolean(u.certificateReleased),
+    certificateReleasedBy: u.certificateReleasedBy,
+    certificateReleasedAt: u.certificateReleasedAt,
   };
 }
 
@@ -134,27 +153,48 @@ export async function GET(req: NextRequest) {
     let combined: any[] = cloudStudents;
 
     if (!dbRes.error) {
+      const cloudByEmail = new Map(
+        cloudStudents
+          .filter((cs) => cs.email)
+          .map((cs) => [cs.email.toLowerCase(), cs] as const)
+      );
+
       const mappedDb = (dbRes.data || [])
         .filter((s: any) => isSameAcademy(s.academy_id, sessionAcademyId))
         .filter(
           (s: any) =>
             !deletedSet.has(s.id) && !(s.email && deletedSet.has(String(s.email).toLowerCase()))
         )
-        .map((s: any) => ({
-          id: s.id,
-          name: s.name,
-          email: String(s.email || '').toLowerCase(),
-          mobile: s.mobile,
-          phone: s.phone,
-          batch: s.batch || 'B1-Evening',
-          cefrLevel: s.cefr_level || 'B1 Intermediate',
-          xp: s.xp ?? 0,
-          attendanceRate: s.attendance_rate ?? 100,
-          attendance: s.attendance ?? s.attendance_rate ?? 100,
-          testMarks: s.test_marks || 'Pending',
-          remarks: s.remarks || '',
-          status: normalizeStudentStatus(s.status),
-        }));
+        .map((s: any) => {
+          const emailLower = String(s.email || '').toLowerCase();
+          const cloudMatch = emailLower ? cloudByEmail.get(emailLower) : undefined;
+          return {
+            id: cloudMatch?.id || s.id,
+            name: cloudMatch?.name || s.name,
+            email: emailLower,
+            mobile: cloudMatch?.mobile ?? s.mobile,
+            phone: cloudMatch?.phone ?? s.phone,
+            studentCode: cloudMatch?.studentCode,
+            batch: cloudMatch?.batch || s.batch || 'B1-Evening',
+            cefrLevel: cloudMatch?.cefrLevel || s.cefr_level || 'B1 Intermediate',
+            xp: cloudMatch?.xp ?? s.xp ?? 0,
+            attendanceRate: cloudMatch?.attendanceRate ?? s.attendance_rate ?? 100,
+            attendance: cloudMatch?.attendance ?? s.attendance ?? s.attendance_rate ?? 100,
+            testMarks: cloudMatch?.testMarks || s.test_marks || 'Pending',
+            remarks: cloudMatch?.remarks ?? s.remarks ?? '',
+            feeStatus: cloudMatch?.feeStatus || 'Unpaid',
+            feeHistory: cloudMatch?.feeHistory || [],
+            status: cloudMatch?.status || normalizeStudentStatus(s.status),
+            academyId: cloudMatch?.academyId || s.academy_id,
+            academySlug: cloudMatch?.academySlug,
+            createdDate: cloudMatch?.createdDate,
+            courseDurationMonths: cloudMatch?.courseDurationMonths ?? 3,
+            enrolledAt: cloudMatch?.enrolledAt || s.created_at,
+            certificateReleased: Boolean(cloudMatch?.certificateReleased),
+            certificateReleasedBy: cloudMatch?.certificateReleasedBy,
+            certificateReleasedAt: cloudMatch?.certificateReleasedAt,
+          };
+        });
 
       // Merge without duplicating emails; prefer cloud fields if DB lacks them
       const seen = new Set(mappedDb.map((m: any) => m.email?.toLowerCase()).filter(Boolean));
@@ -402,6 +442,9 @@ export async function POST(req: NextRequest) {
         !isSignup && typeof body.remarks === 'string' ? body.remarks.trim().slice(0, 500) : undefined,
       feeStatus: !isSignup ? normalizeFeeStatus(body.feeStatus) : 'Unpaid',
       feeHistory: !isSignup ? normalizeFeeHistory(body.feeHistory) : undefined,
+      courseDurationMonths: normalizeCourseDuration(body.courseDurationMonths) ?? 3,
+      enrolledAt: normalizeIsoTimestamp(body.enrolledAt) ?? new Date().toISOString(),
+      certificateReleased: !isSignup && typeof body.certificateReleased === 'boolean' ? body.certificateReleased : false,
       status: isSignup
         ? 'Active'
         : body.status === 'Pending' || body.status === 'Approved' || body.status === 'Active'
@@ -592,6 +635,24 @@ export async function PATCH(req: NextRequest) {
       const nextFeeHistory = normalizeFeeHistory(body.feeHistory);
       if (nextFeeHistory !== undefined) {
         updates.feeHistory = nextFeeHistory;
+      }
+      const nextDuration = normalizeCourseDuration(body.courseDurationMonths);
+      if (nextDuration !== undefined) {
+        updates.courseDurationMonths = nextDuration;
+      }
+      const nextEnrolledAt = normalizeIsoTimestamp(body.enrolledAt);
+      if (nextEnrolledAt !== undefined) {
+        updates.enrolledAt = nextEnrolledAt;
+      }
+      if (typeof body.certificateReleased === 'boolean') {
+        updates.certificateReleased = body.certificateReleased;
+        if (body.certificateReleased) {
+          updates.certificateReleasedBy = session.email;
+          updates.certificateReleasedAt = new Date().toISOString();
+        } else {
+          updates.certificateReleasedBy = '';
+          updates.certificateReleasedAt = '';
+        }
       }
       if (typeof body.xp === 'number' && Number.isFinite(body.xp)) {
         updates.xp = Math.max(0, Math.min(100_000, Math.round(body.xp)));

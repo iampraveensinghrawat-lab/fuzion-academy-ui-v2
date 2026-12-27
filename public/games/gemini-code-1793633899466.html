@@ -370,6 +370,22 @@
             };
 
             recognition.onerror = function(event) {
+                const err = event && event.error;
+                if (err === 'not-allowed' || err === 'service-not-allowed') {
+                    alert("Microphone permission is blocked. Click the lock or mic icon in your browser address bar, set Microphone to Allow, and try again.");
+                    isRecording = false;
+                    document.getElementById('recordBtn').className = "w-full sm:w-auto px-6 py-3.5 bg-fuzionGreen-600 hover:bg-fuzionGreen-500 text-white font-bold rounded-xl shadow-lg transition flex items-center justify-center gap-2.5 text-sm";
+                    document.getElementById('recordIcon').className = "fa-solid fa-microphone";
+                    document.getElementById('recordText').innerText = "Start Speaking";
+                    document.getElementById('recordingStatus').classList.add('hidden');
+                    return;
+                }
+                if (err === 'audio-capture') {
+                    alert("No working microphone was detected. Please connect or unmute your microphone and try again.");
+                    isRecording = false;
+                    document.getElementById('recordingStatus').classList.add('hidden');
+                    return;
+                }
                 stopRecordingSimulation("I enjoy practicing spoken English and improving my communication skills every single day.");
             };
         }
@@ -451,7 +467,34 @@
             }
         }
 
-        function startRecording() {
+        let micPermissionGranted = false;
+        async function ensureMicPermission() {
+            if (micPermissionGranted) return true;
+            if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') return true;
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                stream.getTracks().forEach((track) => { try { track.stop(); } catch (_) {} });
+                micPermissionGranted = true;
+                return true;
+            } catch (err) {
+                const name = (err && err.name) || '';
+                if (name === 'NotAllowedError' || name === 'PermissionDeniedError' || name === 'SecurityError') {
+                    alert("Microphone permission is blocked. Click the lock or mic icon in your browser address bar, set Microphone to Allow, and try again.");
+                    return false;
+                }
+                if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+                    alert("No working microphone was detected. Please connect or unmute your microphone and try again.");
+                    return false;
+                }
+                return true;
+            }
+        }
+
+        async function startRecording() {
+            if (recognition) {
+                const ready = await ensureMicPermission();
+                if (!ready) return;
+            }
             isRecording = true;
             document.getElementById('recordBtn').className = "w-full sm:w-auto px-6 py-3.5 bg-red-600 hover:bg-red-500 text-white font-bold rounded-xl shadow-lg shadow-red-600/20 transition flex items-center justify-center gap-2.5 text-sm animate-pulse";
             document.getElementById('recordIcon').className = "fa-solid fa-stop";
