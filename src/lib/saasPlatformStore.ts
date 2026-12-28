@@ -12,6 +12,7 @@ export interface PlanFeatureDefaults {
   whatsapp_alerts_enabled: boolean;
   ai_crm_enabled: boolean;
   fee_collection_enabled: boolean;
+  recorded_lectures_enabled: boolean;
 }
 
 export interface SubscriptionPlanRecord {
@@ -77,6 +78,7 @@ export const DEFAULT_FEATURES: PlanFeatureDefaults = {
   whatsapp_alerts_enabled: true,
   ai_crm_enabled: true,
   fee_collection_enabled: true,
+  recorded_lectures_enabled: true,
 };
 
 const PLANS_JSON_PATH = 'system/saas-plans.json';
@@ -129,6 +131,7 @@ function getSeedPlans(): SubscriptionPlanRecord[] {
         games_library_enabled: false,
         ai_crm_enabled: false,
         fee_collection_enabled: false,
+        recorded_lectures_enabled: false,
       },
       isActive: true,
       sortOrder: 2,
@@ -743,6 +746,7 @@ function mapFeatureFlagsRow(row: Record<string, unknown>): PlanFeatureDefaults {
     whatsapp_alerts_enabled: row.whatsapp_alerts_enabled !== false,
     ai_crm_enabled: row.ai_crm_enabled !== false,
     fee_collection_enabled: row.fee_collection_enabled !== false,
+    recorded_lectures_enabled: row.recorded_lectures_enabled === true,
   };
 }
 
@@ -766,7 +770,7 @@ export async function getAcademyFeatureFlags(
     if (!error && !data) {
       const { data: acad } = await supabaseServer
         .from('academies')
-        .select('games_library_enabled, whatsapp_alerts_enabled')
+        .select('plan, games_library_enabled, whatsapp_alerts_enabled')
         .eq('id', cleanId)
         .maybeSingle();
       if (acad) {
@@ -774,6 +778,7 @@ export async function getAcademyFeatureFlags(
           ...DEFAULT_FEATURES,
           games_library_enabled: acad.games_library_enabled !== false,
           whatsapp_alerts_enabled: acad.whatsapp_alerts_enabled !== false,
+          recorded_lectures_enabled: acad.plan !== 'starter',
         };
       }
     }
@@ -835,6 +840,10 @@ export async function upsertAcademyFeatureFlags(
       typeof patch.fee_collection_enabled === 'boolean'
         ? patch.fee_collection_enabled
         : current.fee_collection_enabled,
+    recorded_lectures_enabled:
+      typeof patch.recorded_lectures_enabled === 'boolean'
+        ? patch.recorded_lectures_enabled
+        : current.recorded_lectures_enabled,
   };
 
   if (isSupabaseServerConfigured) {

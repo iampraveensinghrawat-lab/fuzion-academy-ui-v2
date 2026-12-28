@@ -39,6 +39,7 @@ const FALLBACK_FEATURES: PlanFeatureDefaults = {
   whatsapp_alerts_enabled: true,
   ai_crm_enabled: true,
   fee_collection_enabled: true,
+  recorded_lectures_enabled: false,
 };
 
 interface TenantPortalClientProps {

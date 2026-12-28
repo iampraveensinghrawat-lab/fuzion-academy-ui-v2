@@ -53,7 +53,7 @@ const nextConfig = {
           {
             key: 'Content-Security-Policy',
             value:
-              `default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'${PREVIEW_SCRIPT_SRC}; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' https: data: blob:; connect-src 'self' https://${SUPABASE_HOST} wss://${SUPABASE_HOST} https://generativelanguage.googleapis.com${PREVIEW_CONNECT_SRC}; frame-src 'self' https://${SUPABASE_HOST} https://www.google.com https://maps.google.com${PREVIEW_FRAME_SRC} blob:; frame-ancestors 'self'; object-src 'none'; base-uri 'self'; form-action 'self';`,
+              `default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'${PREVIEW_SCRIPT_SRC}; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' https: data: blob:; connect-src 'self' https://${SUPABASE_HOST} wss://${SUPABASE_HOST} https://generativelanguage.googleapis.com${PREVIEW_CONNECT_SRC}; frame-src 'self' https://${SUPABASE_HOST} https://www.google.com https://maps.google.com https://www.youtube-nocookie.com https://drive.google.com${PREVIEW_FRAME_SRC} blob:; frame-ancestors 'self'; object-src 'none'; base-uri 'self'; form-action 'self';`,
           },
           { key: 'X-Content-Type-Options', value: 'nosniff' },
           { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },

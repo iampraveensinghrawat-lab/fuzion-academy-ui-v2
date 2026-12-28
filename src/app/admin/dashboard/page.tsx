@@ -53,6 +53,7 @@ import {
   Copy,
   Check,
   Video,
+  PlayCircle,
   MessageCircle,
   Lock,
   Unlock,
@@ -75,8 +76,12 @@ import {
 const OnlineClassesModule = dynamic(() => import('@/components/OnlineClassesModule'), {
   ssr: false,
 });
+const StaffRecordedLecturesTab = dynamic(
+  () => import('@/components/lectures/StaffRecordedLecturesTab'),
+  { ssr: false }
+);
 
-type AdminSection = 'overview' | 'teachers' | 'users' | 'lms' | 'fees' | 'expenses' | 'online-classes' | 'notifications' | 'audit';
+type AdminSection = 'overview' | 'teachers' | 'users' | 'lms' | 'fees' | 'expenses' | 'online-classes' | 'recorded-lectures' | 'notifications' | 'audit';
 
 interface CloudNotifItem {
   id: string;
@@ -141,8 +146,10 @@ export default function AdminDashboardPage() {
       setActiveTab('fees');
     } else if (tabParam === 'online-classes' && FEATURE_FLAGS.ONLINE_CLASSES_ENABLED) {
       setActiveTab('online-classes');
+    } else if (tabParam === 'recorded-lectures' && brand.features.recordedLectures) {
+      setActiveTab('recorded-lectures');
     }
-  }, [brand.features.feeCollection]);
+  }, [brand.features.feeCollection, brand.features.recordedLectures]);
   const [roleFilter, setRoleFilter] = useState('All');
   const [searchUser, setSearchUser] = useState('');
   const [isSyncing, setIsSyncing] = useState(false);
@@ -916,6 +923,9 @@ export default function AdminDashboardPage() {
     ...(FEATURE_FLAGS.ONLINE_CLASSES_ENABLED
       ? [{ id: 'online-classes', label: 'Online Classes', icon: Video, pill: 'Live' }]
       : []),
+    ...(brand.features.recordedLectures
+      ? [{ id: 'recorded-lectures', label: 'Recorded Lectures', icon: PlayCircle }]
+      : []),
     { id: 'crm', label: 'AI CRM & Leads', icon: Briefcase, pill: 'CRM' },
     {
       id: 'notifications',
@@ -1125,6 +1135,7 @@ export default function AdminDashboardPage() {
               {activeTab === 'fees' && 'Online Fee Collection & Auto-Receipts'}
               {activeTab === 'expenses' && 'Expense & Profit Tracker'}
               {activeTab === 'online-classes' && 'Online Classes Master Control'}
+              {activeTab === 'recorded-lectures' && 'Recorded Lectures'}
               {activeTab === 'notifications' && 'Notifications & Announcements'}
               {activeTab === 'audit' && 'Security & Audit Trail'}
             </h1>
@@ -2791,6 +2802,11 @@ export default function AdminDashboardPage() {
             students={students}
             teachers={activeTeachers.map((t) => ({ id: t.id, name: t.name, email: t.email }))}
           />
+        )}
+
+        {/* SECTION: RECORDED LECTURES LIBRARY */}
+        {brand.features.recordedLectures && activeTab === 'recorded-lectures' && (
+          <StaffRecordedLecturesTab batches={batches} />
         )}
 
         {/* SECTION: ONLINE FEE COLLECTION & AUTO-RECEIPTS */}

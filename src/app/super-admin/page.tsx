@@ -126,6 +126,7 @@ const DEFAULT_FEATURE_FLAGS: PlanFeatureDefaults = {
   whatsapp_alerts_enabled: true,
   ai_crm_enabled: true,
   fee_collection_enabled: true,
+  recorded_lectures_enabled: true,
 };
 
 const MASTER_FEATURE_ITEMS: Array<{
@@ -177,6 +178,11 @@ const MASTER_FEATURE_ITEMS: Array<{
     key: 'fee_collection_enabled',
     title: 'Online Fee Collection & Auto-Receipts',
     desc: 'Enable center UPI/QR fee collection, UTR verification & downloadable PDF receipts.',
+  },
+  {
+    key: 'recorded_lectures_enabled',
+    title: 'Recorded Video Lectures Library',
+    desc: 'Enable YouTube Unlisted & Google Drive class recordings for absent student catch-up.',
   },
 ];
 

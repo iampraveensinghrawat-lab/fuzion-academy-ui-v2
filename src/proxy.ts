@@ -758,6 +758,7 @@ export async function proxy(req: NextRequest) {
   } else if (
     pathname.startsWith('/api/admin/') ||
     pathname.startsWith('/api/fees/') ||
+    pathname.startsWith('/api/lectures') ||
     pathname.startsWith('/api/super-admin/') ||
     pathname.startsWith('/api/quizzes') ||
     pathname.startsWith('/api/homework') ||

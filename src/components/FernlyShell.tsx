@@ -44,6 +44,7 @@ import {
   ClipboardCheck,
   Copy,
   Video,
+  PlayCircle,
 } from 'lucide-react';
 
 type ShellView = 'tab' | 'quizzes' | 'settings' | 'help';
@@ -835,7 +836,7 @@ export default function FernlyShell({
   };
 
   const navigateToTab = useCallback(
-    (tab: 'dashboard' | 'games' | 'speaking' | 'materials' | 'leaderboard' | 'profile' | 'faculty' | 'online-classes') => {
+    (tab: 'dashboard' | 'games' | 'speaking' | 'materials' | 'leaderboard' | 'profile' | 'faculty' | 'online-classes' | 'recorded-classes') => {
       setShellView('tab');
       setActiveTab(tab);
       setMobileMoreOpen(false);
@@ -890,6 +891,9 @@ export default function FernlyShell({
       ...(FEATURE_FLAGS.ONLINE_CLASSES_ENABLED && brand.features.onlineClasses
         ? [{ id: 'online-classes' as const, label: 'Online Classes', icon: Video, pill: 'Live' }]
         : []),
+      ...(brand.features.recordedLectures
+        ? [{ id: 'recorded-classes' as const, label: 'Recorded Classes', icon: PlayCircle }]
+        : []),
       ...(FEATURE_FLAGS.SPEAKING_LAB_ENABLED && brand.features.aiSpeakingCoach
         ? [{ id: 'speaking' as const, label: 'Speaking Lab', icon: Mic }]
         : []),
@@ -903,6 +907,7 @@ export default function FernlyShell({
       showFacultyPortal,
       brand.features.gamesLibrary,
       brand.features.onlineClasses,
+      brand.features.recordedLectures,
       brand.features.aiSpeakingCoach,
     ]
   );
@@ -915,6 +920,9 @@ export default function FernlyShell({
         : []),
       ...(FEATURE_FLAGS.ONLINE_CLASSES_ENABLED && brand.features.onlineClasses
         ? [{ id: 'online-classes', label: 'Online Classes (Google Meet & Zoom)', category: 'Live', action: () => navigateToTab('online-classes') }]
+        : []),
+      ...(brand.features.recordedLectures
+        ? [{ id: 'recorded-classes', label: 'Recorded Classes & Catch-Up', category: 'Videos', action: () => navigateToTab('recorded-classes') }]
         : []),
       { id: 'quizzes', label: 'Batch Quizzes & Mastery Tests', category: 'Quizzes', action: () => openShellView('quizzes') },
       ...(FEATURE_FLAGS.SPEAKING_LAB_ENABLED && brand.features.aiSpeakingCoach
@@ -933,6 +941,7 @@ export default function FernlyShell({
       showFacultyPortal,
       brand.features.gamesLibrary,
       brand.features.onlineClasses,
+      brand.features.recordedLectures,
       brand.features.aiSpeakingCoach,
       navigateToTab,
       openShellView,
@@ -2502,6 +2511,17 @@ export default function FernlyShell({
                 >
                   <Video className="w-4 h-4" />
                   <span>Online Classes</span>
+                </button>
+              )}
+              {brand.features.recordedLectures && (
+                <button
+                  type="button"
+                  onClick={() => navigateToTab('recorded-classes')}
+                  className="flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold border"
+                  style={{ borderColor: 'var(--fernly-border)' }}
+                >
+                  <PlayCircle className="w-4 h-4" />
+                  <span>Recorded Classes</span>
                 </button>
               )}
               <button

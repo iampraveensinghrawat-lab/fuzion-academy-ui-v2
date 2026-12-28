@@ -21,6 +21,7 @@ const FLAG_KEYS: Array<keyof PlanFeatureDefaults> = [
   'whatsapp_alerts_enabled',
   'ai_crm_enabled',
   'fee_collection_enabled',
+  'recorded_lectures_enabled',
 ];
 
 export async function GET(

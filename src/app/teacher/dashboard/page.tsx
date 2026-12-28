@@ -32,6 +32,7 @@ import {
   ClipboardCheck,
   Sparkles,
   Video,
+  PlayCircle,
   Copy,
 } from 'lucide-react';
 
@@ -64,8 +65,15 @@ const OnlineClassesModule = dynamic(() => import('@/components/OnlineClassesModu
   ssr: false,
   loading: () => <TabLoadingSkeleton />,
 });
+const StaffRecordedLecturesTab = dynamic(
+  () => import('@/components/lectures/StaffRecordedLecturesTab'),
+  {
+    ssr: false,
+    loading: () => <TabLoadingSkeleton />,
+  }
+);
 
-type TeacherSection = 'overview' | 'faculty' | 'online-classes' | 'games' | 'materials' | 'leaderboard';
+type TeacherSection = 'overview' | 'faculty' | 'online-classes' | 'recorded-lectures' | 'games' | 'materials' | 'leaderboard';
 
 interface BatchSummary {
   id: string;
@@ -154,12 +162,14 @@ export default function TeacherDashboardPage() {
   }, [activeTab]);
 
   useEffect(() => {
-    if (!FEATURE_FLAGS.ONLINE_CLASSES_ENABLED || typeof window === 'undefined') return;
+    if (typeof window === 'undefined') return;
     const sectionParam = new URLSearchParams(window.location.search).get('section');
-    if (sectionParam === 'online-classes') {
+    if (FEATURE_FLAGS.ONLINE_CLASSES_ENABLED && sectionParam === 'online-classes') {
       setActiveSection('online-classes');
+    } else if (brand.features.recordedLectures && sectionParam === 'recorded-lectures') {
+      setActiveSection('recorded-lectures');
     }
-  }, []);
+  }, [brand.features.recordedLectures]);
 
   // Fetch live batches, games, PDFs, homework & student engagement metrics for the Teacher Dashboard
   useEffect(() => {
@@ -320,6 +330,9 @@ export default function TeacherDashboardPage() {
     { id: 'faculty', label: 'Class & Records', icon: Users, pill: totalStudents > 0 ? String(totalStudents) : undefined },
     ...(FEATURE_FLAGS.ONLINE_CLASSES_ENABLED
       ? [{ id: 'online-classes', label: 'Online Classes', icon: Video, pill: 'Live' }]
+      : []),
+    ...(brand.features.recordedLectures
+      ? [{ id: 'recorded-lectures', label: 'Recorded Lectures', icon: PlayCircle }]
       : []),
     { id: 'games', label: '200+ Games', icon: Gamepad2, pill: `${allGames.length}+` },
     { id: 'materials', label: 'Study Library', icon: BookOpen, pill: String(allMaterials.length) },
@@ -864,6 +877,9 @@ export default function TeacherDashboardPage() {
               batches={batches}
               students={students}
             />
+          )}
+          {brand.features.recordedLectures && activeSection === 'recorded-lectures' && (
+            <StaffRecordedLecturesTab batches={batches} />
           )}
           {activeSection === 'games' && <GamesHubTab />}
           {activeSection === 'materials' && <MaterialsTab />}

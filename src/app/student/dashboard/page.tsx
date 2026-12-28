@@ -8,7 +8,7 @@ import DashboardTab from '@/components/DashboardTab';
 import { useAppStore } from '@/lib/store';
 import { useAuthStore } from '@/lib/authStore';
 import { FEATURE_FLAGS } from '@/lib/featureFlags';
-import { withAcademyParam } from '@/lib/useTenantBranding';
+import { useTenantBranding, withAcademyParam } from '@/lib/useTenantBranding';
 
 function TabLoadingSkeleton() {
   return (
@@ -46,6 +46,13 @@ const OnlineClassesModule = dynamic(() => import('@/components/OnlineClassesModu
   ssr: false,
   loading: () => <TabLoadingSkeleton />,
 });
+const StudentRecordedClassesTab = dynamic(
+  () => import('@/components/lectures/StudentRecordedClassesTab'),
+  {
+    ssr: false,
+    loading: () => <TabLoadingSkeleton />,
+  }
+);
 const GameModal = dynamic(() => import('@/components/GameModal'), { ssr: false });
 const CertificateModal = dynamic(() => import('@/components/CertificateModal'), { ssr: false });
 
@@ -53,6 +60,7 @@ export default function StudentDashboardPage() {
   const router = useRouter();
   const { activeTab } = useAppStore();
   const { currentUser } = useAuthStore();
+  const brand = useTenantBranding();
   const [authChecked, setAuthChecked] = useState(false);
 
   useEffect(() => {
@@ -123,7 +131,8 @@ export default function StudentDashboardPage() {
     <>
       <FernlyShell>
         {(activeTab === 'dashboard' ||
-          (!FEATURE_FLAGS.SPEAKING_LAB_ENABLED && activeTab === 'speaking')) && (
+          (!FEATURE_FLAGS.SPEAKING_LAB_ENABLED && activeTab === 'speaking') ||
+          (!brand.features.recordedLectures && activeTab === 'recorded-classes')) && (
           <DashboardTab />
         )}
         {activeTab === 'games' && <GamesHubTab />}
@@ -134,6 +143,9 @@ export default function StudentDashboardPage() {
         {activeTab === 'leaderboard' && <LeaderboardTab />}
         {FEATURE_FLAGS.ONLINE_CLASSES_ENABLED && activeTab === 'online-classes' && (
           <OnlineClassesModule mode="student" />
+        )}
+        {brand.features.recordedLectures && activeTab === 'recorded-classes' && (
+          <StudentRecordedClassesTab />
         )}
         {activeTab === 'profile' && <ProfileCertificatesTab />}
       </FernlyShell>
