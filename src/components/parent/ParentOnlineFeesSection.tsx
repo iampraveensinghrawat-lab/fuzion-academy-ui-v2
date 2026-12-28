@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   CheckCircle2,
   Clock,
@@ -317,14 +318,16 @@ export default function ParentOnlineFeesSection({
         </div>
       )}
 
-      {/* Submit UTR Modal */}
-      {submitModalInvoice && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setSubmitModalInvoice(null);
-          }}
-        >
+      {/* Submit UTR Modal (portaled to body above sticky header/sidebar) */}
+      {submitModalInvoice &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[999] flex items-center justify-center bg-black/70 backdrop-blur-xs p-4"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setSubmitModalInvoice(null);
+            }}
+          >
           <form
             onSubmit={handleSubmitUtr}
             className="w-full max-w-md rounded-3xl border p-5 sm:p-6 space-y-4 shadow-xl"
@@ -396,8 +399,9 @@ export default function ParentOnlineFeesSection({
               <span>{submitting ? 'Submitting...' : 'Submit for Verification'}</span>
             </button>
           </form>
-        </div>
-      )}
+        </div>,
+          document.body
+        )}
     </div>
   );
 }

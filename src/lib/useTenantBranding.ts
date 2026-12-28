@@ -319,7 +319,7 @@ const NEUTRAL_LOADING_BRAND: TenantBrand = {
 };
 
 const SAAS_ROOT_DOMAIN = 'shineyourskill.com';
-const RESERVED_SUBDOMAINS = new Set(['www', 'app', 'api', 'admin', 'mail', 'smtp', 'cdn']);
+const RESERVED_SUBDOMAINS = new Set(['www', 'app', 'api', 'admin', 'owner', 'mail', 'smtp', 'cdn']);
 const SUBDOMAIN_SLUG_ALIASES: Record<string, string> = {
   fuzion: 'fuzion-academy',
   wisdom: 'wisdom-academy',

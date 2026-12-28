@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AlertCircle,
   ArrowDownRight,
@@ -1413,19 +1414,21 @@ export default function AdminExpensesTab({ academyName }: AdminExpensesTabProps)
         </div>
       </div>
 
-      {/* F. Slide-Over Add / Edit Expense Drawer */}
-      {drawerOpen && (
-        <div
-          onClick={(e) => {
-            if (e.target === e.currentTarget && !saving && !uploadingReceipt) {
-              setDrawerOpen(false);
-            }
-          }}
-          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex justify-end"
-          role="dialog"
-          aria-modal="true"
-          aria-label={editingExpense ? 'Edit Expense' : 'Add Expense'}
-        >
+      {/* F. Slide-Over Add / Edit Expense Drawer (portaled to body above sticky header/sidebar) */}
+      {drawerOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            onClick={(e) => {
+              if (e.target === e.currentTarget && !saving && !uploadingReceipt) {
+                setDrawerOpen(false);
+              }
+            }}
+            className="fixed inset-0 z-[999] bg-black/55 backdrop-blur-xs flex justify-end"
+            role="dialog"
+            aria-modal="true"
+            aria-label={editingExpense ? 'Edit Expense' : 'Add Expense'}
+          >
           <div
             className="w-full max-w-md h-full border-l shadow-2xl flex flex-col"
             style={{
@@ -1738,8 +1741,9 @@ export default function AdminExpensesTab({ academyName }: AdminExpensesTabProps)
               </button>
             </div>
           </div>
-        </div>
-      )}
+        </div>,
+          document.body
+        )}
     </div>
   );
 }
