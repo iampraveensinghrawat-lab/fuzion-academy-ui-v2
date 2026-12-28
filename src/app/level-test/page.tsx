@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
@@ -18,7 +18,11 @@ import {
   Sparkles,
   Target,
 } from 'lucide-react';
-import { ACADEMY_CONFIG } from '@/lib/academyConfig';
+import {
+  getAcademyInitials,
+  useTenantBranding,
+  withAcademyParam,
+} from '@/lib/useTenantBranding';
 import {
   LEVEL_TEST_GOALS,
   LEVEL_TEST_QUESTIONS,
@@ -33,7 +37,13 @@ type Step = 'intro' | 'quiz' | 'lead' | 'result';
 const OPTION_LETTERS = ['A', 'B', 'C', 'D'] as const;
 
 export default function EnglishLevelTestPage() {
+  const brand = useTenantBranding();
   const [step, setStep] = useState<Step>('intro');
+
+  useEffect(() => {
+    if (typeof document === 'undefined' || !brand.slug || brand.name === 'Learning Portal') return;
+    document.title = `Free English Level Test (CEFR A1–C1) | ${brand.name}`;
+  }, [brand.slug, brand.name]);
   const [questionIndex, setQuestionIndex] = useState(0);
   const [answers, setAnswers] = useState<Record<number, number>>({});
   const [goalId, setGoalId] = useState<LevelTestGoalOption['id']>('spoken');
@@ -156,13 +166,18 @@ export default function EnglishLevelTestPage() {
   };
 
   const whatsappDemoText = encodeURIComponent(
-    `Hi ${ACADEMY_CONFIG.name}! I just completed the Free English Level Test.\n` +
+    `Hi ${brand.name}! I just completed the Free English Level Test.\n` +
       `Name: ${fullName.trim() || 'Student'}\n` +
       `Result: ${result.cefrTitle} (${result.rawScore}/${result.totalQuestions}, ${result.percentage}%)\n` +
       `Recommended Batch: ${result.recommendedBatch} (${result.recommendedCourse})\n` +
       `I would like to book a free demo class!`
   );
-  const whatsappDemoHref = `${ACADEMY_CONFIG.helplineWhatsappUrl}?text=${whatsappDemoText}`;
+  const whatsappDemoHref = brand.whatsappUrl
+    ? `${brand.whatsappUrl}?text=${whatsappDemoText}`
+    : '';
+
+  const homeHref = brand.slug && !brand.isDefault ? `/c/${brand.slug}` : '/';
+  const portalsHref = withAcademyParam('/auth', brand.slug);
 
   return (
     <div
@@ -181,15 +196,24 @@ export default function EnglishLevelTestPage() {
         }}
       >
         <div className="max-w-4xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
-          <Link href="/" className="inline-flex items-center gap-2.5 min-w-0">
-            <img
-              src="/fuzion-logo.jpg"
-              alt={ACADEMY_CONFIG.name}
-              className="w-8 h-8 rounded-lg object-contain bg-white border border-[#E5E4DE] dark:border-[#242C27] p-0.5 shrink-0"
-            />
+          <Link href={homeHref} className="inline-flex items-center gap-2.5 min-w-0">
+            {brand.logoUrl ? (
+              <img
+                src={brand.logoUrl}
+                alt={brand.name}
+                className="w-8 h-8 rounded-lg object-contain bg-white border border-[#E5E4DE] dark:border-[#242C27] p-0.5 shrink-0"
+              />
+            ) : (
+              <div
+                className="w-8 h-8 rounded-lg flex items-center justify-center font-extrabold text-xs text-white shrink-0"
+                style={{ backgroundColor: brand.primaryHex || '#0F5132' }}
+              >
+                {getAcademyInitials(brand.name)}
+              </div>
+            )}
             <div className="min-w-0">
               <span className="text-sm sm:text-base font-bold tracking-tight block leading-tight truncate">
-                {ACADEMY_CONFIG.name}
+                {brand.name}
               </span>
               <span
                 className="text-[10px] font-medium block truncate"
@@ -201,7 +225,7 @@ export default function EnglishLevelTestPage() {
           </Link>
 
           <Link
-            href="/auth"
+            href={portalsHref}
             className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border text-xs font-semibold hover:opacity-85 transition-opacity shrink-0"
             style={{
               backgroundColor: 'var(--fernly-surface, #FFFFFF)',
@@ -725,15 +749,17 @@ export default function EnglishLevelTestPage() {
                   </div>
 
                   <div className="space-y-2.5 pt-2">
-                    <a
-                      href={whatsappDemoHref}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-full text-xs sm:text-sm font-bold text-white bg-emerald-600 hover:bg-emerald-700 transition-colors"
-                    >
-                      <MessageCircle className="w-4 h-4" />
-                      <span>Book Free Demo on WhatsApp</span>
-                    </a>
+                    {whatsappDemoHref && (
+                      <a
+                        href={whatsappDemoHref}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-full text-xs sm:text-sm font-bold text-white bg-emerald-600 hover:bg-emerald-700 transition-colors"
+                      >
+                        <MessageCircle className="w-4 h-4" />
+                        <span>Book Free Demo on WhatsApp</span>
+                      </a>
+                    )}
                     <div className="grid grid-cols-2 gap-2">
                       <Link
                         href="/auth/student/signup"
