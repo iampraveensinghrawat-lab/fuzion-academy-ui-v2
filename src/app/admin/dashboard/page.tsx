@@ -17,6 +17,7 @@ import FacultyPortalTab from '@/components/FacultyPortalTab';
 import QuotaAndBroadcastBanner from '@/components/admin/QuotaAndBroadcastBanner';
 import AdminBrandingCard from '@/components/admin/AdminBrandingCard';
 import AdminFeesTab from '@/components/admin/AdminFeesTab';
+import AdminExpensesTab from '@/components/admin/AdminExpensesTab';
 import ImpersonationBanner from '@/components/admin/ImpersonationBanner';
 import {
   LayoutDashboard,
@@ -60,6 +61,7 @@ import {
   Building2,
   MapPin,
   Phone,
+  TrendingUp,
 } from 'lucide-react';
 import {
   CourseDurationMonths,
@@ -74,7 +76,7 @@ const OnlineClassesModule = dynamic(() => import('@/components/OnlineClassesModu
   ssr: false,
 });
 
-type AdminSection = 'overview' | 'teachers' | 'users' | 'lms' | 'fees' | 'online-classes' | 'notifications' | 'audit';
+type AdminSection = 'overview' | 'teachers' | 'users' | 'lms' | 'fees' | 'expenses' | 'online-classes' | 'notifications' | 'audit';
 
 interface CloudNotifItem {
   id: string;
@@ -123,12 +125,24 @@ export default function AdminDashboardPage() {
   const [activeTab, setActiveTab] = useState<AdminSection>('overview');
 
   useEffect(() => {
-    if (!FEATURE_FLAGS.ONLINE_CLASSES_ENABLED || typeof window === 'undefined') return;
+    if (typeof window === 'undefined') return;
     const tabParam = new URLSearchParams(window.location.search).get('tab');
-    if (tabParam === 'online-classes') {
+    if (
+      tabParam === 'overview' ||
+      tabParam === 'teachers' ||
+      tabParam === 'users' ||
+      tabParam === 'lms' ||
+      tabParam === 'expenses' ||
+      tabParam === 'notifications' ||
+      tabParam === 'audit'
+    ) {
+      setActiveTab(tabParam);
+    } else if (tabParam === 'fees' && brand.features.feeCollection) {
+      setActiveTab('fees');
+    } else if (tabParam === 'online-classes' && FEATURE_FLAGS.ONLINE_CLASSES_ENABLED) {
       setActiveTab('online-classes');
     }
-  }, []);
+  }, [brand.features.feeCollection]);
   const [roleFilter, setRoleFilter] = useState('All');
   const [searchUser, setSearchUser] = useState('');
   const [isSyncing, setIsSyncing] = useState(false);
@@ -898,6 +912,7 @@ export default function AdminDashboardPage() {
     ...(brand.features.feeCollection
       ? [{ id: 'fees', label: 'Fees & Receipts', icon: IndianRupee }]
       : []),
+    { id: 'expenses', label: 'Expense & Profit', icon: TrendingUp },
     ...(FEATURE_FLAGS.ONLINE_CLASSES_ENABLED
       ? [{ id: 'online-classes', label: 'Online Classes', icon: Video, pill: 'Live' }]
       : []),
@@ -1108,6 +1123,7 @@ export default function AdminDashboardPage() {
               {activeTab === 'users' && 'Users & Role Control'}
               {activeTab === 'lms' && 'LMS & Curriculum Control'}
               {activeTab === 'fees' && 'Online Fee Collection & Auto-Receipts'}
+              {activeTab === 'expenses' && 'Expense & Profit Tracker'}
               {activeTab === 'online-classes' && 'Online Classes Master Control'}
               {activeTab === 'notifications' && 'Notifications & Announcements'}
               {activeTab === 'audit' && 'Security & Audit Trail'}
@@ -2784,6 +2800,11 @@ export default function AdminDashboardPage() {
             batches={batches}
             onDataChanged={syncAllUsers}
           />
+        )}
+
+        {/* SECTION: EXPENSE & PROFIT TRACKER */}
+        {activeTab === 'expenses' && (
+          <AdminExpensesTab academyName={brand.name} />
         )}
 
         {/* SECTION 5: NOTIFICATIONS & ANNOUNCEMENTS CONTROL */}
