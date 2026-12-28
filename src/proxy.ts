@@ -756,6 +756,9 @@ export async function proxy(req: NextRequest) {
   ) {
     tier = 'auth';
   } else if (
+    pathname.startsWith('/api/admin/') ||
+    pathname.startsWith('/api/fees/') ||
+    pathname.startsWith('/api/super-admin/') ||
     pathname.startsWith('/api/quizzes') ||
     pathname.startsWith('/api/homework') ||
     pathname.startsWith('/api/speaking-evaluate') ||
