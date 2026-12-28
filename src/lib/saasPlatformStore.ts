@@ -11,6 +11,7 @@ export interface PlanFeatureDefaults {
   admissions_test_enabled: boolean;
   whatsapp_alerts_enabled: boolean;
   ai_crm_enabled: boolean;
+  fee_collection_enabled: boolean;
 }
 
 export interface SubscriptionPlanRecord {
@@ -75,6 +76,7 @@ export const DEFAULT_FEATURES: PlanFeatureDefaults = {
   admissions_test_enabled: true,
   whatsapp_alerts_enabled: true,
   ai_crm_enabled: true,
+  fee_collection_enabled: true,
 };
 
 const PLANS_JSON_PATH = 'system/saas-plans.json';
@@ -126,6 +128,7 @@ function getSeedPlans(): SubscriptionPlanRecord[] {
         ai_speaking_coach_enabled: false,
         games_library_enabled: false,
         ai_crm_enabled: false,
+        fee_collection_enabled: false,
       },
       isActive: true,
       sortOrder: 2,
@@ -739,6 +742,7 @@ function mapFeatureFlagsRow(row: Record<string, unknown>): PlanFeatureDefaults {
     admissions_test_enabled: row.admissions_test_enabled !== false,
     whatsapp_alerts_enabled: row.whatsapp_alerts_enabled !== false,
     ai_crm_enabled: row.ai_crm_enabled !== false,
+    fee_collection_enabled: row.fee_collection_enabled !== false,
   };
 }
 
@@ -827,6 +831,10 @@ export async function upsertAcademyFeatureFlags(
       typeof patch.ai_crm_enabled === 'boolean'
         ? patch.ai_crm_enabled
         : current.ai_crm_enabled,
+    fee_collection_enabled:
+      typeof patch.fee_collection_enabled === 'boolean'
+        ? patch.fee_collection_enabled
+        : current.fee_collection_enabled,
   };
 
   if (isSupabaseServerConfigured) {

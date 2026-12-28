@@ -38,6 +38,7 @@ const FALLBACK_FEATURES: PlanFeatureDefaults = {
   admissions_test_enabled: true,
   whatsapp_alerts_enabled: true,
   ai_crm_enabled: true,
+  fee_collection_enabled: true,
 };
 
 interface TenantPortalClientProps {

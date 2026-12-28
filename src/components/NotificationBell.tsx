@@ -187,6 +187,7 @@ export default function NotificationBell() {
   const [roleStudents, setRoleStudents] = useState<RoleAlertStudentRow[]>([]);
   const [pendingFacultyCount, setPendingFacultyCount] = useState(0);
   const [pendingLinkCount, setPendingLinkCount] = useState(0);
+  const [pendingFeeVerifyCount, setPendingFeeVerifyCount] = useState(0);
   const [parentChildren, setParentChildren] = useState<RoleAlertChildRow[]>([]);
   const [academyUsage, setAcademyUsage] = useState<{
     studentCount: number;
@@ -554,6 +555,19 @@ export default function NotificationBell() {
           });
         })
         .catch(() => {});
+
+      if (brand.features.feeCollection) {
+        fetch('/api/fees/payments?status=pending_verification', {
+          cache: 'no-store',
+          credentials: 'include',
+        })
+          .then((res) => (res.ok ? res.json() : null))
+          .then((data) => {
+            if (!active || !Array.isArray(data?.payments)) return;
+            setPendingFeeVerifyCount(data.payments.length);
+          })
+          .catch(() => {});
+      }
     }
 
     if (isParent) {
@@ -594,7 +608,7 @@ export default function NotificationBell() {
     return () => {
       active = false;
     };
-  }, [isAdmin, isTeacher, isParent, isOpen, brand.features.onlineClasses]);
+  }, [isAdmin, isTeacher, isParent, isOpen, brand.features.onlineClasses, brand.features.feeCollection]);
 
   const readSet = useMemo(() => new Set(readIds), [readIds]);
 
@@ -762,6 +776,19 @@ export default function NotificationBell() {
           createdAt: 'Parents',
           read: readSet.has(id),
           category: 'parent_link',
+        });
+      }
+      if (isRolePrefOn('overdueFees') && pendingFeeVerifyCount > 0) {
+        const id = `admin-upi-verify-${pendingFeeVerifyCount}`;
+        items.push({
+          id,
+          title: `${pendingFeeVerifyCount} UPI Payment${pendingFeeVerifyCount > 1 ? 's' : ''} Awaiting Verification`,
+          message: 'Parents/students submitted UTR payment proof. Verify to auto-issue PDF receipts.',
+          mode: 'online',
+          timing: 'Open Fees & Receipts',
+          createdAt: 'UPI Proof',
+          read: readSet.has(id),
+          category: 'fee',
         });
       }
       if (isRolePrefOn('overdueFees')) {
@@ -1007,6 +1034,7 @@ export default function NotificationBell() {
     roleStudents,
     pendingFacultyCount,
     pendingLinkCount,
+    pendingFeeVerifyCount,
     parentChildren,
     academyUsage,
     studentPrefs.sessionReminders,

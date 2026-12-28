@@ -34,6 +34,7 @@ export interface TenantFeatures {
   admissionsTest: boolean;
   whatsappAlerts: boolean;
   aiCrm: boolean;
+  feeCollection: boolean;
 }
 
 export const DEFAULT_TENANT_FEATURES: TenantFeatures = {
@@ -45,6 +46,7 @@ export const DEFAULT_TENANT_FEATURES: TenantFeatures = {
   admissionsTest: true,
   whatsappAlerts: true,
   aiCrm: true,
+  feeCollection: true,
 };
 
 export interface TenantBrand {
@@ -173,6 +175,7 @@ function mapFeatures(
         ? rawFeatures.whatsapp_alerts_enabled
         : profile.whatsappAlertsEnabled !== false,
     aiCrm: rawFeatures?.ai_crm_enabled !== false,
+    feeCollection: rawFeatures?.fee_collection_enabled !== false,
   };
 }
 

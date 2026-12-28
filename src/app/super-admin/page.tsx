@@ -125,6 +125,7 @@ const DEFAULT_FEATURE_FLAGS: PlanFeatureDefaults = {
   admissions_test_enabled: true,
   whatsapp_alerts_enabled: true,
   ai_crm_enabled: true,
+  fee_collection_enabled: true,
 };
 
 const MASTER_FEATURE_ITEMS: Array<{
@@ -171,6 +172,11 @@ const MASTER_FEATURE_ITEMS: Array<{
     key: 'ai_crm_enabled',
     title: 'AI CRM & Lead Capture',
     desc: 'Enable lead management & WhatsApp CRM workflows.',
+  },
+  {
+    key: 'fee_collection_enabled',
+    title: 'Online Fee Collection & Auto-Receipts',
+    desc: 'Enable center UPI/QR fee collection, UTR verification & downloadable PDF receipts.',
   },
 ];
 

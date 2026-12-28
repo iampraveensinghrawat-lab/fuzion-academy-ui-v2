@@ -16,6 +16,7 @@ import FernlyShell, {
 import FacultyPortalTab from '@/components/FacultyPortalTab';
 import QuotaAndBroadcastBanner from '@/components/admin/QuotaAndBroadcastBanner';
 import AdminBrandingCard from '@/components/admin/AdminBrandingCard';
+import AdminFeesTab from '@/components/admin/AdminFeesTab';
 import ImpersonationBanner from '@/components/admin/ImpersonationBanner';
 import {
   LayoutDashboard,
@@ -73,7 +74,7 @@ const OnlineClassesModule = dynamic(() => import('@/components/OnlineClassesModu
   ssr: false,
 });
 
-type AdminSection = 'overview' | 'teachers' | 'users' | 'lms' | 'online-classes' | 'notifications' | 'audit';
+type AdminSection = 'overview' | 'teachers' | 'users' | 'lms' | 'fees' | 'online-classes' | 'notifications' | 'audit';
 
 interface CloudNotifItem {
   id: string;
@@ -894,6 +895,9 @@ export default function AdminDashboardPage() {
     },
     { id: 'users', label: 'Users & Roles', icon: Users, pill: syncedAccounts.length },
     { id: 'lms', label: 'LMS & Content', icon: SlidersHorizontal },
+    ...(brand.features.feeCollection
+      ? [{ id: 'fees', label: 'Fees & Receipts', icon: IndianRupee }]
+      : []),
     ...(FEATURE_FLAGS.ONLINE_CLASSES_ENABLED
       ? [{ id: 'online-classes', label: 'Online Classes', icon: Video, pill: 'Live' }]
       : []),
@@ -1103,6 +1107,7 @@ export default function AdminDashboardPage() {
               {activeTab === 'teachers' && 'Faculty & Approvals'}
               {activeTab === 'users' && 'Users & Role Control'}
               {activeTab === 'lms' && 'LMS & Curriculum Control'}
+              {activeTab === 'fees' && 'Online Fee Collection & Auto-Receipts'}
               {activeTab === 'online-classes' && 'Online Classes Master Control'}
               {activeTab === 'notifications' && 'Notifications & Announcements'}
               {activeTab === 'audit' && 'Security & Audit Trail'}
@@ -2769,6 +2774,15 @@ export default function AdminDashboardPage() {
             batches={batches}
             students={students}
             teachers={activeTeachers.map((t) => ({ id: t.id, name: t.name, email: t.email }))}
+          />
+        )}
+
+        {/* SECTION: ONLINE FEE COLLECTION & AUTO-RECEIPTS */}
+        {activeTab === 'fees' && brand.features.feeCollection && (
+          <AdminFeesTab
+            students={students}
+            batches={batches}
+            onDataChanged={syncAllUsers}
           />
         )}
 

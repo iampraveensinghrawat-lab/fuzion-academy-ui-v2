@@ -21,6 +21,8 @@ import {
   Minimize2,
 } from 'lucide-react';
 import { getAcademyInitials, useTenantBranding } from '@/lib/useTenantBranding';
+import { getAcademyCodePrefix } from '@/lib/academyUserIds';
+import { downloadFeeReceiptPdf } from '@/lib/feeReceiptPdf';
 import { FeePaymentRecord } from '@/lib/store';
 import { useModalEscape } from '@/lib/useModalEscape';
 
@@ -52,16 +54,21 @@ export interface FeeReceiptModalProps {
   overallFeeStatus?: 'Paid' | 'Unpaid' | 'Partial';
 }
 
-export function formatReceiptNumber(record: FeeReceiptRecord, studentCode?: string): string {
+export function formatReceiptNumber(
+  record: FeeReceiptRecord,
+  studentCode?: string,
+  academyName?: string
+): string {
   if (record.receiptNumber?.trim()) {
     return record.receiptNumber.trim().toUpperCase();
   }
+  const prefix = getAcademyCodePrefix(academyName || 'Academy');
   const cleanId = (record.id || '').replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
   const suffix = (cleanId.slice(-6) || '000001').padStart(4, '0');
   const codePart = studentCode
     ? studentCode.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(-4)
-    : 'FA';
-  return `FA-RCP-${codePart}-${suffix}`;
+    : prefix;
+  return `${prefix}-RCP-${codePart}-${suffix}`;
 }
 
 function parseNumericAmount(amount: string): number | null {
@@ -208,6 +215,7 @@ export default function FeeReceiptModal({
   overallFeeStatus,
 }: FeeReceiptModalProps) {
   const [upiCopied, setUpiCopied] = useState(false);
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
   const brand = useTenantBranding();
   const activeUpiId = brand.upiId || '';
   const activePayee = brand.upiPayee || brand.name;
@@ -222,8 +230,8 @@ export default function FeeReceiptModal({
   }, [receipt?.id, isOpen]);
 
   const receiptNumber = useMemo(
-    () => (receipt ? formatReceiptNumber(receipt, student.studentCode) : ''),
-    [receipt, student.studentCode]
+    () => (receipt ? formatReceiptNumber(receipt, student.studentCode, brand.name) : ''),
+    [receipt, student.studentCode, brand.name]
   );
 
   const upiHref = useMemo(() => {
@@ -265,6 +273,36 @@ export default function FeeReceiptModal({
 
   const handlePrint = () => {
     window.print();
+  };
+
+  const handleDownloadPdf = async () => {
+    if (downloadingPdf) return;
+    setDownloadingPdf(true);
+    try {
+      await downloadFeeReceiptPdf({
+        receiptNumber,
+        title: receipt.title,
+        amountDisplay: displayAmount,
+        amountWords,
+        date: receipt.date,
+        method: receipt.method || 'UPI',
+        status: statusMeta.label,
+        studentName: student.name,
+        studentCode: student.studentCode,
+        batch: student.batch,
+        studentEmail: student.email,
+        studentMobile: student.mobile,
+        academyName: brand.name,
+        academyTagline: brand.tagline,
+        academyLocation: brand.location,
+        academyHelpline: brand.helpline,
+        founderName: brand.founderName,
+        primaryHex: brand.primaryHex,
+        logoUrl: brand.logoUrl,
+      });
+    } finally {
+      setDownloadingPdf(false);
+    }
   };
 
   const modalContent = (
@@ -402,12 +440,24 @@ export default function FeeReceiptModal({
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
+              onClick={handleDownloadPdf}
+              disabled={downloadingPdf}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-bold fy-btn-accent shadow-xs cursor-pointer disabled:opacity-60"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>{downloadingPdf ? 'Generating...' : 'Download PDF'}</span>
+            </button>
+            <button
+              type="button"
               onClick={handlePrint}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-bold fy-btn-accent shadow-xs cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-full border text-xs font-bold cursor-pointer hover:opacity-85"
+              style={{
+                backgroundColor: 'var(--fernly-canvas)',
+                borderColor: 'var(--fernly-border)',
+              }}
             >
               <Printer className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Download / Print Receipt (PDF)</span>
-              <span className="sm:hidden">PDF</span>
+              <span className="hidden sm:inline">Print</span>
             </button>
             <button
               type="button"

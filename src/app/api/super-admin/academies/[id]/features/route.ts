@@ -20,6 +20,7 @@ const FLAG_KEYS: Array<keyof PlanFeatureDefaults> = [
   'admissions_test_enabled',
   'whatsapp_alerts_enabled',
   'ai_crm_enabled',
+  'fee_collection_enabled',
 ];
 
 export async function GET(

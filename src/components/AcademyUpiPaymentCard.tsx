@@ -4,14 +4,12 @@ import React, { useMemo, useState } from 'react';
 import Image from 'next/image';
 import { Check, Copy, Download, Maximize2, Minimize2, Smartphone } from 'lucide-react';
 import { useTenantBranding } from '@/lib/useTenantBranding';
-
-export const ACADEMY_UPI_ID = (process.env.NEXT_PUBLIC_ACADEMY_UPI_ID || 'praveenthedaddy@ybl').trim();
-export const ACADEMY_UPI_PAYEE = 'Praveen Singh Rawat';
-export const ACADEMY_UPI_QR_PATH = '/upi-qr.jpg';
+import { buildUpiPaymentUri } from '@/lib/feeStore';
 
 export interface AcademyUpiPaymentCardProps {
   studentName?: string;
   studentCode?: string;
+  amountInr?: number | null;
   feeStatus?: 'Paid' | 'Unpaid' | 'Partial';
   compact?: boolean;
 }
@@ -19,6 +17,7 @@ export interface AcademyUpiPaymentCardProps {
 export default function AcademyUpiPaymentCard({
   studentName,
   studentCode,
+  amountInr,
   feeStatus,
   compact = false,
 }: AcademyUpiPaymentCardProps) {
@@ -33,16 +32,17 @@ export default function AcademyUpiPaymentCard({
 
   const upiHref = useMemo(() => {
     if (!activeUpiId) return '';
-    const params = new URLSearchParams();
-    params.set('pa', activeUpiId);
-    params.set('pn', activePayee);
     const noteParts = ['Fee'];
     if (studentCode) noteParts.push(studentCode);
     else if (studentName) noteParts.push(studentName);
-    params.set('tn', noteParts.join(' ').slice(0, 50));
-    params.set('cu', 'INR');
-    return `upi://pay?${params.toString()}`;
-  }, [activeUpiId, activePayee, studentCode, studentName]);
+    return buildUpiPaymentUri({
+      upiId: activeUpiId,
+      payeeName: activePayee,
+      amountInr: !isPaid ? amountInr : null,
+      note: noteParts.join(' '),
+      currency: brand.currency || 'INR',
+    });
+  }, [activeUpiId, activePayee, amountInr, isPaid, studentCode, studentName, brand.currency]);
 
   const handleCopy = () => {
     if (!activeUpiId) return;
@@ -55,7 +55,7 @@ export default function AcademyUpiPaymentCard({
       .catch(() => {});
   };
 
-  if (!activeUpiId) return null;
+  if (!brand.features.feeCollection || !activeUpiId) return null;
 
   return (
     <div

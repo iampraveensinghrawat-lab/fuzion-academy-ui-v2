@@ -18,6 +18,7 @@ import ProfilePhotoPicker from '@/components/ProfilePhotoPicker';
 import CertificateModal from '@/components/CertificateModal';
 import FeeReceiptModal from '@/components/FeeReceiptModal';
 import AcademyUpiPaymentCard from '@/components/AcademyUpiPaymentCard';
+import ParentOnlineFeesSection from '@/components/parent/ParentOnlineFeesSection';
 import {
   LayoutDashboard,
   Award,
@@ -1534,6 +1535,13 @@ export default function ParentDashboardPage() {
                       studentName={activeChild.name}
                       studentCode={activeChild.studentCode}
                       feeStatus={activeChild.feeStatus}
+                    />
+
+                    <ParentOnlineFeesSection
+                      studentId={activeChild.id}
+                      studentName={activeChild.name}
+                      studentCode={activeChild.studentCode}
+                      batch={activeChild.batch}
                     />
 
                     {filteredFeeHistory.length === 0 ? (
