@@ -15,9 +15,11 @@ import {
   Loader2,
   MessageCircle,
   Moon,
+  MousePointerClick,
   Pause,
   Play,
   PlayCircle,
+  Search,
   ShieldCheck,
   Sun,
   TrendingUp,
@@ -38,15 +40,39 @@ const FILM_DURATION = 24.0;
 const FRAME_COUNT = 144;
 const frameUrl = (index0: number) =>
   `/story/frames/f_${String(index0 + 1).padStart(3, '0')}.webp`;
+const SEARCH_QUERY = 'coaching ERP and LMS with speaking games';
+
+const PROBLEM_BUBBLES = [
+  {
+    text: 'Parents keep asking for fee receipts...',
+    inStart: 0.92,
+    inEnd: 1.12,
+    offsetClass: 'ml-0',
+  },
+  {
+    text: 'Students forget speaking practice after class...',
+    inStart: 1.18,
+    inEnd: 1.38,
+    offsetClass: 'sm:ml-6',
+  },
+  {
+    text: "Where did yesterday's demo leads go?",
+    inStart: 1.44,
+    inEnd: 1.64,
+    offsetClass: 'sm:ml-12',
+  },
+] as const;
+
 const CAMERA_KEYFRAMES: Array<[number, number, number]> = [
   [0.0, 0.25, 1.0], // Act I Hero: exhausted owner staring at ringing phone
-  [0.65, 3.2, 1.01], // Hero hold
-  [1.25, 7.6, 1.03], // Act II Problem: flipping paper registers
-  [1.8, 12.8, 1.02], // Problem hold: overwhelmed, fee slips & calculator
-  [2.35, 15.8, 1.01], // Act III Solution begins: picks up phone
-  [2.95, 18.6, 1.01], // Smile + emerald/gold glow in glasses
-  [3.6, 21.1, 1.0], // Glowing emerald-gold wave sweeps across!
-  [4.2, 23.1, 1.0], // Act IV Transformation: calm smiling owner, tablet & wall tiles
+  [0.68, 3.3, 1.01], // Hero hold
+  [1.22, 7.6, 1.03], // Act II Problem: flipping paper registers
+  [1.82, 12.8, 1.02], // Problem hold: overwhelmed, fee slips & calculator
+  [2.12, 15.6, 1.01], // Act III Search begins: picks up phone
+  [2.58, 18.6, 1.01], // Looks down at glowing green/gold screen & clicks Shine Your Skill
+  [2.85, 21.1, 1.0], // Glowing emerald-gold wave sweeps across!
+  [3.95, 22.8, 1.0], // 5 Connected Portals showcase
+  [4.32, 23.25, 1.0], // Act IV Transformation: calm smiling owner, tablet & wall tiles
   [4.75, 23.75, 1.0], // Hold calm smiling owner
   [5.2, 23.92, 1.02], // Act V Your Turn finale
 ];
@@ -88,48 +114,48 @@ function windowAlpha(s: number, inStart: number, inEnd: number, outStart: number
 
 const STORY_ACTS = [
   { id: 'hero', label: 'Hero', targetS: 0.2 },
-  { id: 'problem', label: 'The Problem', targetS: 1.45 },
-  { id: 'solution', label: 'The Solution', targetS: 2.85 },
-  { id: 'transformation', label: 'Transformation', targetS: 4.25 },
+  { id: 'problem', label: 'The Problem', targetS: 1.72 },
+  { id: 'solution', label: 'The Solution', targetS: 2.9 },
+  { id: 'transformation', label: 'Transformation', targetS: 4.35 },
   { id: 'your-turn', label: 'Your Turn', targetS: 5.0 },
 ] as const;
 
 const SOLUTION_STEPS = [
   {
-    start: 2.05,
-    end: 2.48,
+    start: 2.75,
+    end: 3.0,
     badge: 'Student Portal • 200+ Games',
     color: '#D6284F',
     title: 'Practice English at home with 200+ games.',
     desc: 'Students unlock interactive speaking games, 120+ PDFs, XP streaks, leaderboards & catch-up video lectures under your own brand logo.',
   },
   {
-    start: 2.48,
-    end: 2.85,
+    start: 3.0,
+    end: 3.24,
     badge: 'Teacher Portal • Zero-Prep',
     color: '#0D9488',
     title: 'Zero-prep classroom games that double engagement.',
     desc: 'Faculty walk into class ready — launch live speaking games, mark attendance, assign homework & approve certificates in one tap.',
   },
   {
-    start: 2.85,
-    end: 3.18,
+    start: 3.24,
+    end: 3.49,
     badge: 'Parent Portal • Trust & Fees',
     color: '#E11D48',
     title: 'Parents track growth & pay fees via UPI.',
     desc: 'Read-only child progress, attendance alerts, 5-day early fee reminders, 0% commission UPI QR & instant PDF receipts.',
   },
   {
-    start: 3.18,
-    end: 3.5,
+    start: 3.49,
+    end: 3.74,
     badge: 'Admin Portal • Full Control',
     color: '#2563EB',
     title: 'Control batches, branding & real net profit.',
     desc: 'White-label your logo & colors, verify UTR payments, track operating expenses, import recurring bills & view monthly profit.',
   },
   {
-    start: 3.5,
-    end: 3.88,
+    start: 3.74,
+    end: 3.98,
     badge: 'Counsellor Portal • WhatsApp CRM',
     color: '#16A34A',
     title: 'Capture leads & follow up on WhatsApp.',
@@ -442,7 +468,7 @@ export default function ShineYourSkillStoryLanding() {
       if (autoPlayingRef.current) {
         const el = trackRef.current;
         if (el) {
-          const nextS = sGoalRef.current + (dt / 1000) * (5.2 / 20);
+          const nextS = sGoalRef.current + (dt / 1000) * (5.2 / 24);
           if (nextS >= 5.2) {
             sGoalRef.current = 5.2;
             stopAutoPlay();
@@ -569,17 +595,26 @@ export default function ShineYourSkillStoryLanding() {
   };
 
   const film = sampleFilm(s);
-  const heroAlpha = windowAlpha(s, -0.5, 0.0, 0.65, 1.0);
-  const problemAlpha = windowAlpha(s, 0.9, 1.25, 1.75, 2.08);
-  const solutionHeaderAlpha = windowAlpha(s, 1.98, 2.2, 3.68, 3.92);
-  const transformAlpha = windowAlpha(s, 3.85, 4.15, 4.6, 4.82);
+  const heroAlpha = windowAlpha(s, -0.5, 0.0, 0.65, 0.94);
+  const problemAlpha = windowAlpha(s, 0.85, 1.08, 1.85, 2.08);
+  const searchAlpha = windowAlpha(s, 2.02, 2.16, 2.66, 2.82);
+  const searchTypedRatio = clamp01((s - 2.08) / 0.34);
+  const typedText = SEARCH_QUERY.slice(
+    0,
+    Math.round(searchTypedRatio * SEARCH_QUERY.length)
+  );
+  const searchResultAlpha = clamp01((s - 2.4) / 0.14);
+  const searchClickPhase = clamp01((s - 2.57) / 0.16);
+  const isResultClicked = s >= 2.58;
+  const solutionHeaderAlpha = windowAlpha(s, 2.72, 2.9, 3.8, 4.02);
+  const transformAlpha = windowAlpha(s, 3.95, 4.2, 4.6, 4.82);
   const finaleAlpha = clamp01((s - 4.72) / 0.28);
   const isNightHeader = inStory;
 
   const activeSolutionStep =
     SOLUTION_STEPS.find((st) => s >= st.start && s < st.end) || null;
   const activeActIdx =
-    s < 0.95 ? 0 : s < 2.0 ? 1 : s < 3.85 ? 2 : s < 4.72 ? 3 : 4;
+    s < 0.88 ? 0 : s < 2.02 ? 1 : s < 3.95 ? 2 : s < 4.72 ? 3 : 4;
   const activePortal =
     SHOWCASE_PORTALS.find((p) => p.id === showcaseTab) || SHOWCASE_PORTALS[0];
 
@@ -648,7 +683,7 @@ export default function ShineYourSkillStoryLanding() {
       <section
         ref={trackRef}
         id="story"
-        className="relative h-[580vh] w-full bg-[#0F1420]"
+        className="relative h-[650vh] w-full bg-[#0F1420]"
         aria-label="Shine Your Skill 5-Act Coaching Story"
       >
         <div className="sticky top-0 h-[100svh] w-full overflow-hidden">
@@ -691,7 +726,7 @@ export default function ShineYourSkillStoryLanding() {
             style={{
               background:
                 'linear-gradient(90deg, rgba(11,15,25,0.88) 0%, rgba(11,15,25,0.62) 38%, rgba(11,15,25,0.14) 68%, rgba(11,15,25,0.34) 100%)',
-              opacity: Math.max(heroAlpha, problemAlpha) * 0.96,
+              opacity: Math.max(heroAlpha, problemAlpha, searchAlpha) * 0.96,
             }}
           />
           <div
@@ -774,53 +809,170 @@ export default function ShineYourSkillStoryLanding() {
             </div>
           </div>
 
-          {/* ACT II — THE PROBLEM */}
+          {/* ACT II — THE PROBLEM (3 staggered Liquid Glass thought bubbles in open left space) */}
           <div
             className="absolute inset-0 flex flex-col justify-center px-5 sm:px-10 lg:px-16 pt-16 pointer-events-none"
             style={{
               opacity: problemAlpha,
-              transform: `translate3d(0, ${(1 - problemAlpha) * 24}px, 0)`,
+              transform: `translate3d(0, ${(1 - problemAlpha) * 18}px, 0)`,
             }}
           >
-            <div className="max-w-2xl space-y-5">
-              <p className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.2em] text-rose-400">
-                <span className="w-6 h-px bg-rose-400" />
-                II. The Problem
+            <div className="max-w-lg space-y-5">
+              <div className="space-y-2">
+                <p className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.2em] text-rose-400">
+                  <span className="w-6 h-px bg-rose-400" />
+                  II. The Problem
+                </p>
+
+                <h2
+                  className="text-3xl sm:text-5xl font-semibold leading-[1.06] text-[#FBF7F0]"
+                  style={{ fontFamily: 'var(--font-playfair), Georgia, serif' }}
+                >
+                  Running everything{' '}
+                  <span className="italic font-normal text-rose-400">
+                    single-handedly.
+                  </span>
+                </h2>
+              </div>
+
+              {/* Liquid Glass Thought Bubbles fading in one by one */}
+              <div className="space-y-3.5 pt-1">
+                {PROBLEM_BUBBLES.map((bubble, idx) => {
+                  const bAlpha = windowAlpha(
+                    s,
+                    bubble.inStart,
+                    bubble.inEnd,
+                    1.86,
+                    2.06
+                  );
+                  return (
+                    <div
+                      key={bubble.text}
+                      className={`relative max-w-sm ${bubble.offsetClass}`}
+                      style={{
+                        opacity: bAlpha,
+                        transform: `translate3d(${(1 - bAlpha) * -14}px, ${(1 - bAlpha) * 16}px, 0) scale(${0.96 + bAlpha * 0.04})`,
+                      }}
+                    >
+                      <div className="rounded-3xl border border-white/25 bg-white/[0.1] backdrop-blur-xl px-4 sm:px-5 py-3.5 shadow-[0_10px_36px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.28)] flex items-start gap-3">
+                        <span className="w-6 h-6 rounded-full bg-rose-500/20 border border-rose-400/40 text-rose-300 flex items-center justify-center shrink-0 mt-0.5 text-[10px] font-bold">
+                          {idx + 1}
+                        </span>
+                        <p className="text-sm sm:text-[15px] font-medium text-[#FBF7F0] italic leading-snug">
+                          &ldquo;{bubble.text}&rdquo;
+                        </p>
+                      </div>
+                      {/* Subtle thought-bubble dots trailing right toward the owner */}
+                      <span
+                        aria-hidden="true"
+                        className="hidden sm:block absolute -right-4 top-1/2 -translate-y-1/2 w-2 h-2 rounded-full bg-white/30 backdrop-blur-md border border-white/25"
+                      />
+                      <span
+                        aria-hidden="true"
+                        className="hidden sm:block absolute -right-7 top-[58%] -translate-y-1/2 w-1.5 h-1.5 rounded-full bg-white/20"
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          {/* ACT III INTRO — THE SEARCH (Scroll-synced typing bar & Shine Your Skill click) */}
+          <div
+            className="absolute inset-0 flex flex-col justify-center px-5 sm:px-10 lg:px-16 pt-16 pointer-events-none"
+            style={{
+              opacity: searchAlpha,
+              transform: `translate3d(0, ${(1 - searchAlpha) * 20}px, 0)`,
+            }}
+          >
+            <div className="max-w-md w-full space-y-3.5">
+              <p className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.2em] text-[#F59E0B]">
+                <span className="w-6 h-px bg-[#F59E0B]" />
+                III. Searching for a Better Way
               </p>
 
-              <h2
-                className="text-3xl sm:text-5xl lg:text-6xl font-semibold leading-[1.06] text-[#FBF7F0]"
-                style={{ fontFamily: 'var(--font-playfair), Georgia, serif' }}
-              >
-                Running everything{' '}
-                <span className="italic font-normal text-rose-400">
-                  single-handedly.
-                </span>
-              </h2>
+              {/* Liquid Glass Search Input */}
+              <div className="rounded-2xl border border-white/25 bg-[#0F1420]/75 backdrop-blur-xl px-4 py-3.5 shadow-[0_12px_40px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(255,255,255,0.2)] flex items-center gap-3">
+                <Search className="w-4 h-4 text-[#F59E0B] shrink-0" />
+                <div className="flex-1 min-h-[22px] text-sm sm:text-[15px] text-[#FBF7F0] font-medium truncate">
+                  {typedText || (
+                    <span className="text-white/40">Search for a coaching platform…</span>
+                  )}
+                  <span
+                    aria-hidden="true"
+                    className="inline-block w-[2px] h-4 bg-[#F59E0B] ml-0.5 align-middle animate-pulse"
+                  />
+                </div>
+              </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 max-w-2xl">
-                {[
-                  {
-                    title: 'Parents asking for receipts',
-                    desc: 'No instant PDF proofs or 5-day fee reminders.',
-                  },
-                  {
-                    title: 'Absent students falling behind',
-                    desc: 'Zero catch-up recordings or homework visibility.',
-                  },
-                  {
-                    title: 'Zero profit clarity',
-                    desc: 'Fees collected vs rent, salaries & bills all mixed up.',
-                  },
-                ].map((pain) => (
-                  <div
-                    key={pain.title}
-                    className="rounded-2xl border border-rose-400/30 bg-[#0F1420]/78 backdrop-blur-md p-4 space-y-1 shadow-xl"
-                  >
-                    <p className="text-sm font-bold text-[#FBF7F0]">{pain.title}</p>
-                    <p className="text-xs text-[#CBD2E1] leading-relaxed">{pain.desc}</p>
+              {/* Top Search Result Card — Highlighted Click on Shine Your Skill */}
+              <div
+                className="relative"
+                style={{
+                  opacity: searchResultAlpha,
+                  transform: `translate3d(0, ${(1 - searchResultAlpha) * 14}px, 0)`,
+                }}
+              >
+                <div
+                  className={`rounded-2xl border backdrop-blur-xl p-4 shadow-2xl transition-all duration-200 flex items-center gap-3.5 ${
+                    isResultClicked
+                      ? 'border-[#F59E0B] bg-[#131C30]/92 ring-4 ring-[#F59E0B]/30 scale-[0.985]'
+                      : 'border-white/20 bg-[#0F1420]/82'
+                  }`}
+                >
+                  <div className="w-11 h-11 rounded-xl bg-white/10 border border-white/15 flex items-center justify-center shrink-0">
+                    <img
+                      src={PLATFORM_CONFIG.logos.symbolWhiteReversed}
+                      alt={PLATFORM_CONFIG.name}
+                      className="w-7 h-7"
+                    />
                   </div>
-                ))}
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-400">
+                      shineyourskill.com • Top Result
+                    </p>
+                    <p className="text-sm sm:text-base font-bold text-[#FBF7F0] truncate">
+                      {PLATFORM_CONFIG.name}
+                    </p>
+                    <p className="text-[11px] text-[#CBD2E1] truncate">
+                      {PLATFORM_CONFIG.tagline} • 5 Connected Portals
+                    </p>
+                  </div>
+                  <span
+                    className={`px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider shrink-0 transition-colors ${
+                      isResultClicked
+                        ? 'bg-[#F59E0B] text-[#111524]'
+                        : 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/30'
+                    }`}
+                  >
+                    {isResultClicked ? 'Opened' : 'View'}
+                  </span>
+                </div>
+
+                {/* Animated Cursor gliding in & clicking Shine Your Skill */}
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute right-6 -bottom-3 text-[#FBF7F0] drop-shadow-[0_4px_10px_rgba(0,0,0,0.65)]"
+                  style={{
+                    opacity: clamp01((s - 2.48) / 0.08),
+                    transform: `translate3d(${(1 - searchClickPhase) * 28}px, ${(1 - searchClickPhase) * 24}px, 0) scale(${isResultClicked ? 0.88 : 1})`,
+                  }}
+                >
+                  <MousePointerClick className="w-7 h-7 text-[#F59E0B]" />
+                </div>
+
+                {/* Expanding Click Pulse Ring */}
+                {isResultClicked && (
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 rounded-2xl border-2 border-emerald-400/70"
+                    style={{
+                      opacity: Math.max(0, 1 - searchClickPhase),
+                      transform: `scale(${1 + searchClickPhase * 0.08})`,
+                    }}
+                  />
+                )}
               </div>
             </div>
           </div>
