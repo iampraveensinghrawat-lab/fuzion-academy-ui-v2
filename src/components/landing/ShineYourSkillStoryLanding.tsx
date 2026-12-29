@@ -1,0 +1,1366 @@
+'use client';
+
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import Link from 'next/link';
+import {
+  ArrowDown,
+  ArrowRight,
+  Check,
+  CheckCircle2,
+  Download,
+  Gamepad2,
+  HeartHandshake,
+  IndianRupee,
+  Loader2,
+  MessageCircle,
+  Moon,
+  PlayCircle,
+  ShieldCheck,
+  Sun,
+  TrendingUp,
+  X,
+} from 'lucide-react';
+import { PLATFORM_CONFIG } from '@/lib/platformConfig';
+
+const WHATSAPP_BASE = 'https://wa.me/919582774387';
+const WHATSAPP_DEMO_URL =
+  `${WHATSAPP_BASE}?text=` +
+  encodeURIComponent(
+    'Hi! I saw the Shine Your Skill 3D walkthrough and want to book a free demo for my coaching institute.'
+  );
+
+// Smooth non-linear keyframes: [scrollScreens (0..5.2), panPercent (0..100), scale, nightOpacity]
+const CAMERA_KEYFRAMES: Array<[number, number, number, number]> = [
+  [0.0, 0, 1.24, 1.0], // Hero: Worried owner on far left, Night
+  [0.75, 4, 1.22, 1.0], // Hold for reading Hero
+  [1.15, 8, 1.26, 0.96], // Problem: zoom on registers & phone
+  [1.85, 10, 1.24, 0.92], // Hold for Problem pain points
+  [2.3, 28, 1.18, 0.0], // Sunrise! Student Portal (200+ Games)
+  [2.65, 46, 1.18, 0.0], // Teacher Portal (Zero-Prep Games)
+  [2.98, 63, 1.18, 0.0], // Parent Portal (Performance + Fees)
+  [3.3, 79, 1.18, 0.0], // Admin Portal (Control & Profit)
+  [3.62, 96, 1.16, 0.0], // Counsellor Portal (WhatsApp Leads)
+  [4.15, 50, 1.0, 0.0], // Transformation: pull back wide, Day
+  [4.7, 50, 1.0, 0.0], // Hold wide campus
+  [5.2, 50, 1.02, 0.15], // Your Turn finale
+];
+
+function lerp(a: number, b: number, t: number): number {
+  return a + (b - a) * t;
+}
+
+function clamp01(v: number): number {
+  return Math.max(0, Math.min(1, v));
+}
+
+function sampleCamera(s: number): { pan: number; scale: number; nightOpacity: number } {
+  const kf = CAMERA_KEYFRAMES;
+  if (s <= kf[0][0]) return { pan: kf[0][1], scale: kf[0][2], nightOpacity: kf[0][3] };
+  const last = kf[kf.length - 1];
+  if (s >= last[0]) return { pan: last[1], scale: last[2], nightOpacity: last[3] };
+  for (let i = 0; i < kf.length - 1; i++) {
+    const a = kf[i];
+    const b = kf[i + 1];
+    if (s >= a[0] && s <= b[0]) {
+      const u = (s - a[0]) / (b[0] - a[0] || 1);
+      // Smoothstep easing between stops
+      const e = u * u * (3 - 2 * u);
+      return {
+        pan: lerp(a[1], b[1], e),
+        scale: lerp(a[2], b[2], e),
+        nightOpacity: lerp(a[3], b[3], e),
+      };
+    }
+  }
+  return { pan: 50, scale: 1, nightOpacity: 0 };
+}
+
+function windowAlpha(s: number, inStart: number, inEnd: number, outStart: number, outEnd: number): number {
+  if (s <= inStart || s >= outEnd) return 0;
+  if (s < inEnd) return clamp01((s - inStart) / (inEnd - inStart || 0.001));
+  if (s > outStart) return clamp01(1 - (s - outStart) / (outEnd - outStart || 0.001));
+  return 1;
+}
+
+const STORY_ACTS = [
+  { id: 'hero', label: 'Hero', targetS: 0.2 },
+  { id: 'problem', label: 'The Problem', targetS: 1.45 },
+  { id: 'solution', label: 'The Solution', targetS: 2.85 },
+  { id: 'transformation', label: 'Transformation', targetS: 4.25 },
+  { id: 'your-turn', label: 'Your Turn', targetS: 5.0 },
+] as const;
+
+const SOLUTION_STEPS = [
+  {
+    start: 2.05,
+    end: 2.48,
+    badge: 'Student Portal • 200+ Games',
+    color: '#D6284F',
+    title: 'Practice English at home with 200+ games.',
+    desc: 'Students unlock interactive speaking games, 120+ PDFs, XP streaks, leaderboards & catch-up video lectures under your own brand logo.',
+  },
+  {
+    start: 2.48,
+    end: 2.85,
+    badge: 'Teacher Portal • Zero-Prep',
+    color: '#0D9488',
+    title: 'Zero-prep classroom games that double engagement.',
+    desc: 'Faculty walk into class ready — launch live speaking games, mark attendance, assign homework & approve certificates in one tap.',
+  },
+  {
+    start: 2.85,
+    end: 3.18,
+    badge: 'Parent Portal • Trust & Fees',
+    color: '#E11D48',
+    title: 'Parents track growth & pay fees via UPI.',
+    desc: 'Read-only child progress, attendance alerts, 5-day early fee reminders, 0% commission UPI QR & instant PDF receipts.',
+  },
+  {
+    start: 3.18,
+    end: 3.5,
+    badge: 'Admin Portal • Full Control',
+    color: '#2563EB',
+    title: 'Control batches, branding & real net profit.',
+    desc: 'White-label your logo & colors, verify UTR payments, track operating expenses, import recurring bills & view monthly profit.',
+  },
+  {
+    start: 3.5,
+    end: 3.88,
+    badge: 'Counsellor Portal • WhatsApp CRM',
+    color: '#16A34A',
+    title: 'Capture leads & follow up on WhatsApp.',
+    desc: 'Turn free CEFR level-test leads into admissions with counsellor pipelines, 1-tap WhatsApp messages & instant enrolment.',
+  },
+];
+
+const SHOWCASE_PORTALS = [
+  {
+    id: 'overview',
+    label: 'All 5 Portals',
+    badge: 'Connected Coaching OS',
+    accent: '#D6284F',
+    image: '/story/problem-diorama.jpg',
+    title: 'From running everything alone to 5 connected portals.',
+    desc: 'Our team sits with you, maps your institute workflow, and launches a complete CRM + LMS under your own brand logo and subdomain within 24 hours.',
+    bullets: [
+      'Your logo, exact brand colors & custom subdomain',
+      'Strict multi-tenant data isolation (Supabase RLS)',
+      'Auto-generated IDs: WA-STU_101, WA-TCH_101',
+      'Works on phones, tablets & desktop as an installable PWA',
+    ],
+  },
+  {
+    id: 'parents',
+    label: 'Parent Portal',
+    badge: 'Trust & Transparency',
+    accent: '#E11D48',
+    image: '/story/room-parents.jpg',
+    title: 'Parents see every milestone & pay fees with zero friction.',
+    desc: 'Give parents peace of mind without endless phone calls — read-only child oversight, automated reminders, and verified downloadable receipts.',
+    bullets: [
+      '5-day early fee due alert & live attendance tracking',
+      'Direct UPI / QR payment with 0% gateway commission',
+      'Sequential white-label PDF receipts (WA-RCP-2026-0001)',
+      'Weekly XP, quiz summary & verified course certificates',
+    ],
+  },
+  {
+    id: 'admin',
+    label: 'Admin & Profit',
+    badge: 'Owner Command Center',
+    accent: '#2563EB',
+    image: '/story/room-admin-male.jpg',
+    title: 'See real net profit — not just fees collected.',
+    desc: 'Know exactly where every rupee goes with auto-synced verified fees, operating expenses, recurring bill imports, and clean monthly P&L exports.',
+    bullets: [
+      'Fees Collected vs Expenses, Net Profit & Margin %',
+      '6-month Recharts trend & clickable category breakdown',
+      '1-click recurring monthly expense import',
+      '1-click P&L CSV export + faculty & parent approvals',
+    ],
+  },
+  {
+    id: 'counsellor',
+    label: 'Counsellor CRM',
+    badge: 'Admissions Engine',
+    accent: '#16A34A',
+    image: '/story/room-counsellor.jpg',
+    title: 'Never miss another admission enquiry.',
+    desc: 'Every free CEFR English level-test lead lands straight inside your isolated CRM with smart follow-up status and 1-tap WhatsApp replies.',
+    bullets: [
+      'Lead capture from branded Free CEFR Level Test',
+      'Pipeline stages: New → Counselling → Enrolled',
+      '1-tap pre-filled WhatsApp follow-up messages',
+      'Dedicated counsellor login isolated from admin finance',
+    ],
+  },
+] as const;
+
+const PRICING_PLANS = [
+  {
+    name: 'Starter',
+    monthly: 1499,
+    yearly: 14990,
+    subtitle: 'For growing classrooms & solo coaching founders.',
+    limits: 'Up to 100 Students • 5 Teachers',
+    popular: false,
+    features: [
+      'Branded Student, Teacher & Parent Portals',
+      'Attendance, Batches & Homework Tracking',
+      'Live Classes (Zoom & Google Meet Links)',
+      'Free CEFR Level Test Lead Capture',
+      '1-Tap WhatsApp Reminders',
+    ],
+  },
+  {
+    name: 'Pro Plan',
+    monthly: 2999,
+    yearly: 29990,
+    subtitle: 'The complete Coaching ERP + LMS to scale faster.',
+    limits: 'Up to 300 Students • 15 Teachers',
+    popular: true,
+    features: [
+      'Everything in Starter',
+      '200+ Interactive English Games & 120+ PDFs',
+      '0% Commission UPI Fee Collection & PDF Receipts',
+      'Admin-Only Expense & Profit Tracker (P&L)',
+      'Recorded Video Lectures (YouTube & Drive + Watermark)',
+      'AI CRM & Counsellor Pipeline',
+    ],
+  },
+  {
+    name: 'White-Label Enterprise',
+    monthly: 5999,
+    yearly: 59990,
+    subtitle: 'For multi-branch institutes & established academies.',
+    limits: 'Up to 1,000 Students • 40 Teachers',
+    popular: false,
+    features: [
+      'Everything in Pro Plan',
+      'Custom Subdomain & Full Branding Studio',
+      'Delegated Color/Logo Editing Permissions',
+      '3 / 6 / 12-Month Branded Certificates & Lock',
+      'Priority Onboarding & Multi-Branch Oversight',
+    ],
+  },
+];
+
+export default function ShineYourSkillStoryLanding() {
+  const trackRef = useRef<HTMLDivElement | null>(null);
+  const sCurrentRef = useRef(0);
+  const sGoalRef = useRef(0);
+  const [s, setS] = useState(0);
+
+  const [showcaseTab, setShowcaseTab] = useState<(typeof SHOWCASE_PORTALS)[number]['id']>('overview');
+  const [campusMode, setCampusMode] = useState<'day' | 'night'>('day');
+  const [billingCycle, setBillingCycle] = useState<'monthly' | 'yearly'>('monthly');
+
+  // Liquid-glass Demo Modal state
+  const [demoOpen, setDemoOpen] = useState(false);
+  const [demoForm, setDemoForm] = useState({
+    name: '',
+    institute: '',
+    phone: '',
+    email: '',
+    students: '50–150 students',
+  });
+  const [demoSubmitting, setDemoSubmitting] = useState(false);
+  const [demoResult, setDemoResult] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  useEffect(() => {
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    let rafId = 0;
+    let lastTs = performance.now();
+
+    const updateGoal = () => {
+      const el = trackRef.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      const maxScroll = Math.max(1, el.offsetHeight - window.innerHeight);
+      const progress = clamp01(-rect.top / maxScroll);
+      sGoalRef.current = progress * 5.2;
+    };
+
+    const tick = (now: number) => {
+      const dt = Math.min(64, Math.max(1, now - lastTs));
+      lastTs = now;
+
+      if (prefersReduced) {
+        sCurrentRef.current = sGoalRef.current;
+      } else {
+        sCurrentRef.current +=
+          (sGoalRef.current - sCurrentRef.current) * (1 - Math.exp(-dt / 120));
+      }
+
+      setS((prev) =>
+        Math.abs(prev - sCurrentRef.current) > 0.002 ? sCurrentRef.current : prev
+      );
+      rafId = window.requestAnimationFrame(tick);
+    };
+
+    updateGoal();
+    window.addEventListener('scroll', updateGoal, { passive: true });
+    window.addEventListener('resize', updateGoal);
+    rafId = window.requestAnimationFrame(tick);
+
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      window.removeEventListener('scroll', updateGoal);
+      window.removeEventListener('resize', updateGoal);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!demoOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setDemoOpen(false);
+    };
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [demoOpen]);
+
+  const jumpToS = useCallback((targetS: number) => {
+    const el = trackRef.current;
+    if (!el) return;
+    const maxScroll = Math.max(1, el.offsetHeight - window.innerHeight);
+    const y = el.offsetTop + (targetS / 5.2) * maxScroll;
+    window.scrollTo({ top: y, behavior: 'smooth' });
+  }, []);
+
+  const handleSubmitDemo = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (demoSubmitting) return;
+    setDemoSubmitting(true);
+    setDemoResult(null);
+
+    try {
+      const res = await fetch('/api/enquiries', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: demoForm.name.trim(),
+          phone: demoForm.phone.trim(),
+          email: demoForm.email.trim() || undefined,
+          course: 'Spoken English',
+          source: 'Website',
+          background: `${demoForm.institute.trim() || 'Coaching Institute'} (${demoForm.students})`,
+          notes: `Requested Shine Your Skill 3D landing demo for ${demoForm.institute.trim() || 'institute'}`,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setDemoResult({
+          type: 'err',
+          text: data?.error || 'Could not submit right now. Please tap WhatsApp below.',
+        });
+        return;
+      }
+      setDemoResult({
+        type: 'ok',
+        text: 'Demo request received! Our team will reach out on WhatsApp within 2 hours.',
+      });
+      setDemoForm({ name: '', institute: '', phone: '', email: '', students: '50–150 students' });
+    } catch {
+      setDemoResult({
+        type: 'err',
+        text: 'Network error. Please message us directly on WhatsApp below.',
+      });
+    } finally {
+      setDemoSubmitting(false);
+    }
+  };
+
+  const cam = sampleCamera(s);
+  const heroAlpha = windowAlpha(s, -0.5, 0.0, 0.65, 1.0);
+  const problemAlpha = windowAlpha(s, 0.9, 1.25, 1.75, 2.08);
+  const solutionHeaderAlpha = windowAlpha(s, 1.98, 2.2, 3.68, 3.92);
+  const transformAlpha = windowAlpha(s, 3.85, 4.15, 4.6, 4.82);
+  const finaleAlpha = clamp01((s - 4.72) / 0.28);
+  const isNightHeader = cam.nightOpacity > 0.45 || finaleAlpha > 0.55;
+
+  const activeSolutionStep =
+    SOLUTION_STEPS.find((st) => s >= st.start && s < st.end) || null;
+  const activeActIdx =
+    s < 0.95 ? 0 : s < 2.0 ? 1 : s < 3.85 ? 2 : s < 4.72 ? 3 : 4;
+  const activePortal =
+    SHOWCASE_PORTALS.find((p) => p.id === showcaseTab) || SHOWCASE_PORTALS[0];
+
+  // Camera translation across an oversized panorama (312vw wide on desktop, 420vw on mobile)
+  // pans smoothly from left (0%) to right (-maxOffset%).
+  const panRatio = -(cam.pan / 100);
+
+  return (
+    <div className="min-h-screen bg-[#F7F3EC] text-[#1A1A1A] selection:bg-[#F59E0B]/30 overflow-x-clip">
+      {/* FIXED MINIMAL GLASS HEADER */}
+      <header
+        className={`fixed top-0 inset-x-0 z-40 h-16 transition-colors duration-300 border-b backdrop-blur-md ${
+          isNightHeader
+            ? 'bg-[#0F1420]/70 border-white/10 text-[#FBF7F0]'
+            : 'bg-[#FFFCF7]/88 border-[#E8E1D5] text-[#1A1A1A]'
+        }`}
+      >
+        <div className="max-w-7xl mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-3">
+          <Link href="/" className="flex items-center gap-2.5 shrink-0">
+            <img
+              src={
+                isNightHeader
+                  ? PLATFORM_CONFIG.logos.symbolWhiteReversed
+                  : PLATFORM_CONFIG.logos.symbolColor
+              }
+              alt={PLATFORM_CONFIG.name}
+              className="h-7 w-7 sm:h-8 sm:w-8"
+            />
+            <span className="font-bold text-sm sm:text-base tracking-tight">
+              {PLATFORM_CONFIG.name}
+            </span>
+          </Link>
+
+          <nav className="hidden md:flex items-center gap-7 text-[11px] font-bold uppercase tracking-[0.14em]">
+            <button
+              type="button"
+              onClick={() => jumpToS(0.2)}
+              className="hover:opacity-70 transition-opacity cursor-pointer"
+            >
+              Story
+            </button>
+            <a href="#portals" className="hover:opacity-70 transition-opacity">
+              Portals
+            </a>
+            <a href="#pricing" className="hover:opacity-70 transition-opacity">
+              Pricing
+            </a>
+            <Link href="/level-test" className="hover:opacity-70 transition-opacity">
+              Level Test
+            </Link>
+            <Link href="/auth" className="hover:opacity-70 transition-opacity">
+              Portal Login
+            </Link>
+          </nav>
+
+          <button
+            type="button"
+            onClick={() => setDemoOpen(true)}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-bold uppercase tracking-wider bg-[#F59E0B] hover:bg-[#D97706] text-[#111524] transition-colors shadow-sm cursor-pointer shrink-0"
+          >
+            <span>Let&apos;s Talk</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </header>
+
+      {/* ================================================================= */}
+      {/* SCROLL-DRIVEN 3D STORY STAGE (5 ACTS)                             */}
+      {/* ================================================================= */}
+      <section
+        ref={trackRef}
+        id="story"
+        className="relative h-[580vh] w-full bg-[#0F1420]"
+        aria-label="Shine Your Skill 5-Act Coaching Story"
+      >
+        <div className="sticky top-0 h-[100svh] w-full overflow-hidden">
+          {/* Panoramic 3D Camera Rig (Day beneath Night for silky cross-fade) */}
+          <div
+            className="absolute inset-0 will-change-transform"
+            style={{
+              transform: `scale(${cam.scale})`,
+              transformOrigin: '50% 50%',
+            }}
+          >
+            <div
+              className="absolute top-0 bottom-0 left-0 h-full w-[420vw] sm:w-[312vw] [--pan-max:76.19%] sm:[--pan-max:67.95%] will-change-transform"
+              style={{
+                transform: `translate3d(calc(${panRatio} * var(--pan-max)), 0, 0)`,
+              }}
+            >
+              {/* Daylight Coaching Institute Panorama */}
+              <img
+                src="/story/campus-day.jpg"
+                alt="Shine Your Skill connected coaching institute in daylight"
+                className="w-full h-full object-cover object-center select-none pointer-events-none"
+                draggable={false}
+              />
+              {/* Nighttime Glowing Coaching Institute Panorama (cross-fades on scroll!) */}
+              <img
+                src="/story/campus-night.jpg"
+                alt="Worried coaching owner working late at night surrounded by paper registers"
+                className="absolute inset-0 w-full h-full object-cover object-center select-none pointer-events-none"
+                style={{ opacity: cam.nightOpacity }}
+                draggable={false}
+              />
+            </div>
+          </div>
+
+          {/* Dynamic readability scrims */}
+          <div
+            className="absolute inset-0 pointer-events-none transition-opacity duration-300"
+            style={{
+              background:
+                'linear-gradient(90deg, rgba(11,15,25,0.88) 0%, rgba(11,15,25,0.58) 42%, rgba(11,15,25,0.16) 76%, rgba(11,15,25,0.38) 100%)',
+              opacity: Math.max(heroAlpha, problemAlpha) * 0.96,
+            }}
+          />
+          <div
+            className="absolute inset-0 pointer-events-none"
+            style={{
+              background:
+                'linear-gradient(180deg, rgba(255,252,247,0.82) 0%, rgba(255,252,247,0.08) 38%, rgba(15,20,32,0.18) 68%, rgba(15,20,32,0.86) 100%)',
+              opacity: Math.max(solutionHeaderAlpha, transformAlpha) * 0.95,
+            }}
+          />
+          <div
+            className="absolute inset-0 pointer-events-none"
+            style={{
+              background:
+                'radial-gradient(ellipse at center, rgba(15,20,32,0.68) 0%, rgba(15,20,32,0.88) 100%)',
+              opacity: finaleAlpha,
+            }}
+          />
+
+          {/* ACT I — HERO: Worried Coaching Owner */}
+          <div
+            className="absolute inset-0 flex flex-col justify-center px-5 sm:px-10 lg:px-16 pt-16 pointer-events-none"
+            style={{
+              opacity: heroAlpha,
+              transform: `translate3d(0, ${(1 - heroAlpha) * 24}px, 0)`,
+            }}
+          >
+            <div className="max-w-xl space-y-5 pointer-events-auto">
+              <p className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.2em] text-[#F59E0B]">
+                <span className="w-6 h-px bg-[#F59E0B]" />
+                Every Institute Has a Story
+              </p>
+
+              <h1
+                className="text-4xl sm:text-6xl lg:text-[66px] font-semibold leading-[1.03] tracking-tight text-[#FBF7F0]"
+                style={{ fontFamily: 'var(--font-playfair), Georgia, serif' }}
+              >
+                Your coaching is open.
+                <br />
+                <span className="italic font-normal text-[#F59E0B]">
+                  Is it running you?
+                </span>
+              </h1>
+
+              <p className="text-sm sm:text-base text-[#E2E4EC] leading-relaxed max-w-md">
+                Buried in paper registers, torn fee diaries, and endless WhatsApp chats — you started teaching to grow students, not drown in admin work.
+              </p>
+
+              {/* Floating Owner Thought Bubble */}
+              <div className="inline-flex items-start gap-2.5 rounded-2xl border border-white/15 bg-[#0F1420]/75 backdrop-blur-md px-4 py-3 text-xs text-[#FBF7F0] shadow-xl max-w-sm">
+                <MessageCircle className="w-4 h-4 text-[#F59E0B] shrink-0 mt-0.5" />
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-[#F59E0B]">
+                    Coaching Owner • 10:42 PM
+                  </p>
+                  <p className="italic text-[#E8EAF0] mt-0.5">
+                    &ldquo;Aaj bhi 14 WhatsApp msgs pending hain… fee diary kahan rakh di?&rdquo;
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setDemoOpen(true)}
+                  className="inline-flex items-center gap-2 px-5 py-3 rounded-full text-xs sm:text-sm font-bold uppercase tracking-wider bg-[#F59E0B] hover:bg-[#D97706] text-[#111524] transition-colors cursor-pointer"
+                >
+                  <span>Book a Free Demo</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => jumpToS(1.45)}
+                  className="inline-flex items-center gap-2 px-5 py-3 rounded-full text-xs sm:text-sm font-bold uppercase tracking-wider border border-white/30 bg-white/10 hover:bg-white/20 text-white backdrop-blur-md transition-colors cursor-pointer"
+                >
+                  <span>Scroll the Story</span>
+                  <ArrowDown className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* ACT II — THE PROBLEM */}
+          <div
+            className="absolute inset-0 flex flex-col justify-center px-5 sm:px-10 lg:px-16 pt-16 pointer-events-none"
+            style={{
+              opacity: problemAlpha,
+              transform: `translate3d(0, ${(1 - problemAlpha) * 24}px, 0)`,
+            }}
+          >
+            <div className="max-w-2xl space-y-5">
+              <p className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.2em] text-rose-400">
+                <span className="w-6 h-px bg-rose-400" />
+                II. The Problem
+              </p>
+
+              <h2
+                className="text-3xl sm:text-5xl lg:text-6xl font-semibold leading-[1.06] text-[#FBF7F0]"
+                style={{ fontFamily: 'var(--font-playfair), Georgia, serif' }}
+              >
+                Running everything{' '}
+                <span className="italic font-normal text-rose-400">
+                  single-handedly.
+                </span>
+              </h2>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 max-w-2xl">
+                {[
+                  {
+                    title: 'Parents asking for receipts',
+                    desc: 'No instant PDF proofs or 5-day fee reminders.',
+                  },
+                  {
+                    title: 'Absent students falling behind',
+                    desc: 'Zero catch-up recordings or homework visibility.',
+                  },
+                  {
+                    title: 'Zero profit clarity',
+                    desc: 'Fees collected vs rent, salaries & bills all mixed up.',
+                  },
+                ].map((pain) => (
+                  <div
+                    key={pain.title}
+                    className="rounded-2xl border border-rose-400/30 bg-[#0F1420]/78 backdrop-blur-md p-4 space-y-1 shadow-xl"
+                  >
+                    <p className="text-sm font-bold text-[#FBF7F0]">{pain.title}</p>
+                    <p className="text-xs text-[#CBD2E1] leading-relaxed">{pain.desc}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* ACT III — THE SOLUTION (Sunrise pan across all 5 portals!) */}
+          <div
+            className="absolute inset-0 flex flex-col justify-between px-5 sm:px-10 lg:px-16 pt-24 pb-8 pointer-events-none"
+            style={{ opacity: solutionHeaderAlpha }}
+          >
+            <div className="max-w-2xl space-y-1.5">
+              <p className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.2em] text-[#D6284F]">
+                <span className="w-6 h-px bg-[#D6284F]" />
+                III. The Solution • Custom CRM + LMS Under Your Brand
+              </p>
+              <h2
+                className="text-2xl sm:text-4xl lg:text-[44px] font-semibold leading-tight text-[#111524]"
+                style={{ fontFamily: 'var(--font-playfair), Georgia, serif' }}
+              >
+                Our team listens, builds &amp; connects{' '}
+                <span className="italic font-normal text-[#D6284F]">all 5 portals.</span>
+              </h2>
+            </div>
+
+            {activeSolutionStep && (
+              <div className="max-w-md rounded-2xl border border-white/25 bg-[#0F1420]/84 backdrop-blur-md p-5 text-[#FBF7F0] shadow-2xl space-y-2 transition-all duration-300 pointer-events-auto">
+                <span
+                  className="inline-block px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider text-white"
+                  style={{ backgroundColor: activeSolutionStep.color }}
+                >
+                  {activeSolutionStep.badge}
+                </span>
+                <h3 className="text-lg sm:text-xl font-bold leading-snug">
+                  {activeSolutionStep.title}
+                </h3>
+                <p className="text-xs sm:text-sm text-[#D8DCE8] leading-relaxed">
+                  {activeSolutionStep.desc}
+                </p>
+              </div>
+            )}
+          </div>
+
+          {/* ACT IV — THE TRANSFORMATION */}
+          <div
+            className="absolute inset-0 flex flex-col justify-between px-5 sm:px-10 lg:px-16 pt-24 pb-10 pointer-events-none"
+            style={{
+              opacity: transformAlpha,
+              transform: `translate3d(0, ${(1 - transformAlpha) * 20}px, 0)`,
+            }}
+          >
+            <div className="max-w-2xl space-y-2">
+              <p className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.2em] text-emerald-700">
+                <span className="w-6 h-px bg-emerald-700" />
+                IV. The Transformation
+              </p>
+              <h2
+                className="text-3xl sm:text-5xl font-semibold leading-tight text-[#111524]"
+                style={{ fontFamily: 'var(--font-playfair), Georgia, serif' }}
+              >
+                Same institute.{' '}
+                <span className="italic font-normal text-emerald-700">
+                  Calm owner. Real profit.
+                </span>
+              </h2>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 max-w-3xl">
+              <div className="rounded-2xl border border-emerald-400/40 bg-[#0F1420]/82 backdrop-blur-md p-4 text-white flex items-center gap-3 shadow-xl">
+                <div className="w-10 h-10 rounded-xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0">
+                  <TrendingUp className="w-5 h-5" />
+                </div>
+                <div>
+                  <p className="text-[10px] uppercase tracking-wider text-emerald-300 font-bold">
+                    Live Net Profit
+                  </p>
+                  <p className="text-sm font-bold tabular-nums">Fees − Expenses Clear</p>
+                </div>
+              </div>
+              <div className="rounded-2xl border border-amber-400/40 bg-[#0F1420]/82 backdrop-blur-md p-4 text-white flex items-center gap-3 shadow-xl">
+                <div className="w-10 h-10 rounded-xl bg-amber-500/20 text-amber-400 flex items-center justify-center shrink-0">
+                  <Gamepad2 className="w-5 h-5" />
+                </div>
+                <div>
+                  <p className="text-[10px] uppercase tracking-wider text-amber-300 font-bold">
+                    200+ Games Running
+                  </p>
+                  <p className="text-sm font-bold">Zero-prep speaking labs</p>
+                </div>
+              </div>
+              <div className="rounded-2xl border border-sky-400/40 bg-[#0F1420]/82 backdrop-blur-md p-4 text-white flex items-center gap-3 shadow-xl">
+                <div className="w-10 h-10 rounded-xl bg-sky-500/20 text-sky-400 flex items-center justify-center shrink-0">
+                  <Download className="w-5 h-5" />
+                </div>
+                <div>
+                  <p className="text-[10px] uppercase tracking-wider text-sky-300 font-bold">
+                    0% UPI Auto-Receipts
+                  </p>
+                  <p className="text-sm font-bold font-mono">WA-RCP-2026-0042.pdf</p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* ACT V — YOUR TURN */}
+          <div
+            className="absolute inset-0 flex items-center justify-center px-5 text-center pointer-events-none"
+            style={{
+              opacity: finaleAlpha,
+              transform: `translate3d(0, ${(1 - finaleAlpha) * 24}px, 0)`,
+            }}
+          >
+            <div className="max-w-2xl space-y-6 pointer-events-auto">
+              <p className="text-[11px] font-bold uppercase tracking-[0.22em] text-[#F59E0B]">
+                V. Your Turn
+              </p>
+              <h2
+                className="text-4xl sm:text-6xl font-semibold leading-[1.06] text-[#FBF7F0]"
+                style={{ fontFamily: 'var(--font-playfair), Georgia, serif' }}
+              >
+                Your story can change{' '}
+                <span className="italic font-normal text-[#F59E0B]">this week.</span>
+              </h2>
+              <p className="text-sm sm:text-base text-[#E2E4EC] max-w-lg mx-auto">
+                Launch your own-brand CRM + LMS under your institute logo, subdomain, and UPI QR in 24 hours.
+              </p>
+              <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setDemoOpen(true)}
+                  className="inline-flex items-center gap-2 px-6 py-3.5 rounded-full text-xs sm:text-sm font-bold uppercase tracking-wider bg-[#F59E0B] hover:bg-[#D97706] text-[#111524] transition-colors cursor-pointer"
+                >
+                  <span>Book a Free Demo</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+                <a
+                  href="#pricing"
+                  className="inline-flex items-center gap-2 px-6 py-3.5 rounded-full text-xs sm:text-sm font-bold uppercase tracking-wider border border-white/30 bg-white/10 hover:bg-white/20 text-white backdrop-blur-md transition-colors"
+                >
+                  <span>View Pricing &amp; Modules</span>
+                </a>
+                <Link
+                  href="/auth"
+                  className="inline-flex items-center gap-2 px-5 py-3.5 rounded-full text-xs sm:text-sm font-bold uppercase tracking-wider text-[#FBF7F0] underline underline-offset-4 hover:text-[#F59E0B]"
+                >
+                  <span>Portal Login</span>
+                </Link>
+              </div>
+            </div>
+          </div>
+
+          {/* Right-Edge Vertical Scene Progress Dots (scoped inside sticky stage) */}
+          <div className="hidden sm:flex flex-col items-end gap-3 absolute right-5 top-1/2 -translate-y-1/2 z-30">
+            {STORY_ACTS.map((act, idx) => {
+              const active = activeActIdx === idx;
+              const activeDotColor = isNightHeader
+                ? 'bg-[#F59E0B] ring-4 ring-[#F59E0B]/25'
+                : 'bg-[#D6284F] ring-4 ring-[#D6284F]/20';
+              const inactiveDotColor = isNightHeader
+                ? 'bg-white/40 hover:bg-white/80'
+                : 'bg-[#111524]/30 hover:bg-[#111524]/70';
+              const labelColor = active
+                ? isNightHeader
+                  ? 'opacity-100 text-[#F59E0B]'
+                  : 'opacity-100 text-[#D6284F]'
+                : isNightHeader
+                  ? 'opacity-0 group-hover:opacity-85 text-white'
+                  : 'opacity-0 group-hover:opacity-85 text-[#111524]';
+              return (
+                <button
+                  key={act.id}
+                  type="button"
+                  onClick={() => jumpToS(act.targetS)}
+                  aria-label={`Jump to ${act.label}`}
+                  className="group flex items-center gap-2 cursor-pointer"
+                >
+                  <span
+                    className={`text-[10px] font-bold uppercase tracking-wider transition-opacity drop-shadow-sm ${labelColor}`}
+                  >
+                    {act.label}
+                  </span>
+                  <span
+                    className={`block rounded-full transition-all ${
+                      active ? `w-2.5 h-2.5 ${activeDotColor}` : `w-2 h-2 ${inactiveDotColor}`
+                    }`}
+                  />
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
+      {/* ================================================================= */}
+      {/* BELOW THE STORY: 5-PORTAL ISOMETRIC 3D SHOWCASE                   */}
+      {/* ================================================================= */}
+      <section id="portals" className="py-20 sm:py-28 px-5 sm:px-8 max-w-7xl mx-auto space-y-12">
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-6">
+          <div className="space-y-2 max-w-2xl">
+            <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-[#D6284F]">
+              Built Under Your Own Brand Logo
+            </p>
+            <h2
+              className="text-3xl sm:text-5xl font-semibold tracking-tight leading-tight text-[#1A1A1A]"
+              style={{ fontFamily: 'var(--font-playfair), Georgia, serif' }}
+            >
+              Every role,{' '}
+              <span className="italic font-normal text-[#D6284F]">perfectly connected.</span>
+            </h2>
+          </div>
+
+          {/* Interactive Role Filter Pills */}
+          <div className="flex flex-wrap gap-2">
+            {SHOWCASE_PORTALS.map((p) => {
+              const active = showcaseTab === p.id;
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => setShowcaseTab(p.id)}
+                  className={`px-4 py-2 rounded-full text-xs font-bold transition-all cursor-pointer border ${
+                    active
+                      ? 'bg-[#1A1A1A] text-[#FBF7F0] border-[#1A1A1A]'
+                      : 'bg-white text-[#555555] border-[#E4DDD0] hover:border-[#1A1A1A]'
+                  }`}
+                >
+                  {p.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Active Isometric Room Card */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center rounded-3xl border border-[#E4DDD0] bg-[#FFFCF7] p-5 sm:p-8 lg:p-10 shadow-sm">
+          <div className="lg:col-span-7 overflow-hidden rounded-2xl border border-[#EDE7DC] bg-[#FDF6EC]">
+            <img
+              src={activePortal.image}
+              alt={activePortal.title}
+              className="w-full h-auto object-cover transition-transform duration-500 hover:scale-[1.02]"
+            />
+          </div>
+          <div className="lg:col-span-5 space-y-5">
+            <span
+              className="inline-block px-3 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider text-white"
+              style={{ backgroundColor: activePortal.accent }}
+            >
+              {activePortal.badge}
+            </span>
+            <h3
+              className="text-2xl sm:text-3xl font-semibold leading-snug text-[#1A1A1A]"
+              style={{ fontFamily: 'var(--font-playfair), Georgia, serif' }}
+            >
+              {activePortal.title}
+            </h3>
+            <p className="text-sm text-[#555555] leading-relaxed">{activePortal.desc}</p>
+            <ul className="space-y-2.5 text-sm text-[#1A1A1A]">
+              {activePortal.bullets.map((b) => (
+                <li key={b} className="flex items-start gap-2.5">
+                  <CheckCircle2
+                    className="w-4 h-4 shrink-0 mt-0.5"
+                    style={{ color: activePortal.accent }}
+                  />
+                  <span>{b}</span>
+                </li>
+              ))}
+            </ul>
+            <div className="pt-2">
+              <button
+                type="button"
+                onClick={() => setDemoOpen(true)}
+                className="inline-flex items-center gap-2 px-5 py-3 rounded-full text-xs font-bold uppercase tracking-wider text-white transition-opacity hover:opacity-90 cursor-pointer"
+                style={{ backgroundColor: activePortal.accent }}
+              >
+                <span>See This Portal Live</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Interactive Day / Night Panorama Switcher */}
+        <div className="rounded-3xl border border-[#E4DDD0] bg-[#111524] text-white overflow-hidden shadow-lg">
+          <div className="px-6 py-4 flex flex-wrap items-center justify-between gap-3 border-b border-white/10">
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-wider text-[#F59E0B]">
+                Light &amp; Dark Mode Parity
+              </p>
+              <p className="text-sm font-semibold">
+                Every coaching center portal supports calm Daylight &amp; Obsidian Night themes.
+              </p>
+            </div>
+            <div className="inline-flex rounded-full bg-white/10 p-1">
+              <button
+                type="button"
+                onClick={() => setCampusMode('day')}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold cursor-pointer transition-colors ${
+                  campusMode === 'day' ? 'bg-[#FBF7F0] text-[#111524]' : 'text-white/75'
+                }`}
+              >
+                <Sun className="w-3.5 h-3.5" />
+                Day
+              </button>
+              <button
+                type="button"
+                onClick={() => setCampusMode('night')}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold cursor-pointer transition-colors ${
+                  campusMode === 'night' ? 'bg-[#F59E0B] text-[#111524]' : 'text-white/75'
+                }`}
+              >
+                <Moon className="w-3.5 h-3.5" />
+                Night
+              </button>
+            </div>
+          </div>
+          <div className="relative aspect-[21/7] w-full overflow-hidden">
+            <img
+              src={campusMode === 'day' ? '/story/campus-day.jpg' : '/story/campus-night.jpg'}
+              alt={`Shine Your Skill campus in ${campusMode} mode`}
+              className="w-full h-full object-cover transition-opacity duration-500"
+            />
+          </div>
+        </div>
+      </section>
+
+      {/* ================================================================= */}
+      {/* ALL MODULES BENTO GRID                                            */}
+      {/* ================================================================= */}
+      <section className="py-20 px-5 sm:px-8 bg-[#FFFCF7] border-y border-[#E8E1D5]">
+        <div className="max-w-7xl mx-auto space-y-12">
+          <div className="text-center max-w-2xl mx-auto space-y-2">
+            <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-[#D6284F]">
+              Complete Feature Suite
+            </p>
+            <h2
+              className="text-3xl sm:text-5xl font-semibold tracking-tight text-[#1A1A1A]"
+              style={{ fontFamily: 'var(--font-playfair), Georgia, serif' }}
+            >
+              Everything a coaching owner needs.
+            </h2>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+            {[
+              {
+                icon: Gamepad2,
+                color: '#D6284F',
+                title: '200+ Interactive Speaking Games',
+                desc: 'Zero-prep classroom games & home practice with XP, streaks, 120+ PDFs and isolated academy leaderboards.',
+              },
+              {
+                icon: IndianRupee,
+                color: '#16A34A',
+                title: '0% UPI Fees & Auto-PDF Receipts',
+                desc: 'Per-center UPI QR, UTR verification queue, duplicate protection & sequential WA-RCP-2026-0001 PDF downloads.',
+              },
+              {
+                icon: TrendingUp,
+                color: '#2563EB',
+                title: 'Admin Expense & Profit Tracker',
+                desc: 'Auto-synced verified fees minus rent, salaries & bills, 6-month charts, 1-click recurring import & P&L CSV export.',
+              },
+              {
+                icon: PlayCircle,
+                color: '#0284C7',
+                title: 'Recorded Video Lectures Library',
+                desc: 'YouTube Unlisted & Google Drive embeds, missed-class catch-up strip, moving student watermark & watch tracking.',
+              },
+              {
+                icon: HeartHandshake,
+                color: '#E11D48',
+                title: 'Parent Portal & Smart Alerts',
+                desc: 'Read-only progress, 5-day early fee due alert, attendance warnings (<80%), live classes & verified certificates.',
+              },
+              {
+                icon: ShieldCheck,
+                color: '#0D9488',
+                title: 'Own-Brand White-Label & RLS',
+                desc: 'Custom subdomain, logo, exact hex colors, Google Sign-In, strict academy_id isolation & Super Admin toggles.',
+              },
+            ].map((item) => {
+              const Icon = item.icon;
+              return (
+                <div
+                  key={item.title}
+                  className="rounded-2xl border border-[#EDE7DC] bg-white p-6 space-y-3 hover:border-[#1A1A1A]/25 transition-colors"
+                >
+                  <div
+                    className="w-10 h-10 rounded-xl flex items-center justify-center text-white"
+                    style={{ backgroundColor: item.color }}
+                  >
+                    <Icon className="w-5 h-5" />
+                  </div>
+                  <h3 className="text-base font-bold text-[#1A1A1A]">{item.title}</h3>
+                  <p className="text-sm text-[#555555] leading-relaxed">{item.desc}</p>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
+      {/* ================================================================= */}
+      {/* PRICING TIERS                                                     */}
+      {/* ================================================================= */}
+      <section id="pricing" className="py-20 sm:py-28 px-5 sm:px-8 max-w-7xl mx-auto space-y-12">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-6">
+          <div className="space-y-2">
+            <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-[#D6284F]">
+              Simple Transparent Pricing
+            </p>
+            <h2
+              className="text-3xl sm:text-5xl font-semibold tracking-tight text-[#1A1A1A]"
+              style={{ fontFamily: 'var(--font-playfair), Georgia, serif' }}
+            >
+              Plans that grow{' '}
+              <span className="italic font-normal text-[#D6284F]">with your students.</span>
+            </h2>
+          </div>
+
+          <div className="inline-flex rounded-full border border-[#DDD5C7] bg-white p-1 self-start">
+            <button
+              type="button"
+              onClick={() => setBillingCycle('monthly')}
+              className={`px-4 py-1.5 rounded-full text-xs font-bold cursor-pointer transition-colors ${
+                billingCycle === 'monthly'
+                  ? 'bg-[#1A1A1A] text-white'
+                  : 'text-[#555555]'
+              }`}
+            >
+              Monthly
+            </button>
+            <button
+              type="button"
+              onClick={() => setBillingCycle('yearly')}
+              className={`px-4 py-1.5 rounded-full text-xs font-bold cursor-pointer transition-colors ${
+                billingCycle === 'yearly'
+                  ? 'bg-[#1A1A1A] text-white'
+                  : 'text-[#555555]'
+              }`}
+            >
+              Yearly (Save 2 Months)
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          {PRICING_PLANS.map((plan) => {
+            const price = billingCycle === 'monthly' ? plan.monthly : plan.yearly;
+            const unit = billingCycle === 'monthly' ? '/ month' : '/ year';
+            return (
+              <div
+                key={plan.name}
+                className={`rounded-3xl p-7 flex flex-col justify-between gap-6 border transition-all ${
+                  plan.popular
+                    ? 'bg-[#111524] text-[#FBF7F0] border-[#F59E0B] shadow-2xl scale-[1.01]'
+                    : 'bg-white text-[#1A1A1A] border-[#E4DDD0]'
+                }`}
+              >
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-xl font-bold">{plan.name}</h3>
+                    {plan.popular && (
+                      <span className="px-2.5 py-1 rounded-full bg-[#F59E0B] text-[#111524] text-[10px] font-bold uppercase tracking-wider">
+                        Most Popular
+                      </span>
+                    )}
+                  </div>
+                  <p
+                    className={`text-xs ${
+                      plan.popular ? 'text-[#CBD2E1]' : 'text-[#555555]'
+                    }`}
+                  >
+                    {plan.subtitle}
+                  </p>
+                  <div className="pt-1">
+                    <span className="text-4xl font-extrabold tabular-nums">
+                      ₹{price.toLocaleString('en-IN')}
+                    </span>{' '}
+                    <span
+                      className={`text-xs ${
+                        plan.popular ? 'text-[#CBD2E1]' : 'text-[#555555]'
+                      }`}
+                    >
+                      {unit}
+                    </span>
+                  </div>
+                  <p
+                    className={`text-xs font-bold ${
+                      plan.popular ? 'text-[#F59E0B]' : 'text-[#D6284F]'
+                    }`}
+                  >
+                    {plan.limits}
+                  </p>
+                  <ul className="space-y-2.5 text-xs sm:text-sm pt-2">
+                    {plan.features.map((f) => (
+                      <li key={f} className="flex items-start gap-2.5">
+                        <Check
+                          className={`w-4 h-4 shrink-0 mt-0.5 ${
+                            plan.popular ? 'text-[#F59E0B]' : 'text-[#16A34A]'
+                          }`}
+                        />
+                        <span>{f}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setDemoOpen(true)}
+                  className={`w-full py-3 rounded-full text-xs font-bold uppercase tracking-wider cursor-pointer transition-colors ${
+                    plan.popular
+                      ? 'bg-[#F59E0B] hover:bg-[#D97706] text-[#111524]'
+                      : 'bg-[#1A1A1A] hover:bg-[#333333] text-white'
+                  }`}
+                >
+                  Book Demo for {plan.name}
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* ================================================================= */}
+      {/* EDITORIAL FOOTER                                                  */}
+      {/* ================================================================= */}
+      <footer className="bg-[#111524] text-[#FBF7F0] py-14 px-5 sm:px-8 border-t border-white/10">
+        <div className="max-w-7xl mx-auto grid grid-cols-1 md:grid-cols-4 gap-10 pb-10 border-b border-white/10">
+          <div className="md:col-span-2 space-y-3">
+            <div className="flex items-center gap-2.5">
+              <img
+                src={PLATFORM_CONFIG.logos.symbolWhiteReversed}
+                alt={PLATFORM_CONFIG.name}
+                className="h-8 w-8"
+              />
+              <span className="font-bold text-lg">{PLATFORM_CONFIG.name}</span>
+            </div>
+            <p className="text-xs sm:text-sm text-[#B8C0D4] max-w-md leading-relaxed">
+              {PLATFORM_CONFIG.description}
+            </p>
+          </div>
+          <div className="space-y-2.5 text-xs">
+            <p className="font-bold uppercase tracking-wider text-[#F59E0B]">Platform</p>
+            <div className="flex flex-col gap-2 text-[#D0D5E2]">
+              <button
+                type="button"
+                onClick={() => jumpToS(0.2)}
+                className="text-left hover:text-white cursor-pointer"
+              >
+                5-Act Story
+              </button>
+              <a href="#portals" className="hover:text-white">
+                5 Connected Portals
+              </a>
+              <a href="#pricing" className="hover:text-white">
+                Pricing &amp; Plans
+              </a>
+              <Link href="/level-test" className="hover:text-white">
+                Free CEFR Level Test
+              </Link>
+            </div>
+          </div>
+          <div className="space-y-2.5 text-xs">
+            <p className="font-bold uppercase tracking-wider text-[#F59E0B]">Get Started</p>
+            <div className="flex flex-col gap-2 text-[#D0D5E2]">
+              <button
+                type="button"
+                onClick={() => setDemoOpen(true)}
+                className="text-left hover:text-white cursor-pointer"
+              >
+                Book a Free Demo
+              </button>
+              <a
+                href={WHATSAPP_DEMO_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="hover:text-white"
+              >
+                Chat on WhatsApp
+              </a>
+              <Link href="/auth" className="hover:text-white">
+                Portal Login
+              </Link>
+            </div>
+          </div>
+        </div>
+        <div className="max-w-7xl mx-auto pt-6 flex flex-wrap items-center justify-between gap-3 text-[11px] text-[#98A2B8]">
+          <p>© {new Date().getFullYear()} {PLATFORM_CONFIG.name}. All rights reserved.</p>
+          <p>Built for Indian Coaching Institutes • 0% UPI Commission</p>
+        </div>
+      </footer>
+
+      {/* ================================================================= */}
+      {/* LIQUID-GLASS "BOOK A FREE DEMO" MODAL (Portaled above fixed nav)  */}
+      {/* ================================================================= */}
+      {demoOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setDemoOpen(false);
+            }}
+            className="fixed inset-0 z-[999] bg-black/65 backdrop-blur-md flex items-center justify-center p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Book a Free Demo"
+          >
+            <div className="w-full max-w-md rounded-3xl border border-white/20 bg-[#FFFCF7]/95 backdrop-blur-xl text-[#1A1A1A] p-6 sm:p-7 shadow-2xl space-y-5">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#D6284F]">
+                    Free 15-Minute Walkthrough
+                  </p>
+                  <h3
+                    className="text-2xl font-semibold mt-0.5"
+                    style={{ fontFamily: 'var(--font-playfair), Georgia, serif' }}
+                  >
+                    Tell us about your institute.
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setDemoOpen(false)}
+                  aria-label="Close modal"
+                  className="p-2 rounded-full border border-[#E4DDD0] hover:bg-black/5 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <form onSubmit={handleSubmitDemo} className="space-y-3.5 text-xs">
+                <div>
+                  <label className="font-bold block mb-1">Your Name *</label>
+                  <input
+                    type="text"
+                    required
+                    value={demoForm.name}
+                    onChange={(e) => setDemoForm((p) => ({ ...p, name: e.target.value }))}
+                    placeholder="e.g. Rajesh Sharma"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-[#DDD5C7] bg-white focus:outline-none focus:ring-2 focus:ring-[#F59E0B]"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold block mb-1">Coaching Institute Name *</label>
+                  <input
+                    type="text"
+                    required
+                    value={demoForm.institute}
+                    onChange={(e) => setDemoForm((p) => ({ ...p, institute: e.target.value }))}
+                    placeholder="e.g. Bright Future Academy"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-[#DDD5C7] bg-white focus:outline-none focus:ring-2 focus:ring-[#F59E0B]"
+                  />
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="font-bold block mb-1">WhatsApp / Phone *</label>
+                    <input
+                      type="tel"
+                      required
+                      value={demoForm.phone}
+                      onChange={(e) => setDemoForm((p) => ({ ...p, phone: e.target.value }))}
+                      placeholder="10-digit mobile"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-[#DDD5C7] bg-white focus:outline-none focus:ring-2 focus:ring-[#F59E0B]"
+                    />
+                  </div>
+                  <div>
+                    <label className="font-bold block mb-1">Student Count</label>
+                    <select
+                      value={demoForm.students}
+                      onChange={(e) => setDemoForm((p) => ({ ...p, students: e.target.value }))}
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-[#DDD5C7] bg-white focus:outline-none focus:ring-2 focus:ring-[#F59E0B]"
+                    >
+                      <option>Under 50 students</option>
+                      <option>50–150 students</option>
+                      <option>150–300 students</option>
+                      <option>300–1000 students</option>
+                      <option>1000+ students</option>
+                    </select>
+                  </div>
+                </div>
+                <div>
+                  <label className="font-bold block mb-1">Email (Optional)</label>
+                  <input
+                    type="email"
+                    value={demoForm.email}
+                    onChange={(e) => setDemoForm((p) => ({ ...p, email: e.target.value }))}
+                    placeholder="you@academy.com"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-[#DDD5C7] bg-white focus:outline-none focus:ring-2 focus:ring-[#F59E0B]"
+                  />
+                </div>
+
+                {demoResult && (
+                  <p
+                    className={`rounded-xl px-3.5 py-2.5 font-semibold ${
+                      demoResult.type === 'ok'
+                        ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                        : 'bg-rose-50 text-rose-700 border border-rose-200'
+                    }`}
+                  >
+                    {demoResult.text}
+                  </p>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={demoSubmitting}
+                  className="w-full py-3 rounded-full bg-[#111524] hover:bg-[#1E2540] text-white font-bold uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+                >
+                  {demoSubmitting && <Loader2 className="w-4 h-4 animate-spin" />}
+                  <span>{demoSubmitting ? 'Sending...' : 'Request Free Demo'}</span>
+                </button>
+
+                <a
+                  href={WHATSAPP_DEMO_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full py-2.5 rounded-full bg-[#16A34A] hover:bg-[#15803D] text-white font-bold flex items-center justify-center gap-2"
+                >
+                  <MessageCircle className="w-4 h-4" />
+                  <span>Or Chat Directly on WhatsApp</span>
+                </a>
+              </form>
+            </div>
+          </div>,
+          document.body
+        )}
+    </div>
+  );
+}

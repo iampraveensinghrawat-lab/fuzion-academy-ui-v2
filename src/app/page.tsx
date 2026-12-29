@@ -1,5 +1,5 @@
-import ShineYourSkillFlooLanding from '@/components/landing/ShineYourSkillFlooLanding';
+import ShineYourSkillStoryLanding from '@/components/landing/ShineYourSkillStoryLanding';
 
 export default function HomePage() {
-  return <ShineYourSkillFlooLanding />;
+  return <ShineYourSkillStoryLanding />;
 }
