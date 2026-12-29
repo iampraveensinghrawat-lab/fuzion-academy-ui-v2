@@ -39,16 +39,16 @@ const FRAME_COUNT = 144;
 const frameUrl = (index0: number) =>
   `/story/frames/f_${String(index0 + 1).padStart(3, '0')}.webp`;
 const CAMERA_KEYFRAMES: Array<[number, number, number]> = [
-  [0.0, 0.25, 1.06], // Act I Hero: exhausted owner staring at ringing phone
-  [0.65, 3.2, 1.05], // Hero hold
-  [1.25, 7.6, 1.08], // Act II Problem: flipping paper registers
-  [1.8, 12.8, 1.07], // Problem hold: overwhelmed, fee slips & calculator
-  [2.35, 15.8, 1.06], // Act III Solution begins: picks up phone
-  [2.95, 18.6, 1.06], // Smile + emerald/gold glow in glasses
-  [3.6, 21.1, 1.05], // Glowing emerald-gold wave sweeps across!
-  [4.2, 23.1, 1.04], // Act IV Transformation: calm smiling owner, tablet & wall tiles
-  [4.75, 23.75, 1.04], // Hold calm smiling owner
-  [5.2, 23.92, 1.06], // Act V Your Turn finale
+  [0.0, 0.25, 1.0], // Act I Hero: exhausted owner staring at ringing phone
+  [0.65, 3.2, 1.01], // Hero hold
+  [1.25, 7.6, 1.03], // Act II Problem: flipping paper registers
+  [1.8, 12.8, 1.02], // Problem hold: overwhelmed, fee slips & calculator
+  [2.35, 15.8, 1.01], // Act III Solution begins: picks up phone
+  [2.95, 18.6, 1.01], // Smile + emerald/gold glow in glasses
+  [3.6, 21.1, 1.0], // Glowing emerald-gold wave sweeps across!
+  [4.2, 23.1, 1.0], // Act IV Transformation: calm smiling owner, tablet & wall tiles
+  [4.75, 23.75, 1.0], // Hold calm smiling owner
+  [5.2, 23.92, 1.02], // Act V Your Turn finale
 ];
 
 function lerp(a: number, b: number, t: number): number {
@@ -402,40 +402,35 @@ export default function ShineYourSkillStoryLanding() {
         0,
         Math.min(FRAME_COUNT - 1, (timeSec / FILM_DURATION) * (FRAME_COUNT - 1))
       );
-      const drawKey = `${pos.toFixed(2)}:${W}x${H}`;
-      if (!resized && drawKey === lastDrawnRef.current) return;
-
+      const targetIdx = Math.round(pos);
       const store = framesRef.current;
-      const loIdx = Math.floor(pos);
-      const frac = pos - loIdx;
 
-      // Nearest loaded frame at or before loIdx, fallback to nearest overall
+      // Snap to the single sharpest nearest loaded frame (no ghosted double-exposure blur!)
       let aIdx = -1;
       for (let d = 0; d < FRAME_COUNT; d++) {
-        if (loIdx - d >= 0 && store[loIdx - d]) {
-          aIdx = loIdx - d;
+        if (targetIdx - d >= 0 && store[targetIdx - d]) {
+          aIdx = targetIdx - d;
           break;
         }
-        if (loIdx + d < FRAME_COUNT && store[loIdx + d]) {
-          aIdx = loIdx + d;
+        if (targetIdx + d < FRAME_COUNT && store[targetIdx + d]) {
+          aIdx = targetIdx + d;
           break;
         }
       }
       if (aIdx === -1) return;
+
+      const drawKey = `${aIdx}:${W}x${H}`;
+      if (!resized && drawKey === lastDrawnRef.current) return;
 
       const imgA = store[aIdx];
       if (!imgA) return;
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
 
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
       ctx.clearRect(0, 0, W, H);
       drawCover(ctx, imgA, W, H, 1);
-
-      // Smooth cross-fade to exact next frame when loaded
-      const hiIdx = Math.min(FRAME_COUNT - 1, loIdx + 1);
-      if (aIdx === loIdx && hiIdx !== loIdx && store[hiIdx] && frac > 0.02) {
-        drawCover(ctx, store[hiIdx]!, W, H, frac);
-      }
 
       lastDrawnRef.current = drawKey;
     };
