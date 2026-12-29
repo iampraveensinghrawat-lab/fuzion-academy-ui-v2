@@ -35,6 +35,9 @@ const WHATSAPP_DEMO_URL =
 // Non-linear scroll-to-film keyframes: [scrollScreens (0..5.2), videoSeconds (0..23.95), scale]
 // Flat where people read, steep between acts so the film slows into each headline.
 const FILM_DURATION = 24.0;
+const FRAME_COUNT = 144;
+const frameUrl = (index0: number) =>
+  `/story/frames/f_${String(index0 + 1).padStart(3, '0')}.webp`;
 const CAMERA_KEYFRAMES: Array<[number, number, number]> = [
   [0.0, 0.25, 1.06], // Act I Hero: exhausted owner staring at ringing phone
   [0.65, 3.2, 1.05], // Hero hold
@@ -248,17 +251,16 @@ const PRICING_PLANS = [
 
 export default function ShineYourSkillStoryLanding() {
   const trackRef = useRef<HTMLDivElement | null>(null);
-  const videoRef = useRef<HTMLVideoElement | null>(null);
-  const desiredTimeRef = useRef(0.25);
-  const isSeekingRef = useRef(false);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const framesRef = useRef<Array<HTMLImageElement | null>>([]);
   const sCurrentRef = useRef(0);
   const sGoalRef = useRef(0);
   const autoPlayingRef = useRef(false);
+  const lastDrawnRef = useRef<string>('');
   const [s, setS] = useState(0);
   const [inStory, setInStory] = useState(true);
-  const [videoReady, setVideoReady] = useState(false);
+  const [loadPct, setLoadPct] = useState(0);
   const [autoPlaying, setAutoPlaying] = useState(false);
-  const [isMobileViewport, setIsMobileViewport] = useState(false);
 
   const [showcaseTab, setShowcaseTab] = useState<(typeof SHOWCASE_PORTALS)[number]['id']>('overview');
   const [campusMode, setCampusMode] = useState<'day' | 'night'>('day');
@@ -276,12 +278,66 @@ export default function ShineYourSkillStoryLanding() {
   const [demoSubmitting, setDemoSubmitting] = useState(false);
   const [demoResult, setDemoResult] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
+  // Progressive 2-pass WebP frame preloader (zero video decoder stalls, works on every browser)
   useEffect(() => {
-    const mq = window.matchMedia('(max-width: 767px)');
-    const syncMobile = () => setIsMobileViewport(mq.matches);
-    syncMobile();
-    mq.addEventListener('change', syncMobile);
-    return () => mq.removeEventListener('change', syncMobile);
+    let cancelled = false;
+    const store: Array<HTMLImageElement | null> = new Array(FRAME_COUNT).fill(null);
+    framesRef.current = store;
+    let loaded = 0;
+
+    // Pass 1: every 6th frame first so the entire 5-act story scrubs immediately
+    const pass1: number[] = [];
+    const pass2: number[] = [];
+    for (let i = 0; i < FRAME_COUNT; i++) {
+      if (i === 0 || i === FRAME_COUNT - 1 || i % 6 === 0) pass1.push(i);
+      else pass2.push(i);
+    }
+
+    const loadOne = (idx: number) =>
+      new Promise<void>((resolve) => {
+        if (cancelled) return resolve();
+        const img = new Image();
+        img.decoding = 'async';
+        img.src = frameUrl(idx);
+        const finish = () => {
+          if (cancelled) return resolve();
+          if (img.naturalWidth > 0) {
+            store[idx] = img;
+            loaded++;
+            // Force canvas repaint when a nearer frame arrives
+            lastDrawnRef.current = '';
+            if (loaded === 1 || loaded % 8 === 0 || loaded === FRAME_COUNT) {
+              setLoadPct(Math.round((loaded / FRAME_COUNT) * 100));
+            }
+          }
+          resolve();
+        };
+        img.onload = () => {
+          if (typeof img.decode === 'function') {
+            img.decode().then(finish, finish);
+          } else {
+            finish();
+          }
+        };
+        img.onerror = () => resolve();
+      });
+
+    const runBatches = async (indices: number[], batchSize: number) => {
+      for (let i = 0; i < indices.length; i += batchSize) {
+        if (cancelled) return;
+        await Promise.all(indices.slice(i, i + batchSize).map(loadOne));
+      }
+    };
+
+    (async () => {
+      await loadOne(0);
+      await runBatches(pass1.slice(1), 8);
+      await runBatches(pass2, 10);
+    })();
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   useEffect(() => {
@@ -310,18 +366,78 @@ export default function ShineYourSkillStoryLanding() {
       sGoalRef.current = progress * 5.2;
     };
 
-    const flushSeek = (video: HTMLVideoElement) => {
-      if (video.readyState < 1) return;
-      const dur = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : FILM_DURATION;
-      const target = Math.max(0, Math.min(dur - 0.04, desiredTimeRef.current));
-      if (Math.abs(video.currentTime - target) < 0.025) return;
-      if (isSeekingRef.current || video.seeking) return;
-      isSeekingRef.current = true;
-      try {
-        video.currentTime = target;
-      } catch {
-        isSeekingRef.current = false;
+    const drawCover = (
+      ctx: CanvasRenderingContext2D,
+      img: HTMLImageElement,
+      W: number,
+      H: number,
+      alpha: number
+    ) => {
+      const iw = img.naturalWidth;
+      const ih = img.naturalHeight;
+      if (!iw || !ih) return;
+      const scale = Math.max(W / iw, H / ih);
+      const w = iw * scale;
+      const h = ih * scale;
+      const clampTo = (f: number, box: number, size: number) =>
+        size <= box ? (box - size) / 2 : Math.min(0, Math.max(box - size, box / 2 - f * size));
+      ctx.globalAlpha = alpha;
+      ctx.drawImage(img, clampTo(0.58, W, w), clampTo(0.35, H, h), w, h);
+      ctx.globalAlpha = 1;
+    };
+
+    const drawFrame = (timeSec: number) => {
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const W = Math.max(1, Math.round(canvas.clientWidth * dpr));
+      const H = Math.max(1, Math.round(canvas.clientHeight * dpr));
+      const resized = canvas.width !== W || canvas.height !== H;
+      if (resized) {
+        canvas.width = W;
+        canvas.height = H;
       }
+
+      const pos = Math.max(
+        0,
+        Math.min(FRAME_COUNT - 1, (timeSec / FILM_DURATION) * (FRAME_COUNT - 1))
+      );
+      const drawKey = `${pos.toFixed(2)}:${W}x${H}`;
+      if (!resized && drawKey === lastDrawnRef.current) return;
+
+      const store = framesRef.current;
+      const loIdx = Math.floor(pos);
+      const frac = pos - loIdx;
+
+      // Nearest loaded frame at or before loIdx, fallback to nearest overall
+      let aIdx = -1;
+      for (let d = 0; d < FRAME_COUNT; d++) {
+        if (loIdx - d >= 0 && store[loIdx - d]) {
+          aIdx = loIdx - d;
+          break;
+        }
+        if (loIdx + d < FRAME_COUNT && store[loIdx + d]) {
+          aIdx = loIdx + d;
+          break;
+        }
+      }
+      if (aIdx === -1) return;
+
+      const imgA = store[aIdx];
+      if (!imgA) return;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+
+      ctx.clearRect(0, 0, W, H);
+      drawCover(ctx, imgA, W, H, 1);
+
+      // Smooth cross-fade to exact next frame when loaded
+      const hiIdx = Math.min(FRAME_COUNT - 1, loIdx + 1);
+      if (aIdx === loIdx && hiIdx !== loIdx && store[hiIdx] && frac > 0.02) {
+        drawCover(ctx, store[hiIdx]!, W, H, frac);
+      }
+
+      lastDrawnRef.current = drawKey;
     };
 
     const tick = (now: number) => {
@@ -331,7 +447,7 @@ export default function ShineYourSkillStoryLanding() {
       if (autoPlayingRef.current) {
         const el = trackRef.current;
         if (el) {
-          const nextS = sGoalRef.current + (dt / 1000) * (5.2 / 22);
+          const nextS = sGoalRef.current + (dt / 1000) * (5.2 / 20);
           if (nextS >= 5.2) {
             sGoalRef.current = 5.2;
             stopAutoPlay();
@@ -352,9 +468,7 @@ export default function ShineYourSkillStoryLanding() {
       }
 
       const nextFilm = sampleFilm(sCurrentRef.current);
-      desiredTimeRef.current = nextFilm.time;
-      const video = videoRef.current;
-      if (video) flushSeek(video);
+      drawFrame(nextFilm.time);
 
       setS((prev) =>
         Math.abs(prev - sCurrentRef.current) > 0.002 ? sCurrentRef.current : prev
@@ -377,40 +491,6 @@ export default function ShineYourSkillStoryLanding() {
       window.removeEventListener('touchstart', stopAutoPlay);
     };
   }, []);
-
-  // Re-flush target timestamp cleanly once each seek finishes
-  useEffect(() => {
-    const video = videoRef.current;
-    if (!video) return;
-    const onSeeked = () => {
-      isSeekingRef.current = false;
-      const dur = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : FILM_DURATION;
-      const target = Math.max(0, Math.min(dur - 0.04, desiredTimeRef.current));
-      if (Math.abs(video.currentTime - target) > 0.04) {
-        isSeekingRef.current = true;
-        try {
-          video.currentTime = target;
-        } catch {
-          isSeekingRef.current = false;
-        }
-      }
-    };
-    const onLoadedData = () => {
-      setVideoReady(true);
-      onSeeked();
-    };
-    video.addEventListener('seeked', onSeeked);
-    video.addEventListener('loadeddata', onLoadedData);
-    if (video.readyState >= 2) {
-      setVideoReady(true);
-    } else {
-      setVideoReady(false);
-    }
-    return () => {
-      video.removeEventListener('seeked', onSeeked);
-      video.removeEventListener('loadeddata', onLoadedData);
-    };
-  }, [isMobileViewport]);
 
   const toggleAutoPlay = useCallback(() => {
     if (autoPlayingRef.current) {
@@ -508,10 +588,6 @@ export default function ShineYourSkillStoryLanding() {
   const activePortal =
     SHOWCASE_PORTALS.find((p) => p.id === showcaseTab) || SHOWCASE_PORTALS[0];
 
-  const videoSrc = isMobileViewport
-    ? '/story/hero-story-mobile.mp4'
-    : '/story/hero-story.mp4';
-
   return (
     <div className="min-h-screen bg-[#F7F3EC] text-[#1A1A1A] selection:bg-[#F59E0B]/30 overflow-x-clip">
       {/* FIXED MINIMAL GLASS HEADER */}
@@ -591,27 +667,28 @@ export default function ShineYourSkillStoryLanding() {
           >
             {/* Instant-paint poster image underneath so frame 0 is sharp on load */}
             <img
-              src="/story/hero-story-poster.jpg"
+              src="/story/frames/f_001.webp"
               alt="Exhausted coaching institute owner overwhelmed by paper registers late at night"
               className="w-full h-full object-cover object-[58%_35%] select-none pointer-events-none"
               draggable={false}
             />
-            {/* Smooth scroll-scrubbed H.264 video synced to eased scroll position */}
-            <video
-              key={videoSrc}
-              ref={videoRef}
-              src={videoSrc}
-              poster="/story/hero-story-poster.jpg"
-              muted
-              playsInline
-              preload="auto"
-              disableRemotePlayback
+            {/* Ultra-smooth 60fps canvas sequence renderer (zero video decoder lockups!) */}
+            <canvas
+              ref={canvasRef}
               aria-hidden="true"
-              className={`absolute inset-0 w-full h-full object-cover object-[58%_35%] transition-opacity duration-500 select-none pointer-events-none ${
-                videoReady ? 'opacity-100' : 'opacity-0'
-              }`}
+              className="absolute inset-0 w-full h-full select-none pointer-events-none"
             />
           </div>
+
+          {/* Discreet frame-stream progress hairline (auto-hides at 100%) */}
+          {loadPct < 100 && (
+            <div className="absolute top-16 inset-x-0 h-[2px] z-30 bg-white/10 pointer-events-none">
+              <div
+                className="h-full bg-[#F59E0B] transition-all duration-200"
+                style={{ width: `${Math.max(4, loadPct)}%` }}
+              />
+            </div>
+          )}
 
           {/* Dynamic readability scrims calibrated for moody dark 3D office footage */}
           <div
