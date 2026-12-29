@@ -15,6 +15,8 @@ import {
   Loader2,
   MessageCircle,
   Moon,
+  Pause,
+  Play,
   PlayCircle,
   ShieldCheck,
   Sun,
@@ -30,20 +32,20 @@ const WHATSAPP_DEMO_URL =
     'Hi! I saw the Shine Your Skill 3D walkthrough and want to book a free demo for my coaching institute.'
   );
 
-// Smooth non-linear keyframes: [scrollScreens (0..5.2), panPercent (0..100), scale, nightOpacity]
-const CAMERA_KEYFRAMES: Array<[number, number, number, number]> = [
-  [0.0, 0, 1.24, 1.0], // Hero: Worried owner on far left, Night
-  [0.75, 4, 1.22, 1.0], // Hold for reading Hero
-  [1.15, 8, 1.26, 0.96], // Problem: zoom on registers & phone
-  [1.85, 10, 1.24, 0.92], // Hold for Problem pain points
-  [2.3, 28, 1.18, 0.0], // Sunrise! Student Portal (200+ Games)
-  [2.65, 46, 1.18, 0.0], // Teacher Portal (Zero-Prep Games)
-  [2.98, 63, 1.18, 0.0], // Parent Portal (Performance + Fees)
-  [3.3, 79, 1.18, 0.0], // Admin Portal (Control & Profit)
-  [3.62, 96, 1.16, 0.0], // Counsellor Portal (WhatsApp Leads)
-  [4.15, 50, 1.0, 0.0], // Transformation: pull back wide, Day
-  [4.7, 50, 1.0, 0.0], // Hold wide campus
-  [5.2, 50, 1.02, 0.15], // Your Turn finale
+// Non-linear scroll-to-film keyframes: [scrollScreens (0..5.2), videoSeconds (0..23.95), scale]
+// Flat where people read, steep between acts so the film slows into each headline.
+const FILM_DURATION = 24.0;
+const CAMERA_KEYFRAMES: Array<[number, number, number]> = [
+  [0.0, 0.25, 1.06], // Act I Hero: exhausted owner staring at ringing phone
+  [0.65, 3.2, 1.05], // Hero hold
+  [1.25, 7.6, 1.08], // Act II Problem: flipping paper registers
+  [1.8, 12.8, 1.07], // Problem hold: overwhelmed, fee slips & calculator
+  [2.35, 15.8, 1.06], // Act III Solution begins: picks up phone
+  [2.95, 18.6, 1.06], // Smile + emerald/gold glow in glasses
+  [3.6, 21.1, 1.05], // Glowing emerald-gold wave sweeps across!
+  [4.2, 23.1, 1.04], // Act IV Transformation: calm smiling owner, tablet & wall tiles
+  [4.75, 23.75, 1.04], // Hold calm smiling owner
+  [5.2, 23.92, 1.06], // Act V Your Turn finale
 ];
 
 function lerp(a: number, b: number, t: number): number {
@@ -54,26 +56,24 @@ function clamp01(v: number): number {
   return Math.max(0, Math.min(1, v));
 }
 
-function sampleCamera(s: number): { pan: number; scale: number; nightOpacity: number } {
+function sampleFilm(s: number): { time: number; scale: number } {
   const kf = CAMERA_KEYFRAMES;
-  if (s <= kf[0][0]) return { pan: kf[0][1], scale: kf[0][2], nightOpacity: kf[0][3] };
+  if (s <= kf[0][0]) return { time: kf[0][1], scale: kf[0][2] };
   const last = kf[kf.length - 1];
-  if (s >= last[0]) return { pan: last[1], scale: last[2], nightOpacity: last[3] };
+  if (s >= last[0]) return { time: last[1], scale: last[2] };
   for (let i = 0; i < kf.length - 1; i++) {
     const a = kf[i];
     const b = kf[i + 1];
     if (s >= a[0] && s <= b[0]) {
       const u = (s - a[0]) / (b[0] - a[0] || 1);
-      // Smoothstep easing between stops
       const e = u * u * (3 - 2 * u);
       return {
-        pan: lerp(a[1], b[1], e),
+        time: lerp(a[1], b[1], e),
         scale: lerp(a[2], b[2], e),
-        nightOpacity: lerp(a[3], b[3], e),
       };
     }
   }
-  return { pan: 50, scale: 1, nightOpacity: 0 };
+  return { time: 0.25, scale: 1.05 };
 }
 
 function windowAlpha(s: number, inStart: number, inEnd: number, outStart: number, outEnd: number): number {
@@ -248,9 +248,17 @@ const PRICING_PLANS = [
 
 export default function ShineYourSkillStoryLanding() {
   const trackRef = useRef<HTMLDivElement | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const desiredTimeRef = useRef(0.25);
+  const isSeekingRef = useRef(false);
   const sCurrentRef = useRef(0);
   const sGoalRef = useRef(0);
+  const autoPlayingRef = useRef(false);
   const [s, setS] = useState(0);
+  const [inStory, setInStory] = useState(true);
+  const [videoReady, setVideoReady] = useState(false);
+  const [autoPlaying, setAutoPlaying] = useState(false);
+  const [isMobileViewport, setIsMobileViewport] = useState(false);
 
   const [showcaseTab, setShowcaseTab] = useState<(typeof SHOWCASE_PORTALS)[number]['id']>('overview');
   const [campusMode, setCampusMode] = useState<'day' | 'night'>('day');
@@ -269,6 +277,14 @@ export default function ShineYourSkillStoryLanding() {
   const [demoResult, setDemoResult] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   useEffect(() => {
+    const mq = window.matchMedia('(max-width: 767px)');
+    const syncMobile = () => setIsMobileViewport(mq.matches);
+    syncMobile();
+    mq.addEventListener('change', syncMobile);
+    return () => mq.removeEventListener('change', syncMobile);
+  }, []);
+
+  useEffect(() => {
     const prefersReduced =
       typeof window !== 'undefined' &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -276,18 +292,57 @@ export default function ShineYourSkillStoryLanding() {
     let rafId = 0;
     let lastTs = performance.now();
 
+    const stopAutoPlay = () => {
+      if (autoPlayingRef.current) {
+        autoPlayingRef.current = false;
+        setAutoPlaying(false);
+      }
+    };
+
     const updateGoal = () => {
       const el = trackRef.current;
       if (!el) return;
       const rect = el.getBoundingClientRect();
+      setInStory(rect.bottom > 64);
+      if (autoPlayingRef.current) return;
       const maxScroll = Math.max(1, el.offsetHeight - window.innerHeight);
       const progress = clamp01(-rect.top / maxScroll);
       sGoalRef.current = progress * 5.2;
     };
 
+    const flushSeek = (video: HTMLVideoElement) => {
+      if (video.readyState < 1) return;
+      const dur = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : FILM_DURATION;
+      const target = Math.max(0, Math.min(dur - 0.04, desiredTimeRef.current));
+      if (Math.abs(video.currentTime - target) < 0.025) return;
+      if (isSeekingRef.current || video.seeking) return;
+      isSeekingRef.current = true;
+      try {
+        video.currentTime = target;
+      } catch {
+        isSeekingRef.current = false;
+      }
+    };
+
     const tick = (now: number) => {
       const dt = Math.min(64, Math.max(1, now - lastTs));
       lastTs = now;
+
+      if (autoPlayingRef.current) {
+        const el = trackRef.current;
+        if (el) {
+          const nextS = sGoalRef.current + (dt / 1000) * (5.2 / 22);
+          if (nextS >= 5.2) {
+            sGoalRef.current = 5.2;
+            stopAutoPlay();
+          } else {
+            sGoalRef.current = nextS;
+          }
+          const maxScroll = Math.max(1, el.offsetHeight - window.innerHeight);
+          const y = el.offsetTop + (sGoalRef.current / 5.2) * maxScroll;
+          window.scrollTo({ top: y, behavior: 'auto' });
+        }
+      }
 
       if (prefersReduced) {
         sCurrentRef.current = sGoalRef.current;
@@ -295,6 +350,11 @@ export default function ShineYourSkillStoryLanding() {
         sCurrentRef.current +=
           (sGoalRef.current - sCurrentRef.current) * (1 - Math.exp(-dt / 120));
       }
+
+      const nextFilm = sampleFilm(sCurrentRef.current);
+      desiredTimeRef.current = nextFilm.time;
+      const video = videoRef.current;
+      if (video) flushSeek(video);
 
       setS((prev) =>
         Math.abs(prev - sCurrentRef.current) > 0.002 ? sCurrentRef.current : prev
@@ -305,13 +365,67 @@ export default function ShineYourSkillStoryLanding() {
     updateGoal();
     window.addEventListener('scroll', updateGoal, { passive: true });
     window.addEventListener('resize', updateGoal);
+    window.addEventListener('wheel', stopAutoPlay, { passive: true });
+    window.addEventListener('touchstart', stopAutoPlay, { passive: true });
     rafId = window.requestAnimationFrame(tick);
 
     return () => {
       window.cancelAnimationFrame(rafId);
       window.removeEventListener('scroll', updateGoal);
       window.removeEventListener('resize', updateGoal);
+      window.removeEventListener('wheel', stopAutoPlay);
+      window.removeEventListener('touchstart', stopAutoPlay);
     };
+  }, []);
+
+  // Re-flush target timestamp cleanly once each seek finishes
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    const onSeeked = () => {
+      isSeekingRef.current = false;
+      const dur = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : FILM_DURATION;
+      const target = Math.max(0, Math.min(dur - 0.04, desiredTimeRef.current));
+      if (Math.abs(video.currentTime - target) > 0.04) {
+        isSeekingRef.current = true;
+        try {
+          video.currentTime = target;
+        } catch {
+          isSeekingRef.current = false;
+        }
+      }
+    };
+    const onLoadedData = () => {
+      setVideoReady(true);
+      onSeeked();
+    };
+    video.addEventListener('seeked', onSeeked);
+    video.addEventListener('loadeddata', onLoadedData);
+    if (video.readyState >= 2) {
+      setVideoReady(true);
+    } else {
+      setVideoReady(false);
+    }
+    return () => {
+      video.removeEventListener('seeked', onSeeked);
+      video.removeEventListener('loadeddata', onLoadedData);
+    };
+  }, [isMobileViewport]);
+
+  const toggleAutoPlay = useCallback(() => {
+    if (autoPlayingRef.current) {
+      autoPlayingRef.current = false;
+      setAutoPlaying(false);
+      return;
+    }
+    if (sGoalRef.current >= 5.05) {
+      sGoalRef.current = 0;
+      sCurrentRef.current = 0;
+      const el = trackRef.current;
+      if (el) window.scrollTo({ top: el.offsetTop, behavior: 'auto' });
+    }
+    autoPlayingRef.current = true;
+    setAutoPlaying(true);
   }, []);
 
   useEffect(() => {
@@ -379,13 +493,13 @@ export default function ShineYourSkillStoryLanding() {
     }
   };
 
-  const cam = sampleCamera(s);
+  const film = sampleFilm(s);
   const heroAlpha = windowAlpha(s, -0.5, 0.0, 0.65, 1.0);
   const problemAlpha = windowAlpha(s, 0.9, 1.25, 1.75, 2.08);
   const solutionHeaderAlpha = windowAlpha(s, 1.98, 2.2, 3.68, 3.92);
   const transformAlpha = windowAlpha(s, 3.85, 4.15, 4.6, 4.82);
   const finaleAlpha = clamp01((s - 4.72) / 0.28);
-  const isNightHeader = cam.nightOpacity > 0.45 || finaleAlpha > 0.55;
+  const isNightHeader = inStory;
 
   const activeSolutionStep =
     SOLUTION_STEPS.find((st) => s >= st.start && s < st.end) || null;
@@ -394,9 +508,9 @@ export default function ShineYourSkillStoryLanding() {
   const activePortal =
     SHOWCASE_PORTALS.find((p) => p.id === showcaseTab) || SHOWCASE_PORTALS[0];
 
-  // Camera translation across an oversized panorama (312vw wide on desktop, 420vw on mobile)
-  // pans smoothly from left (0%) to right (-maxOffset%).
-  const panRatio = -(cam.pan / 100);
+  const videoSrc = isMobileViewport
+    ? '/story/hero-story-mobile.mp4'
+    : '/story/hero-story.mp4';
 
   return (
     <div className="min-h-screen bg-[#F7F3EC] text-[#1A1A1A] selection:bg-[#F59E0B]/30 overflow-x-clip">
@@ -467,44 +581,44 @@ export default function ShineYourSkillStoryLanding() {
         aria-label="Shine Your Skill 5-Act Coaching Story"
       >
         <div className="sticky top-0 h-[100svh] w-full overflow-hidden">
-          {/* Panoramic 3D Camera Rig (Day beneath Night for silky cross-fade) */}
+          {/* Scroll-Scrubbed 3D Story Film Stage */}
           <div
-            className="absolute inset-0 will-change-transform"
+            className="absolute inset-0 will-change-transform overflow-hidden bg-[#0F1420]"
             style={{
-              transform: `scale(${cam.scale})`,
-              transformOrigin: '50% 50%',
+              transform: `scale(${film.scale})`,
+              transformOrigin: '55% 42%',
             }}
           >
-            <div
-              className="absolute top-0 bottom-0 left-0 h-full w-[420vw] sm:w-[312vw] [--pan-max:76.19%] sm:[--pan-max:67.95%] will-change-transform"
-              style={{
-                transform: `translate3d(calc(${panRatio} * var(--pan-max)), 0, 0)`,
-              }}
-            >
-              {/* Daylight Coaching Institute Panorama */}
-              <img
-                src="/story/campus-day.jpg"
-                alt="Shine Your Skill connected coaching institute in daylight"
-                className="w-full h-full object-cover object-center select-none pointer-events-none"
-                draggable={false}
-              />
-              {/* Nighttime Glowing Coaching Institute Panorama (cross-fades on scroll!) */}
-              <img
-                src="/story/campus-night.jpg"
-                alt="Worried coaching owner working late at night surrounded by paper registers"
-                className="absolute inset-0 w-full h-full object-cover object-center select-none pointer-events-none"
-                style={{ opacity: cam.nightOpacity }}
-                draggable={false}
-              />
-            </div>
+            {/* Instant-paint poster image underneath so frame 0 is sharp on load */}
+            <img
+              src="/story/hero-story-poster.jpg"
+              alt="Exhausted coaching institute owner overwhelmed by paper registers late at night"
+              className="w-full h-full object-cover object-[58%_35%] select-none pointer-events-none"
+              draggable={false}
+            />
+            {/* Smooth scroll-scrubbed H.264 video synced to eased scroll position */}
+            <video
+              key={videoSrc}
+              ref={videoRef}
+              src={videoSrc}
+              poster="/story/hero-story-poster.jpg"
+              muted
+              playsInline
+              preload="auto"
+              disableRemotePlayback
+              aria-hidden="true"
+              className={`absolute inset-0 w-full h-full object-cover object-[58%_35%] transition-opacity duration-500 select-none pointer-events-none ${
+                videoReady ? 'opacity-100' : 'opacity-0'
+              }`}
+            />
           </div>
 
-          {/* Dynamic readability scrims */}
+          {/* Dynamic readability scrims calibrated for moody dark 3D office footage */}
           <div
             className="absolute inset-0 pointer-events-none transition-opacity duration-300"
             style={{
               background:
-                'linear-gradient(90deg, rgba(11,15,25,0.88) 0%, rgba(11,15,25,0.58) 42%, rgba(11,15,25,0.16) 76%, rgba(11,15,25,0.38) 100%)',
+                'linear-gradient(90deg, rgba(11,15,25,0.88) 0%, rgba(11,15,25,0.62) 38%, rgba(11,15,25,0.14) 68%, rgba(11,15,25,0.34) 100%)',
               opacity: Math.max(heroAlpha, problemAlpha) * 0.96,
             }}
           />
@@ -512,8 +626,8 @@ export default function ShineYourSkillStoryLanding() {
             className="absolute inset-0 pointer-events-none"
             style={{
               background:
-                'linear-gradient(180deg, rgba(255,252,247,0.82) 0%, rgba(255,252,247,0.08) 38%, rgba(15,20,32,0.18) 68%, rgba(15,20,32,0.86) 100%)',
-              opacity: Math.max(solutionHeaderAlpha, transformAlpha) * 0.95,
+                'linear-gradient(180deg, rgba(11,15,25,0.78) 0%, rgba(11,15,25,0.08) 34%, rgba(11,15,25,0.12) 66%, rgba(11,15,25,0.84) 100%)',
+              opacity: Math.max(solutionHeaderAlpha, transformAlpha) * 0.96,
             }}
           />
           <div
@@ -639,27 +753,27 @@ export default function ShineYourSkillStoryLanding() {
             </div>
           </div>
 
-          {/* ACT III — THE SOLUTION (Sunrise pan across all 5 portals!) */}
+          {/* ACT III — THE SOLUTION (Glowing wave & transformation!) */}
           <div
             className="absolute inset-0 flex flex-col justify-between px-5 sm:px-10 lg:px-16 pt-24 pb-8 pointer-events-none"
             style={{ opacity: solutionHeaderAlpha }}
           >
             <div className="max-w-2xl space-y-1.5">
-              <p className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.2em] text-[#D6284F]">
-                <span className="w-6 h-px bg-[#D6284F]" />
+              <p className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.2em] text-[#F59E0B]">
+                <span className="w-6 h-px bg-[#F59E0B]" />
                 III. The Solution • Custom CRM + LMS Under Your Brand
               </p>
               <h2
-                className="text-2xl sm:text-4xl lg:text-[44px] font-semibold leading-tight text-[#111524]"
+                className="text-2xl sm:text-4xl lg:text-[44px] font-semibold leading-tight text-[#FBF7F0] drop-shadow-md"
                 style={{ fontFamily: 'var(--font-playfair), Georgia, serif' }}
               >
                 Our team listens, builds &amp; connects{' '}
-                <span className="italic font-normal text-[#D6284F]">all 5 portals.</span>
+                <span className="italic font-normal text-[#F59E0B]">all 5 portals.</span>
               </h2>
             </div>
 
             {activeSolutionStep && (
-              <div className="max-w-md rounded-2xl border border-white/25 bg-[#0F1420]/84 backdrop-blur-md p-5 text-[#FBF7F0] shadow-2xl space-y-2 transition-all duration-300 pointer-events-auto">
+              <div className="max-w-md rounded-2xl border border-white/20 bg-[#0F1420]/82 backdrop-blur-md p-5 text-[#FBF7F0] shadow-2xl space-y-2 transition-all duration-300 pointer-events-auto">
                 <span
                   className="inline-block px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider text-white"
                   style={{ backgroundColor: activeSolutionStep.color }}
@@ -685,16 +799,16 @@ export default function ShineYourSkillStoryLanding() {
             }}
           >
             <div className="max-w-2xl space-y-2">
-              <p className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.2em] text-emerald-700">
-                <span className="w-6 h-px bg-emerald-700" />
+              <p className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.2em] text-emerald-400">
+                <span className="w-6 h-px bg-emerald-400" />
                 IV. The Transformation
               </p>
               <h2
-                className="text-3xl sm:text-5xl font-semibold leading-tight text-[#111524]"
+                className="text-3xl sm:text-5xl font-semibold leading-tight text-[#FBF7F0] drop-shadow-md"
                 style={{ fontFamily: 'var(--font-playfair), Georgia, serif' }}
               >
                 Same institute.{' '}
-                <span className="italic font-normal text-emerald-700">
+                <span className="italic font-normal text-emerald-400">
                   Calm owner. Real profit.
                 </span>
               </h2>
@@ -783,6 +897,26 @@ export default function ShineYourSkillStoryLanding() {
               </div>
             </div>
           </div>
+
+          {/* Discreet Auto-Play Film Toggle (bottom-right of sticky stage) */}
+          <button
+            type="button"
+            onClick={toggleAutoPlay}
+            aria-label={autoPlaying ? 'Pause story film' : 'Play story film'}
+            className="absolute right-4 sm:right-6 bottom-5 sm:bottom-6 z-30 inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-[#0F1420]/80 hover:bg-[#0F1420] text-[#FBF7F0] backdrop-blur-md px-3.5 py-2 text-[11px] font-bold uppercase tracking-wider shadow-xl transition-colors cursor-pointer"
+          >
+            {autoPlaying ? (
+              <>
+                <Pause className="w-3.5 h-3.5 text-[#F59E0B]" />
+                <span>Pause</span>
+              </>
+            ) : (
+              <>
+                <Play className="w-3.5 h-3.5 text-[#F59E0B]" />
+                <span>Watch Story</span>
+              </>
+            )}
+          </button>
 
           {/* Right-Edge Vertical Scene Progress Dots (scoped inside sticky stage) */}
           <div className="hidden sm:flex flex-col items-end gap-3 absolute right-5 top-1/2 -translate-y-1/2 z-30">
