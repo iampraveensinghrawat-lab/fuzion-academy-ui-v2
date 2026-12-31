@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 import AuthCardLayout from '@/components/auth/AuthCardLayout';
 import { useAuthStore } from '@/lib/authStore';
 import { useTenantBranding, withAcademyParam } from '@/lib/useTenantBranding';
-import { Eye, EyeOff, Lock, Mail, ArrowRight, Loader2, AlertCircle, ShieldAlert, KeyRound } from 'lucide-react';
+import { Eye, EyeOff, Lock, Mail, Loader2, AlertCircle, ShieldAlert, KeyRound } from 'lucide-react';
 
 export default function AdminLoginPage() {
   const router = useRouter();
@@ -46,7 +46,7 @@ export default function AdminLoginPage() {
     >
       <form onSubmit={handleSubmit} className="space-y-4">
         {errorMessage && (
-          <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold rounded-2xl flex items-center gap-2">
+          <div role="alert" className="p-3 bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold rounded-2xl flex items-center gap-2">
             <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
             <span>{errorMessage}</span>
           </div>
@@ -61,14 +61,17 @@ export default function AdminLoginPage() {
 
         {/* Email */}
         <div>
-          <label className="block text-xs font-bold text-gray-700 mb-1">
+          <label htmlFor="admin-login-email" className="block text-xs font-bold text-gray-700 mb-1">
             Registered Administrator Email
           </label>
           <div className="relative">
             <Mail className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
+              id="admin-login-email"
+              name="email"
               type="email"
               required
+              autoComplete="username"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder={brand.isDefault ? 'e.g. admin@fuzion.com' : 'e.g. owner@youracademy.com'}
@@ -80,7 +83,7 @@ export default function AdminLoginPage() {
         {/* Password */}
         <div>
           <div className="flex items-center justify-between mb-1">
-            <label className="block text-xs font-bold text-gray-700">Master Password</label>
+            <label htmlFor="admin-login-password" className="block text-xs font-bold text-gray-700">Master Password</label>
             <Link
               href={withAcademyParam('/auth/forgot-password?role=admin', brand.slug)}
               className="text-[11px] font-bold text-slate-700 hover:text-black"
@@ -91,8 +94,11 @@ export default function AdminLoginPage() {
           <div className="relative">
             <Lock className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
+              id="admin-login-password"
+              name="password"
               type={showPassword ? 'text' : 'password'}
               required
+              autoComplete="current-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="Enter administrative master password"

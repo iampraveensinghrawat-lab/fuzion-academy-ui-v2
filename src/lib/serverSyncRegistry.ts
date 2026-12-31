@@ -95,6 +95,8 @@ export function sanitizeUserRecord<T extends SyncedUserRecord>(
     password_hash: _omittedSnake,
     ...safeUser
   } = user as T & { password_hash?: unknown };
+  void _omitted;
+  void _omittedSnake;
   return safeUser as Omit<T, 'passwordHash'>;
 }
 

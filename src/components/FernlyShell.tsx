@@ -201,7 +201,6 @@ export default function FernlyShell({
   const {
     activeTab,
     setActiveTab,
-    currentRole,
     theme,
     setTheme,
     studentName,

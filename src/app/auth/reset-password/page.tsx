@@ -101,9 +101,9 @@ function ResetPasswordContent() {
             <CheckCircle className="w-8 h-8" />
           </div>
 
-          <h3 className="text-lg font-black text-emerald-950">
+          <h2 className="text-lg font-black text-emerald-950">
             Password Successfully Updated!
-          </h3>
+          </h2>
 
           <p className="text-xs text-emerald-800 leading-relaxed max-w-sm mx-auto">
             Your credentials have been securely refreshed. The single-use reset token has been invalidated. You can now log in with your new password.
@@ -120,7 +120,7 @@ function ResetPasswordContent() {
       ) : !token ? (
         <div className="p-6 bg-rose-50 border border-rose-200 rounded-2xl text-center space-y-3">
           <AlertCircle className="w-8 h-8 text-rose-600 mx-auto" />
-          <h3 className="font-bold text-sm text-rose-900">Missing Reset Token</h3>
+          <h2 className="font-bold text-sm text-rose-900">Missing Reset Token</h2>
           <p className="text-xs text-rose-700">
             No valid password reset token was provided in the URL. Please request a fresh reset link.
           </p>

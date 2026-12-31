@@ -142,6 +142,8 @@ const Login1 = ({
 
         <div className="flex flex-col gap-2">
           <Input
+            id="login-email"
+            name="email"
             type={emailType}
             required
             autoComplete={emailAutoComplete}
@@ -155,6 +157,8 @@ const Login1 = ({
         <div className="flex flex-col gap-1.5">
           <div className="relative">
             <Input
+              id="login-password"
+              name="password"
               type={showPassword ? 'text' : 'password'}
               required
               autoComplete="current-password"

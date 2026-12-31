@@ -8,10 +8,10 @@ import { useAuthStore } from '@/lib/authStore';
 import { useTenantBranding } from '@/lib/useTenantBranding';
 import { useModalEscape } from '@/lib/useModalEscape';
 import { devWarn } from '@/lib/devLog';
-import { FileText, Download, Eye, Search, Filter, X, Sparkles, Upload, Plus, CheckCircle, ExternalLink, Trash2, RefreshCw, Loader2, Lock, LogIn } from 'lucide-react';
+import { FileText, Download, Eye, Search, Filter, X, Upload, CheckCircle, ExternalLink, Trash2, RefreshCw, Loader2, Lock, LogIn } from 'lucide-react';
 
 export default function MaterialsTab() {
-  const { customMaterials, setActiveTab, addMaterial, deleteMaterial, updateMaterial, deletedMaterialIds } = useAppStore();
+  const { customMaterials, addMaterial, deleteMaterial, updateMaterial, deletedMaterialIds } = useAppStore();
   const { currentUser } = useAuthStore();
   const brand = useTenantBranding();
   const isSignedIn = Boolean(currentUser);
@@ -257,7 +257,7 @@ export default function MaterialsTab() {
       const resText = await res.text();
       try {
         data = JSON.parse(resText);
-      } catch (jsonErr) {
+      } catch {
         if (!res.ok) {
           throw new Error(resText.includes('Request Entity Too Large') ? 'File size exceeds serverless limits. Please ensure Supabase storage is active.' : resText);
         }

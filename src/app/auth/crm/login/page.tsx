@@ -434,12 +434,21 @@ export default function CrmLoginPage() {
                 </div>
 
                 <div>
-                  <label
-                    htmlFor="crm-password"
-                    className="block text-xs font-semibold mb-1.5"
-                  >
-                    Password
-                  </label>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label
+                      htmlFor="crm-password"
+                      className="block text-xs font-semibold"
+                    >
+                      Password
+                    </label>
+                    <Link
+                      href={withAcademyParam('/auth/forgot-password', brand.slug)}
+                      className="text-[11px] font-semibold hover:underline"
+                      style={{ color: 'var(--fernly-accent-text, #0F5132)' }}
+                    >
+                      Forgot password?
+                    </Link>
+                  </div>
                   <div className="relative">
                     <Lock
                       className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"

@@ -41,7 +41,6 @@ import {
   X,
   Receipt,
   Phone,
-  ClipboardCheck,
   Trophy,
   SlidersHorizontal,
   GripVertical,

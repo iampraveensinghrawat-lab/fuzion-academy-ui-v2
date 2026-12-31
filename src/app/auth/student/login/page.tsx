@@ -95,7 +95,10 @@ export default function StudentLoginPage() {
         onSubmit={handleSubmit}
         alertSlot={
           errorMessage ? (
-            <div className="p-3 rounded-lg border border-rose-200 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-rose-300 text-xs font-medium flex items-start gap-2">
+            <div
+              role="alert"
+              className="p-3 rounded-lg border border-rose-200 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-rose-300 text-xs font-medium flex items-start gap-2"
+            >
               <AlertCircle className="size-4 shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
               <span>{errorMessage}</span>
             </div>

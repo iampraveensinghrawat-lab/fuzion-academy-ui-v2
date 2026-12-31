@@ -14,7 +14,6 @@ import {
   CalendarCheck,
   FileQuestion,
   BookOpen,
-  DollarSign,
   Upload,
   Download,
   Plus,
@@ -69,7 +68,6 @@ export default function FacultyPortalTab() {
     addStudent,
     updateStudent,
     deleteStudent,
-    homeworks,
     addHomework,
     customMaterials,
     addMaterial,
@@ -805,7 +803,7 @@ export default function FacultyPortalTab() {
       let data: any = {};
       try {
         data = JSON.parse(resText);
-      } catch (jsonErr) {
+      } catch {
         if (!res.ok) {
           throw new Error(resText || 'Failed to upload HTML game');
         }
@@ -876,7 +874,7 @@ export default function FacultyPortalTab() {
       let data: any = {};
       try {
         data = JSON.parse(resText);
-      } catch (jsonErr) {
+      } catch {
         if (!res.ok) {
           throw new Error(resText.includes('Request Entity Too Large') ? 'File size exceeds serverless limits.' : resText);
         }

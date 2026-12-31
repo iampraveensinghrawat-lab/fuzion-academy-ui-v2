@@ -166,6 +166,17 @@ function PortalPausedContent() {
     };
   }, [slugParam]);
 
+  useEffect(() => {
+    if (typeof document === 'undefined' || !academy?.name) return;
+    const prefix =
+      reason === 'subscription_expired'
+        ? 'Renewal Required'
+        : reason === 'service_disabled'
+          ? `${serviceLabel || 'Service'} Paused`
+          : 'Portal Paused';
+    document.title = `${prefix} | ${academy.name}`;
+  }, [academy?.name, reason, serviceLabel]);
+
   const centerName = academy?.name?.trim() || 'This learning center';
   const accentHex =
     academy?.primaryHex && HEX_COLOR_RE.test(academy.primaryHex)

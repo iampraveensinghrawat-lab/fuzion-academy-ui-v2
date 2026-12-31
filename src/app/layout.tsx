@@ -37,6 +37,9 @@ const SITE_DESCRIPTION = PLATFORM_CONFIG.description;
 
 export const metadata: Metadata = {
   metadataBase: new URL(PLATFORM_CONFIG.siteUrl),
+  alternates: {
+    canonical: './',
+  },
   title: {
     default: SITE_TITLE,
     template: `%s | ${PLATFORM_CONFIG.name}`,

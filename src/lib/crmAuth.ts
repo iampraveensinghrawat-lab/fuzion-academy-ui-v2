@@ -357,6 +357,7 @@ function getDefaultCounselors(): CounselorRecord[] {
 
 export function sanitizeCounselor(counselor: CounselorRecord): PublicCounselor {
   const { passwordHash: _omitted, ...safe } = counselor;
+  void _omitted;
   return safe;
 }
 

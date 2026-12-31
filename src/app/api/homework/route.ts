@@ -311,6 +311,7 @@ export async function PATCH(req: NextRequest) {
         .map((k) => k.trim().toUpperCase())
         .includes(cleanKey);
       const { completedByCodes: _omitted, ...safeItem } = item;
+      void _omitted;
       return NextResponse.json({
         success: true,
         homework: {

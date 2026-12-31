@@ -144,9 +144,9 @@ export default function AuthCardLayout({
             <span className="inline-flex items-center px-3 py-1 rounded-full bg-white/15 border border-white/20 text-[10px] font-bold uppercase tracking-wider text-white">
               {badgeText}
             </span>
-            <h2 className="text-2xl sm:text-3xl xl:text-[36px] font-bold tracking-tight leading-[1.15] text-white">
+            <p className="text-2xl sm:text-3xl xl:text-[36px] font-bold tracking-tight leading-[1.15] text-white">
               {heroHeadline}
-            </h2>
+            </p>
             <p className="text-xs sm:text-sm text-white/80 font-normal max-w-md leading-relaxed">
               {heroDescription}
             </p>

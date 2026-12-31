@@ -91,7 +91,8 @@ function ForgotPasswordContent() {
           <div className="pt-2 text-center">
             <Link
               href={withAcademyParam(`/auth/${role}/login`, brand.slug)}
-              className="text-xs font-bold text-indigo-700 hover:underline"
+              className="text-xs font-bold hover:underline"
+              style={{ color: 'var(--fernly-accent-text, #0F5132)' }}
             >
               &larr; Back to {role.toUpperCase()} Login
             </Link>
@@ -100,7 +101,7 @@ function ForgotPasswordContent() {
       ) : (
         <form onSubmit={handleSubmit} className="space-y-4">
           {errorMessage && (
-            <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold rounded-2xl flex items-center gap-2">
+            <div role="alert" className="p-3 bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold rounded-2xl flex items-center gap-2">
               <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
               <span>{errorMessage}</span>
             </div>
@@ -108,16 +109,17 @@ function ForgotPasswordContent() {
 
           {/* Role selector */}
           <div>
-            <label className="block text-xs font-bold text-gray-700 mb-1">Select User Portal</label>
+            <span className="block text-xs font-bold text-gray-700 mb-1">Select User Portal</span>
             <div className="grid grid-cols-4 gap-2">
               {(['student', 'teacher', 'admin', 'parent'] as UserRole[]).map((r) => (
                 <button
                   key={r}
                   type="button"
                   onClick={() => setRole(r)}
-                  className={`py-1.5 text-xs font-bold rounded-xl capitalize transition-all ${
+                  style={role === r ? { backgroundColor: 'var(--accent, #0F5132)' } : undefined}
+                  className={`py-1.5 text-xs font-bold rounded-xl capitalize transition-all cursor-pointer ${
                     role === r
-                      ? 'bg-indigo-600 text-white shadow-sm'
+                      ? 'text-white shadow-sm'
                       : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
                   }`}
                 >
@@ -129,18 +131,21 @@ function ForgotPasswordContent() {
 
           {/* Email */}
           <div>
-            <label className="block text-xs font-bold text-gray-700 mb-1">
+            <label htmlFor="forgot-email" className="block text-xs font-bold text-gray-700 mb-1">
               Registered Email Address
             </label>
             <div className="relative">
               <Mail className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
+                id="forgot-email"
+                name="email"
                 type="email"
+                autoComplete="email"
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="e.g. rahul@example.com"
-                className="w-full pl-10 pr-4 py-2.5 rounded-2xl border border-gray-200 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-white"
+                className="w-full pl-10 pr-4 py-2.5 rounded-2xl border border-gray-200 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-emerald-600/30 bg-white"
               />
             </div>
           </div>
@@ -149,7 +154,8 @@ function ForgotPasswordContent() {
           <button
             type="submit"
             disabled={isLoading}
-            className="w-full py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-xs rounded-2xl shadow-lg transition-all flex items-center justify-center gap-2 disabled:bg-gray-400 mt-2"
+            style={{ backgroundColor: 'var(--accent, #0F5132)' }}
+            className="w-full py-3 hover:opacity-95 text-white font-extrabold text-xs rounded-2xl shadow-lg transition-all flex items-center justify-center gap-2 disabled:opacity-50 mt-2 cursor-pointer"
           >
             {isLoading ? (
               <>

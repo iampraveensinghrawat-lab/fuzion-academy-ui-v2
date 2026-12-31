@@ -112,7 +112,7 @@ export default function PublicEnquiryWidget({ open, onOpenChange }: PublicEnquir
     {
       id: 'welcome',
       sender: 'bot',
-      text: 'Hello! Welcome to Fuzion Academy. Ask about our Spoken English, IELTS, or Public Speaking batches — or share your 10-digit WhatsApp number to book a free demo class!',
+      text: 'Hello! Welcome to our learning portal. Ask about our Spoken English, IELTS, or Public Speaking batches — or share your 10-digit WhatsApp number to book a free demo class!',
     },
   ]);
 
@@ -138,7 +138,7 @@ export default function PublicEnquiryWidget({ open, onOpenChange }: PublicEnquir
           background,
           source: 'Website Form',
           status: 'New Enquiry',
-          notes: notes.trim() || 'Requested free demo via Fuzion Academy website.',
+          notes: notes.trim() || 'Requested free demo via website enquiry widget.',
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -203,10 +203,10 @@ export default function PublicEnquiryWidget({ open, onOpenChange }: PublicEnquir
         // fallback reply still shown
       }
 
-      replyText = `Thank you, ${detectedName}! Your number (${mobile10}) has been registered for ${detectedCourse}. Our Fuzion Academy counselor will call you shortly with batch timings & a free demo invite.`;
+      replyText = `Thank you, ${detectedName}! Your number (${mobile10}) has been registered for ${detectedCourse}. Our admissions counselor will call you shortly with batch timings & a free demo invite.`;
     } else if (/fee|cost|price|charge/i.test(text)) {
       replyText =
-        'Our fees are flexible with monthly installment plans for both Online and Pratap Vihar offline batches. Share your 10-digit WhatsApp number here and our counselor will send the full fee brochure!';
+        'Our fees are flexible with monthly installment plans for both Online and Offline batches. Share your 10-digit WhatsApp number here and our counselor will send the full fee brochure!';
     } else if (/timing|batch|schedule|demo/i.test(text)) {
       replyText =
         'We run Morning (10:00 AM), Evening (6:00 PM / 7:30 PM), and Weekend Hybrid batches! Drop your 10-digit WhatsApp number to reserve a Free Demo session.';
@@ -267,7 +267,7 @@ export default function PublicEnquiryWidget({ open, onOpenChange }: PublicEnquir
                 </div>
                 <div className="min-w-0">
                   <h3 className="text-sm font-bold leading-tight truncate">
-                    Fuzion Academy Admissions
+                    Admissions Desk
                   </h3>
                   <p className="text-[11px] text-white/80 truncate">
                     Book a Free Demo • Live CRM Connected

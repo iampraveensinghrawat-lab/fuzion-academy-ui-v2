@@ -108,7 +108,7 @@ export function ModulesShowcase() {
           </div>
           <Link
             href="/products"
-            className="inline-flex items-center gap-gutter-xs font-label text-label-lg text-sys-primary hover:text-sys-primary-hover transition-colors shrink-0"
+            className="inline-flex items-center gap-gutter-xs font-label text-label-lg text-sys-primary hover:text-sys-primary-hover transition-colors shrink-0 min-h-[44px] py-2"
           >
             Explore all 7 modules →
           </Link>

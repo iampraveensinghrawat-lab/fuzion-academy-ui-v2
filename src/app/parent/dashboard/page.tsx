@@ -23,7 +23,6 @@ import {
   LayoutDashboard,
   Award,
   Flame,
-  CalendarCheck,
   FileCheck,
   Mic,
   BookOpen,
