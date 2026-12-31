@@ -46,7 +46,7 @@ const TERMS_SECTIONS = [
   },
   {
     title: '11. Governing Law & Termination',
-    body: 'These Terms are governed by the laws of India. Before termination or cancellation, Coaching Centers may export their student lists, attendance, fee receipts, and P&L reports as CSV files.',
+    body: 'These Terms are governed by the laws of India, with exclusive jurisdiction of the courts of Ghaziabad, Uttar Pradesh. Before termination or cancellation, Coaching Centers may export their student lists, attendance, fee receipts, and P&L reports as CSV files.',
   },
 ];
 
@@ -64,9 +64,13 @@ export function TermsPage() {
           </p>
         </div>
 
-        <div className="bg-sys-primary-container/50 border border-sys-primary/20 rounded-xl p-gutter-md font-body text-body-sm text-sys-on-primary-container">
-          Before commercial launch, update registered legal entity name, address, and jurisdiction placeholders with your final business details. See also our{' '}
-          <Link href="/privacy-policy" className="underline font-semibold">
+        <div className="bg-sys-surface-card border border-sys-outline-variant rounded-xl p-gutter-md font-body text-body-sm text-sys-on-surface-variant">
+          Operated by <strong className="text-sys-on-surface">Shine Your Skill</strong> (Sector-11, Pratap Vihar, Ghaziabad, Uttar Pradesh, India). For legal or data enquiries, contact{' '}
+          <a href="mailto:hello@shineyourskill.com" className="text-sys-primary underline font-medium">
+            hello@shineyourskill.com
+          </a>
+          . See also our{' '}
+          <Link href="/privacy-policy" className="text-sys-primary underline font-medium">
             Privacy Policy
           </Link>
           .

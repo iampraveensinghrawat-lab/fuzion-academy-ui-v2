@@ -33,7 +33,8 @@ const HIGHLIGHTS = [
 
 export default function AuthPortalsPage() {
   const brand = useTenantBranding();
-  const homeHref = brand.isDefault ? '/' : `/c/${encodeURIComponent(brand.slug)}`;
+  const homeHref =
+    brand.isDefault || !brand.slug ? '/' : `/c/${encodeURIComponent(brand.slug)}`;
   const highlights = HIGHLIGHTS.filter(
     (item) => brand.gamesLibraryEnabled || item.label !== '200+ Interactive Games'
   );
@@ -197,7 +198,7 @@ export default function AuthPortalsPage() {
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-white dark:bg-[#172019] border border-[#E3E7E4] dark:border-[#243029] text-xs font-semibold text-[#131A15] dark:text-[#E7EEE9] hover:border-[#0F5132] dark:hover:border-emerald-500/40 shadow-2xs transition-colors"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Back to {brand.isDefault ? 'Academy Home' : brand.name}</span>
+            <span>Back to {brand.isDefault || !brand.slug ? 'Home' : brand.name}</span>
           </Link>
         </div>
 
