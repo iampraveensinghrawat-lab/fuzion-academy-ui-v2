@@ -11,6 +11,7 @@ import {
   CheckCircle2,
   Clock,
   ExternalLink,
+  FileSpreadsheet,
   Flame,
   IndianRupee,
   LayoutGrid,
@@ -38,6 +39,7 @@ import {
   X,
 } from 'lucide-react';
 import { useModalEscape } from '@/lib/useModalEscape';
+import SuperAdminLeadImportModal from './SuperAdminLeadImportModal';
 import {
   LEAD_WHATSAPP_TEMPLATES,
   SAAS_LEAD_LOST_REASONS,
@@ -277,6 +279,7 @@ export default function SuperAdminLeadsTab({
 
   // Add / Edit Modal
   const [modalOpen, setModalOpen] = useState(false);
+  const [importModalOpen, setImportModalOpen] = useState(false);
   const [form, setForm] = useState<LeadFormState>(() => createEmptyForm());
   const [formError, setFormError] = useState<string | null>(null);
   const [savingForm, setSavingForm] = useState(false);
@@ -308,7 +311,7 @@ export default function SuperAdminLeadsTab({
   useModalEscape(modalOpen, () => {
     if (!savingForm) setModalOpen(false);
   });
-  useModalEscape(Boolean(selectedLeadId) && !modalOpen, () => {
+  useModalEscape(Boolean(selectedLeadId) && !modalOpen && !importModalOpen, () => {
     setSelectedLeadId(null);
     setConfirmDeleteId(null);
   });
@@ -1111,6 +1114,19 @@ export default function SuperAdminLeadsTab({
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
             <span>Refresh</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setImportModalOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border text-xs font-bold hover:opacity-85 cursor-pointer"
+            style={{
+              backgroundColor: 'var(--fernly-canvas)',
+              borderColor: 'var(--fernly-border)',
+              color: 'var(--fernly-text)',
+            }}
+          >
+            <FileSpreadsheet className="w-3.5 h-3.5" />
+            <span>Import Excel</span>
           </button>
           <button
             type="button"
@@ -2403,6 +2419,14 @@ export default function SuperAdminLeadsTab({
           </div>,
           document.body
         )}
+
+      <SuperAdminLeadImportModal
+        isOpen={importModalOpen}
+        onClose={() => setImportModalOpen(false)}
+        onImported={() => {
+          fetchLeads(true);
+        }}
+      />
     </div>
   );
 }
