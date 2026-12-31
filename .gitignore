@@ -47,6 +47,8 @@ android/app/*.iml
 # Runtime Uploads & Test Reports
 .uploads/
 test-reports/
+playwright-report/
+test-results/
 
 # Android Signing Keystores & Firebase Config
 *.jks
