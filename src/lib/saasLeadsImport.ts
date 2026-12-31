@@ -72,16 +72,30 @@ export interface InvalidLeadRow {
   rawName?: string;
 }
 
+export interface GmbExtraColumns {
+  ratingHeader?: string;
+  reviewsHeader?: string;
+  websiteHeader?: string;
+  addressHeader?: string;
+  distanceHeader?: string;
+}
+
 export interface LeadImportMapDefaults {
   defaultSource?: string;
   defaultTemperature?: SaasLeadTemperature;
   defaultStage?: SaasLeadStage;
+  /** Optional explicit sheet headers for GMB extra-column detection. */
+  headers?: string[];
+  /** Auto-merge unmapped GMB columns and auto-tier/score leads (default true). */
+  enrichGmbSignals?: boolean;
 }
 
 export interface LeadImportMapResult {
   validLeads: MappedLeadCandidate[];
   invalidRows: InvalidLeadRow[];
   emptyRowsSkipped: number;
+  gmbColumns: GmbExtraColumns;
+  autoHotCount: number;
 }
 
 export interface LeadImportApiResponse {
@@ -583,6 +597,175 @@ function isSummaryOrTotalRow(
   return false;
 }
 
+const GMB_EXTRA_FIELD_ALIASES: Readonly<Record<keyof GmbExtraColumns, readonly string[]>> = {
+  ratingHeader: ['google rating', 'gmb rating', 'star rating', 'rating', 'stars'],
+  reviewsHeader: ['total reviews', 'google reviews', 'review count', 'no of reviews', 'reviews'],
+  websiteHeader: [
+    'website profile',
+    'website url',
+    'web url',
+    'website',
+    'profile link',
+    'gmb link',
+    'google maps',
+    'url',
+  ],
+  addressHeader: ['full address', 'complete address', 'street address', 'address'],
+  distanceHeader: ['approx distance km', 'approx distance', 'distance km', 'distance'],
+};
+
+const GMB_EXTRA_FIELD_PRIORITY: readonly (keyof GmbExtraColumns)[] = [
+  'ratingHeader',
+  'reviewsHeader',
+  'websiteHeader',
+  'addressHeader',
+  'distanceHeader',
+];
+
+const SCRAPING_PLACEHOLDERS = new Set([
+  'not listed',
+  'not listed publicly',
+  'not listed on gmb',
+  'not available',
+  'none',
+  'n/a',
+  'na',
+  'nil',
+  '-',
+  '—',
+  '--',
+  'not found',
+  'unknown',
+  'no website',
+]);
+
+const DIRECTORY_OR_MICROSITE_HOSTS = [
+  'grexa.site',
+  'business.site',
+  'justdial.com',
+  'sulekha.com',
+  'urbanpro.com',
+  'digitalclassworld.com',
+  'indiamart.com',
+  'facebook.com',
+  'instagram.com',
+  'google.com/maps',
+  'g.page',
+  'maps.app.goo.gl',
+] as const;
+
+export function detectGmbExtraColumns(
+  headers: string[],
+  columnMap: LeadColumnMap
+): GmbExtraColumns {
+  const mappedHeaders = new Set<string>(
+    Object.values(columnMap).filter((v): v is string => typeof v === 'string' && v.length > 0)
+  );
+
+  const candidates: Array<{
+    field: keyof GmbExtraColumns;
+    header: string;
+    score: number;
+    priority: number;
+  }> = [];
+
+  for (const header of headers) {
+    if (typeof header !== 'string') continue;
+    const trimmed = header.trim();
+    if (!trimmed || mappedHeaders.has(header)) continue;
+    const normalized = normalizeHeader(trimmed);
+    if (!normalized) continue;
+
+    for (let p = 0; p < GMB_EXTRA_FIELD_PRIORITY.length; p++) {
+      const field = GMB_EXTRA_FIELD_PRIORITY[p];
+      let bestScore = 0;
+      for (const alias of GMB_EXTRA_FIELD_ALIASES[field]) {
+        const s = scoreAliasMatch(normalized, alias);
+        if (s > bestScore) {
+          bestScore = s;
+        }
+      }
+      if (bestScore > 0) {
+        candidates.push({ field, header, score: bestScore, priority: p });
+      }
+    }
+  }
+
+  candidates.sort((a, b) => {
+    if (b.score !== a.score) return b.score - a.score;
+    return a.priority - b.priority;
+  });
+
+  const result: GmbExtraColumns = {};
+  const usedHeaders = new Set<string>();
+  const usedFields = new Set<keyof GmbExtraColumns>();
+
+  for (const candidate of candidates) {
+    if (usedFields.has(candidate.field) || usedHeaders.has(candidate.header)) {
+      continue;
+    }
+    result[candidate.field] = candidate.header;
+    usedFields.add(candidate.field);
+    usedHeaders.add(candidate.header);
+  }
+
+  return result;
+}
+
+export function hasGmbExtraColumns(cols: GmbExtraColumns): boolean {
+  return Boolean(
+    cols.ratingHeader ||
+      cols.reviewsHeader ||
+      cols.websiteHeader ||
+      cols.addressHeader ||
+      cols.distanceHeader
+  );
+}
+
+function isScrapingPlaceholder(raw: string): boolean {
+  const cleaned = raw.trim().toLowerCase().replace(/\s+/g, ' ');
+  return !cleaned || SCRAPING_PLACEHOLDERS.has(cleaned);
+}
+
+function classifyWebsiteSignal(raw: string): {
+  hasCustomWebsite: boolean;
+  displayText: string | null;
+} {
+  const trimmed = raw.trim();
+  if (!trimmed || isScrapingPlaceholder(trimmed)) {
+    return { hasCustomWebsite: false, displayText: 'None' };
+  }
+  const lower = trimmed.toLowerCase();
+  const isGmbOnly = lower.includes('google business profile');
+  const isDirectoryOrMicrosite = DIRECTORY_OR_MICROSITE_HOSTS.some((host) =>
+    lower.includes(host)
+  );
+  if (isGmbOnly || isDirectoryOrMicrosite) {
+    const isUrl = /^https?:\/\//i.test(trimmed);
+    return {
+      hasCustomWebsite: false,
+      displayText: isUrl ? `${trimmed} (directory/microsite)` : 'None (GMB only)',
+    };
+  }
+  return { hasCustomWebsite: true, displayText: trimmed };
+}
+
+function parseReviewCount(raw: string): number | null {
+  if (!raw || isScrapingPlaceholder(raw)) return null;
+  const cleaned = raw.replace(/[,\s★*]/g, '');
+  const match = cleaned.match(/\d+/);
+  if (!match) return null;
+  const parsed = Number(match[0]);
+  if (!Number.isFinite(parsed) || parsed < 0) return null;
+  return Math.round(parsed);
+}
+
+function parseRatingValue(raw: string): string | null {
+  if (!raw || isScrapingPlaceholder(raw)) return null;
+  const match = raw.match(/\b([0-4](?:\.\d{1,2})?|5(?:\.0{1,2})?)\b/);
+  return match ? match[1] : null;
+}
+
 export function isValidLeadEmail(email: string): boolean {
   return email.length <= 160 && EMAIL_REGEX.test(email);
 }
@@ -595,6 +778,16 @@ export function mapRawRowsToLeads(
   const validLeads: MappedLeadCandidate[] = [];
   const invalidRows: InvalidLeadRow[] = [];
   let emptyRowsSkipped = 0;
+  let autoHotCount = 0;
+
+  const sheetHeaders =
+    defaults?.headers ??
+    (rows[0] && typeof rows[0] === 'object'
+      ? Object.keys(rows[0]).filter((k) => k !== '__rowNumber')
+      : []);
+  const gmbColumns: GmbExtraColumns =
+    defaults?.enrichGmbSignals === false ? {} : detectGmbExtraColumns(sheetHeaders, columnMap);
+  const gmbActive = hasGmbExtraColumns(gmbColumns);
 
   const defaultSource =
     defaults?.defaultSource && defaults.defaultSource.trim()
@@ -662,7 +855,55 @@ export function mapRawRowsToLeads(
       extractedPhones.alternates.length > 0
         ? `Alt phone: ${extractedPhones.alternates.join(', ')}`
         : '';
-    const combinedNotes = [rawNotes, altPhoneNote].filter(Boolean).join(' | ');
+
+    const gmbParts: string[] = [];
+    let gmbReviews: number | null = null;
+    let websiteSignal: { hasCustomWebsite: boolean; displayText: string | null } = {
+      hasCustomWebsite: false,
+      displayText: null,
+    };
+
+    if (gmbActive) {
+      const rawRating = gmbColumns.ratingHeader ? cellToString(row[gmbColumns.ratingHeader]) : '';
+      const rawReviews = gmbColumns.reviewsHeader ? cellToString(row[gmbColumns.reviewsHeader]) : '';
+      const rawWebsite = gmbColumns.websiteHeader ? cellToString(row[gmbColumns.websiteHeader]) : '';
+      const rawAddress = gmbColumns.addressHeader ? cellToString(row[gmbColumns.addressHeader]) : '';
+      const rawDistance = gmbColumns.distanceHeader
+        ? cellToString(row[gmbColumns.distanceHeader])
+        : '';
+
+      const rating = parseRatingValue(rawRating);
+      gmbReviews = parseReviewCount(rawReviews);
+      websiteSignal = classifyWebsiteSignal(rawWebsite);
+
+      if (rating && gmbReviews !== null) {
+        gmbParts.push(`GMB: ${rating}★ (${gmbReviews.toLocaleString('en-IN')} reviews)`);
+      } else if (rating) {
+        gmbParts.push(`GMB: ${rating}★`);
+      } else if (gmbReviews !== null) {
+        gmbParts.push(`GMB: ${gmbReviews.toLocaleString('en-IN')} reviews`);
+      }
+
+      if (gmbColumns.websiteHeader && websiteSignal.displayText) {
+        gmbParts.push(`Website: ${websiteSignal.displayText}`);
+      }
+
+      if (rawDistance && !isScrapingPlaceholder(rawDistance)) {
+        gmbParts.push(
+          `Distance: ${/km/i.test(rawDistance) ? rawDistance : `${rawDistance} km`}`
+        );
+      }
+
+      if (
+        rawAddress &&
+        !isScrapingPlaceholder(rawAddress) &&
+        rawAddress.toLowerCase() !== rawCity.toLowerCase()
+      ) {
+        gmbParts.push(`Address: ${rawAddress}`);
+      }
+    }
+
+    const combinedNotes = [...gmbParts, rawNotes, altPhoneNote].filter(Boolean).join(' | ');
 
     if (!rawOwner && !rawCoaching) {
       invalidRows.push({
@@ -687,21 +928,60 @@ export function mapRawRowsToLeads(
     }
 
     const email = rawEmail && isValidLeadEmail(rawEmail) ? rawEmail : null;
-    const estimatedStudents = parseStudentCount(rawStudents);
-    const studentSizeLabel = studentCountToSizeLabel(estimatedStudents, rawStudents);
+    let estimatedStudents = parseStudentCount(rawStudents);
+    let studentSizeLabel = studentCountToSizeLabel(estimatedStudents, rawStudents);
 
-    const estimated =
-      studentSizeLabel !== null ? estimatePlanFromStudentSize(studentSizeLabel) : null;
     const normalizedPlan = normalizeTargetPlanCode(rawPlan);
-    const targetPlan = normalizedPlan ?? estimated?.targetPlan ?? 'pro';
-
     const parsedMrr = parseCurrencyNumber(rawMrr);
-    const expectedMrrInr =
-      parsedMrr !== null
-        ? parsedMrr
-        : normalizedPlan !== null
-          ? SAAS_PLAN_MRR_MAP[normalizedPlan] ?? 2999
-          : estimated?.expectedMrrInr ?? SAAS_PLAN_MRR_MAP[targetPlan] ?? 2999;
+
+    let targetPlan: string;
+    let expectedMrrInr: number;
+
+    if (
+      gmbActive &&
+      estimatedStudents === null &&
+      !normalizedPlan &&
+      parsedMrr === null &&
+      gmbReviews !== null &&
+      gmbReviews > 0
+    ) {
+      if (gmbReviews >= 150) {
+        estimatedStudents = 350;
+        studentSizeLabel = '300+';
+        targetPlan = 'whitelabel';
+        expectedMrrInr = SAAS_PLAN_MRR_MAP.whitelabel;
+      } else if (gmbReviews >= 40) {
+        estimatedStudents = 180;
+        studentSizeLabel = '100-300';
+        targetPlan = 'pro';
+        expectedMrrInr = SAAS_PLAN_MRR_MAP.pro;
+      } else {
+        estimatedStudents = 60;
+        studentSizeLabel = 'Under 100';
+        targetPlan = 'starter';
+        expectedMrrInr = SAAS_PLAN_MRR_MAP.starter;
+      }
+    } else {
+      const estimated =
+        studentSizeLabel !== null ? estimatePlanFromStudentSize(studentSizeLabel) : null;
+      targetPlan = normalizedPlan ?? estimated?.targetPlan ?? 'pro';
+      expectedMrrInr =
+        parsedMrr !== null
+          ? parsedMrr
+          : normalizedPlan !== null
+            ? SAAS_PLAN_MRR_MAP[normalizedPlan] ?? 2999
+            : estimated?.expectedMrrInr ?? SAAS_PLAN_MRR_MAP[targetPlan] ?? 2999;
+    }
+
+    let leadTemperature: SaasLeadTemperature = defaultTemperature;
+    if (
+      gmbActive &&
+      gmbReviews !== null &&
+      ((gmbReviews >= 40 && !websiteSignal.hasCustomWebsite) || gmbReviews >= 150)
+    ) {
+      leadTemperature = 'hot';
+      autoHotCount += 1;
+    }
 
     validLeads.push({
       rowIndex,
@@ -715,7 +995,7 @@ export function mapRawRowsToLeads(
       studentSizeLabel,
       source: (rawSource || defaultSource).slice(0, 80),
       stage: defaultStage,
-      temperature: defaultTemperature,
+      temperature: leadTemperature,
       targetPlan,
       expectedMrrInr,
       notes: combinedNotes ? combinedNotes.slice(0, 2000) : null,
@@ -726,5 +1006,7 @@ export function mapRawRowsToLeads(
     validLeads,
     invalidRows,
     emptyRowsSkipped,
+    gmbColumns,
+    autoHotCount,
   };
 }

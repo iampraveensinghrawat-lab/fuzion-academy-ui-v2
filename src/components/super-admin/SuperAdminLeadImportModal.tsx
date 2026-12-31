@@ -12,6 +12,7 @@ import {
   ChevronUp,
   Download,
   FileSpreadsheet,
+  Flame,
   Loader2,
   RefreshCw,
   Upload,
@@ -24,7 +25,9 @@ import {
   SAMPLE_LEADS_HEADERS,
   SAMPLE_LEADS_ROWS,
   autoDetectColumnMap,
+  detectGmbExtraColumns,
   extractSheetTable,
+  hasGmbExtraColumns,
   mapRawRowsToLeads,
   type InvalidLeadRow,
   type LeadColumnMap,
@@ -64,6 +67,7 @@ const ALLOWED_EXTENSIONS = ['.xlsx', '.xls', '.csv'];
 
 const DEFAULT_SOURCE_OPTIONS: readonly string[] = [
   'Excel Import',
+  'Google Maps / GMB',
   'Cold Call',
   'Instagram',
   'WhatsApp',
@@ -110,6 +114,7 @@ export default function SuperAdminLeadImportModal({
   // Mapping & import defaults
   const [columnMap, setColumnMap] = useState<LeadColumnMap>({});
   const [skipDuplicates, setSkipDuplicates] = useState(true);
+  const [enrichGmbSignals, setEnrichGmbSignals] = useState(true);
   const [defaultSource, setDefaultSource] = useState('Excel Import');
   const [defaultTemperature, setDefaultTemperature] = useState<SaasLeadTemperature>('warm');
 
@@ -138,6 +143,7 @@ export default function SuperAdminLeadImportModal({
     setUploadError(null);
     setColumnMap({});
     setSkipDuplicates(true);
+    setEnrichGmbSignals(true);
     setDefaultSource('Excel Import');
     setDefaultTemperature('warm');
     setImporting(false);
@@ -185,16 +191,43 @@ export default function SuperAdminLeadImportModal({
     [sheetsMap, selectedSheet]
   );
 
+  const detectedGmbColumns = useMemo(
+    () => detectGmbExtraColumns(activeSheet.headers, columnMap),
+    [activeSheet.headers, columnMap]
+  );
+
+  const detectedGmbColumnLabels = useMemo(
+    () =>
+      [
+        detectedGmbColumns.ratingHeader,
+        detectedGmbColumns.reviewsHeader,
+        detectedGmbColumns.websiteHeader,
+        detectedGmbColumns.addressHeader,
+        detectedGmbColumns.distanceHeader,
+      ].filter((h): h is string => Boolean(h)),
+    [detectedGmbColumns]
+  );
+
+  const hasGmbCols = hasGmbExtraColumns(detectedGmbColumns);
+
   const mapResult = useMemo(() => {
     if (activeSheet.rows.length === 0) {
-      return { validLeads: [] as MappedLeadCandidate[], invalidRows: [] as InvalidLeadRow[], emptyRowsSkipped: 0 };
+      return {
+        validLeads: [] as MappedLeadCandidate[],
+        invalidRows: [] as InvalidLeadRow[],
+        emptyRowsSkipped: 0,
+        gmbColumns: {},
+        autoHotCount: 0,
+      };
     }
     return mapRawRowsToLeads(activeSheet.rows, columnMap, {
       defaultSource,
       defaultTemperature,
       defaultStage: 'new',
+      headers: activeSheet.headers,
+      enrichGmbSignals,
     });
-  }, [activeSheet.rows, columnMap, defaultSource, defaultTemperature]);
+  }, [activeSheet.headers, activeSheet.rows, columnMap, defaultSource, defaultTemperature, enrichGmbSignals]);
 
   const leadsToImport = useMemo(
     () => mapResult.validLeads.slice(0, MAX_LEAD_IMPORT_ROWS),
@@ -226,7 +259,12 @@ export default function SuperAdminLeadImportModal({
     setImportError(null);
     const sheetData = sheetsMap[nextSheet];
     if (sheetData) {
-      setColumnMap(autoDetectColumnMap(sheetData.headers));
+      const detectedMap = autoDetectColumnMap(sheetData.headers);
+      setColumnMap(detectedMap);
+      const detectedGmb = detectGmbExtraColumns(sheetData.headers, detectedMap);
+      if (hasGmbExtraColumns(detectedGmb)) {
+        setDefaultSource('Google Maps / GMB');
+      }
     }
   };
 
@@ -306,12 +344,20 @@ export default function SuperAdminLeadImportModal({
         return;
       }
 
+      const detectedMap = autoDetectColumnMap(parsedSheets[firstNonEmptySheet].headers);
+      const detectedGmb = detectGmbExtraColumns(
+        parsedSheets[firstNonEmptySheet].headers,
+        detectedMap
+      );
       setFileName(file.name);
       setFileSize(file.size);
       setSheetNames(workbook.SheetNames);
       setSheetsMap(parsedSheets);
       setSelectedSheet(firstNonEmptySheet);
-      setColumnMap(autoDetectColumnMap(parsedSheets[firstNonEmptySheet].headers));
+      setColumnMap(detectedMap);
+      if (hasGmbExtraColumns(detectedGmb)) {
+        setDefaultSource('Google Maps / GMB');
+      }
       setStep('preview');
     } catch {
       setUploadError(
@@ -803,6 +849,74 @@ export default function SuperAdminLeadImportModal({
                 </div>
               </div>
 
+              {/* GMB Auto-Enrichment Banner */}
+              {hasGmbCols && (
+                <div
+                  className="rounded-2xl border p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                  style={{
+                    backgroundColor: 'var(--fernly-canvas)',
+                    borderColor: enrichGmbSignals
+                      ? 'rgba(16, 185, 129, 0.45)'
+                      : 'var(--fernly-border)',
+                  }}
+                >
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800/60 dark:bg-emerald-950/50 dark:text-emerald-300 text-[10px] font-bold">
+                        <CheckCircle2 className="w-3 h-3" />
+                        GMB Auto-Enrichment
+                      </span>
+                      {enrichGmbSignals && mapResult.autoHotCount > 0 && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-300 text-[10px] font-bold">
+                          <Flame className="w-3 h-3" />
+                          {mapResult.autoHotCount} auto-scored Hot
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[11px] leading-relaxed" style={{ color: 'var(--fernly-text-muted)' }}>
+                      {enrichGmbSignals ? (
+                        <>
+                          Merging{' '}
+                          <span className="font-semibold" style={{ color: 'var(--fernly-text)' }}>
+                            {detectedGmbColumnLabels.join(', ')}
+                          </span>{' '}
+                          into Notes and auto-estimating plans from review counts when blank.
+                        </>
+                      ) : (
+                        'Auto-enrichment is off. Extra GMB columns will be skipped during import.'
+                      )}
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={enrichGmbSignals}
+                    onClick={() => setEnrichGmbSignals((prev) => !prev)}
+                    className="flex items-center justify-between gap-2.5 rounded-xl border px-3 py-2 text-left cursor-pointer shrink-0"
+                    style={{
+                      backgroundColor: 'var(--fernly-surface)',
+                      borderColor: 'var(--fernly-border)',
+                    }}
+                  >
+                    <span className="text-xs font-bold whitespace-nowrap" style={{ color: 'var(--fernly-text)' }}>
+                      Auto-enrich GMB data
+                    </span>
+                    <span
+                      className="w-9 h-5 rounded-full p-0.5 transition-colors flex items-center shrink-0"
+                      style={{
+                        backgroundColor: enrichGmbSignals
+                          ? 'var(--fernly-accent)'
+                          : 'var(--fernly-border)',
+                        justifyContent: enrichGmbSignals ? 'flex-end' : 'flex-start',
+                      }}
+                    >
+                      <span className="w-4 h-4 rounded-full bg-white shadow-xs" />
+                    </span>
+                  </button>
+                </div>
+              )}
+
               {/* Defaults Bar */}
               <div
                 className="rounded-2xl border p-3.5 grid grid-cols-1 sm:grid-cols-3 gap-3 items-center"
@@ -980,10 +1094,26 @@ export default function SuperAdminLeadImportModal({
                                     </span>
                                   </td>
                                   <td className="py-2.5 px-3 whitespace-nowrap">
-                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800/60 dark:bg-emerald-950/50 dark:text-emerald-300 text-[10px] font-bold">
-                                      <CheckCircle2 className="w-3 h-3" />
-                                      Ready
-                                    </span>
+                                    <div className="inline-flex items-center gap-1.5">
+                                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800/60 dark:bg-emerald-950/50 dark:text-emerald-300 text-[10px] font-bold">
+                                        <CheckCircle2 className="w-3 h-3" />
+                                        Ready
+                                      </span>
+                                      {lead.temperature === 'hot' ? (
+                                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full border border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-800/60 dark:bg-rose-950/50 dark:text-rose-300 text-[10px] font-bold">
+                                          <Flame className="w-2.5 h-2.5" />
+                                          Hot
+                                        </span>
+                                      ) : lead.temperature === 'warm' ? (
+                                        <span className="inline-flex items-center px-1.5 py-0.5 rounded-full border border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-300 text-[10px] font-bold">
+                                          Warm
+                                        </span>
+                                      ) : (
+                                        <span className="inline-flex items-center px-1.5 py-0.5 rounded-full border border-sky-200 bg-sky-50 text-sky-700 dark:border-sky-800/60 dark:bg-sky-950/50 dark:text-sky-300 text-[10px] font-bold">
+                                          Cold
+                                        </span>
+                                      )}
+                                    </div>
                                   </td>
                                 </tr>
                               );
