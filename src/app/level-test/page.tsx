@@ -5,18 +5,24 @@ import Link from 'next/link';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   AlertCircle,
+  Archive,
   ArrowLeft,
   ArrowRight,
   Award,
+  CalendarClock,
   CheckCircle2,
   Clock,
   GraduationCap,
   Loader2,
   Lock,
   MessageCircle,
+  PauseCircle,
+  Phone,
   RotateCcw,
+  ShieldOff,
   Sparkles,
   Target,
+  Wrench,
 } from 'lucide-react';
 import {
   getAcademyInitials,
@@ -178,6 +184,169 @@ export default function EnglishLevelTestPage() {
 
   const homeHref = brand.slug && !brand.isDefault ? `/c/${brand.slug}` : '/';
   const portalsHref = withAcademyParam('/auth', brand.slug);
+
+  if (brand.isSuspended || !brand.features.admissionsTest) {
+    const isServiceOnly = !brand.isSuspended && !brand.features.admissionsTest;
+    const reason = brand.suspensionReason || 'paused';
+    const accentHex = brand.primaryHex || '#334155';
+    const centerName = brand.name || 'This learning center';
+    const statusMeta = isServiceOnly
+      ? {
+          badge: 'English Level Test Paused',
+          heading: 'Service Temporarily Paused',
+          description: `The English Level Test is temporarily unavailable for ${centerName}. Other enabled portal features remain accessible.`,
+          Icon: Wrench,
+        }
+      : reason === 'portal_disabled'
+        ? {
+            badge: 'Access Disabled',
+            heading: 'Portal Access Disabled',
+            description: `Student, teacher, and parent portal access for ${centerName} is currently turned off. Please contact the center office directly for assistance.`,
+            Icon: ShieldOff,
+          }
+        : reason === 'subscription_expired'
+          ? {
+              badge: 'Renewal Required',
+              heading: 'Subscription Renewal Required',
+              description: `Access to ${centerName} is temporarily on hold while the center's subscription renewal is completed. Please reach out to the center office for updates.`,
+              Icon: CalendarClock,
+            }
+          : reason === 'archived'
+            ? {
+                badge: 'Unavailable',
+                heading: 'Portal Unavailable',
+                description:
+                  'This learning portal is no longer active. Please contact the center office if you need assistance.',
+                Icon: Archive,
+              }
+            : {
+                badge: 'Temporarily Paused',
+                heading: 'Portal Temporarily Paused',
+                description: `${centerName} is temporarily paused right now. Please contact the center office directly for further details.`,
+                Icon: PauseCircle,
+              };
+    const StatusIcon = statusMeta.Icon;
+
+    return (
+      <main className="min-h-screen flex items-center justify-center bg-[#F8F7F4] dark:bg-[#060A08] text-[#131A15] dark:text-[#E7EEE9] p-4 sm:p-6 font-sans antialiased">
+        <div className="max-w-lg w-full rounded-3xl border border-[#E3E7E4] dark:border-[#243029] bg-white dark:bg-[#111714] shadow-sm overflow-hidden">
+          <div className="h-1.5 w-full" style={{ backgroundColor: accentHex }} aria-hidden="true" />
+          <div className="p-6 sm:p-9 space-y-6 text-center">
+            <div className="inline-flex items-center gap-3 max-w-full">
+              <div
+                className="w-11 h-11 rounded-2xl flex items-center justify-center overflow-hidden shrink-0 font-extrabold text-sm text-white shadow-xs"
+                style={{
+                  backgroundColor: brand.logoUrl ? '#FFFFFF' : accentHex,
+                  border: brand.logoUrl ? '1px solid #E3E7E4' : undefined,
+                }}
+              >
+                {brand.logoUrl ? (
+                  <img
+                    src={brand.logoUrl}
+                    alt={brand.name}
+                    className="w-full h-full object-contain p-0.5"
+                  />
+                ) : (
+                  getAcademyInitials(brand.name)
+                )}
+              </div>
+              <div className="text-left min-w-0">
+                <p className="text-sm font-bold leading-tight truncate">{brand.name}</p>
+                {brand.location && (
+                  <p className="text-[11px] text-[#646D67] dark:text-[#9BA69F] truncate">
+                    {brand.location}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <div className="space-y-3">
+              <div
+                className="w-14 h-14 rounded-2xl mx-auto flex items-center justify-center border"
+                style={{
+                  backgroundColor: `color-mix(in srgb, ${accentHex} 10%, transparent)`,
+                  borderColor: `color-mix(in srgb, ${accentHex} 24%, transparent)`,
+                  color: accentHex,
+                }}
+              >
+                <StatusIcon className="w-7 h-7" />
+              </div>
+
+              <div>
+                <span
+                  className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold border mb-2.5"
+                  style={{
+                    backgroundColor: `color-mix(in srgb, ${accentHex} 9%, transparent)`,
+                    borderColor: `color-mix(in srgb, ${accentHex} 22%, transparent)`,
+                    color: accentHex,
+                  }}
+                >
+                  {statusMeta.badge}
+                </span>
+                <h1 className="text-xl sm:text-2xl font-bold tracking-tight">
+                  {statusMeta.heading}
+                </h1>
+              </div>
+
+              <p className="text-sm text-[#646D67] dark:text-[#9BA69F] leading-relaxed max-w-md mx-auto">
+                {statusMeta.description}
+              </p>
+            </div>
+
+            <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center justify-center gap-2.5 pt-1">
+              {isServiceOnly && brand.slug && (
+                <Link
+                  href={homeHref}
+                  className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold text-white transition-opacity hover:opacity-90"
+                  style={{ backgroundColor: accentHex }}
+                >
+                  <ArrowLeft className="w-4 h-4" />
+                  <span>Back to Portal</span>
+                </Link>
+              )}
+              {brand.helplineTel && (
+                <a
+                  href={brand.helplineTel}
+                  className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold transition-opacity hover:opacity-90"
+                  style={
+                    isServiceOnly && brand.slug
+                      ? { border: '1px solid #D5DBD7', color: 'inherit' }
+                      : { backgroundColor: accentHex, color: '#FFFFFF' }
+                  }
+                >
+                  <Phone className="w-4 h-4" />
+                  <span>Call Office</span>
+                </a>
+              )}
+              {brand.whatsappUrl && (
+                <a
+                  href={brand.whatsappUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl border border-[#D5DBD7] dark:border-[#2C3A31] bg-[#F8F7F4] dark:bg-white/5 text-xs sm:text-sm font-semibold text-[#131A15] dark:text-[#E7EEE9] hover:opacity-90 transition-opacity"
+                >
+                  <MessageCircle className="w-4 h-4" style={{ color: accentHex }} />
+                  <span>WhatsApp Office</span>
+                </a>
+              )}
+            </div>
+
+            {brand.helpline && (
+              <p className="text-xs text-[#646D67] dark:text-[#9BA69F]">
+                Office Helpline:{' '}
+                <a
+                  href={brand.helplineTel}
+                  className="font-semibold underline text-[#131A15] dark:text-[#E7EEE9]"
+                >
+                  {brand.helpline}
+                </a>
+              </p>
+            )}
+          </div>
+        </div>
+      </main>
+    );
+  }
 
   return (
     <div

@@ -15,6 +15,11 @@ import {
 } from '@/lib/security/rateLimit';
 import { revokeJtiPersistent } from '@/lib/security/session';
 import { safeErrorResponse } from '@/lib/security/errorHandler';
+import { DEFAULT_ACADEMY_ID } from '@/lib/tenantContext';
+import {
+  checkAcademyServiceEnabled,
+  formatAcademyBlockMessage,
+} from '@/lib/academyAccessGuard';
 
 export const dynamic = 'force-dynamic';
 
@@ -103,6 +108,30 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const effectiveAcademyId = matched.academyId?.trim() || DEFAULT_ACADEMY_ID;
+    const crmAccess = await checkAcademyServiceEnabled(effectiveAcademyId, 'ai_crm_enabled');
+    if (!crmAccess.allowed) {
+      if (crmAccess.reason === 'service_disabled') {
+        return NextResponse.json(
+          {
+            error: `The Admissions CRM service is currently disabled${crmAccess.academyName ? ` for ${crmAccess.academyName}` : ''}. Please contact your administrator.`,
+            code: 'SERVICE_DISABLED',
+            reason: crmAccess.reason,
+            service: 'ai_crm',
+          },
+          { status: 403 }
+        );
+      }
+      return NextResponse.json(
+        {
+          error: formatAcademyBlockMessage(crmAccess.reason, crmAccess.academyName),
+          code: 'ACADEMY_PAUSED',
+          reason: crmAccess.reason,
+        },
+        { status: 403 }
+      );
+    }
+
     recordAuthAttempt(backoffKey, true);
 
     const token = signCrmSessionToken({
@@ -110,6 +139,7 @@ export async function POST(req: NextRequest) {
       name: matched.name,
       email: matched.email,
       ...(matched.phone ? { phone: matched.phone } : {}),
+      academyId: effectiveAcademyId,
       role: 'counselor',
     });
 

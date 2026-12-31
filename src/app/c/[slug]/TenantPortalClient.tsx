@@ -5,9 +5,11 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { motion } from 'framer-motion';
 import {
+  Archive,
   ArrowRight,
   BookOpen,
   Briefcase,
+  CalendarClock,
   Check,
   Copy,
   FileText,
@@ -21,6 +23,7 @@ import {
   Phone,
   QrCode,
   ShieldCheck,
+  ShieldOff,
   Smartphone,
   Star,
   TrendingUp,
@@ -178,30 +181,185 @@ export default function TenantPortalClient({
     );
   }
 
-  if (academy.status === 'paused' || !features.portal_access_enabled) {
+  const graceDays =
+    typeof academy.gracePeriodDays === 'number' &&
+    Number.isFinite(academy.gracePeriodDays) &&
+    academy.gracePeriodDays >= 0
+      ? academy.gracePeriodDays
+      : 5;
+  const parsedEnd = academy.subscriptionEndsAt
+    ? Date.parse(academy.subscriptionEndsAt)
+    : NaN;
+  const isSubscriptionExpired =
+    Number.isFinite(parsedEnd) &&
+    Date.now() > parsedEnd + graceDays * 86_400_000;
+
+  const suspensionReason:
+    | 'archived'
+    | 'paused'
+    | 'portal_disabled'
+    | 'subscription_expired'
+    | null = academy.deletedAt
+    ? 'archived'
+    : academy.status === 'paused'
+      ? 'paused'
+      : !features.portal_access_enabled
+        ? 'portal_disabled'
+        : isSubscriptionExpired
+          ? 'subscription_expired'
+          : null;
+
+  if (suspensionReason) {
+    const accentHex = academy.primaryHex || '#334155';
+    const pausedHelplineTel = academy.helpline
+      ? `tel:${academy.helpline.replace(/\D/g, '')}`
+      : '';
+    const pausedWaDigits = (academy.whatsappNumber || academy.helpline || '').replace(
+      /\D/g,
+      ''
+    );
+    const pausedWhatsappUrl = pausedWaDigits
+      ? `https://wa.me/${pausedWaDigits.length === 10 ? `91${pausedWaDigits}` : pausedWaDigits}`
+      : '';
+
+    const statusMeta =
+      suspensionReason === 'portal_disabled'
+        ? {
+            badge: 'Access Disabled',
+            heading: 'Portal Access Disabled',
+            description: `Student, teacher, and parent portal access for ${academy.name} is currently turned off. Please contact the center office directly for assistance.`,
+            Icon: ShieldOff,
+          }
+        : suspensionReason === 'subscription_expired'
+          ? {
+              badge: 'Renewal Required',
+              heading: 'Subscription Renewal Required',
+              description: `Access to ${academy.name} is temporarily on hold while the center's subscription renewal is completed. Please reach out to the center office for updates.`,
+              Icon: CalendarClock,
+            }
+          : suspensionReason === 'archived'
+            ? {
+                badge: 'Unavailable',
+                heading: 'Portal Unavailable',
+                description:
+                  'This learning portal is no longer active. Please contact the center office if you need assistance.',
+                Icon: Archive,
+              }
+            : {
+                badge: 'Temporarily Paused',
+                heading: 'Portal Temporarily Paused',
+                description: `${academy.name} is temporarily paused right now. Please contact the center office directly for further details.`,
+                Icon: PauseCircle,
+              };
+    const StatusIcon = statusMeta.Icon;
+
     return (
-      <main className="min-h-screen flex items-center justify-center bg-[#F8F7F4] dark:bg-[#060A08] text-[#131A15] dark:text-[#E7EEE9] p-6">
-        <div className="max-w-md w-full rounded-3xl border border-amber-200 bg-white p-8 text-center space-y-4 shadow-sm">
-          <PauseCircle className="w-10 h-10 text-amber-600 mx-auto" />
-          <h1 className="text-xl font-extrabold">
-            {!features.portal_access_enabled
-              ? 'Portal Temporarily Disabled'
-              : academy.name}
-          </h1>
-          <p className="text-xs text-[#5C635F] leading-relaxed">
-            {!features.portal_access_enabled
-              ? `${academy.name}'s student portal is temporarily disabled by the platform administrator. Please contact the academy office for assistance.`
-              : 'This portal is temporarily paused by the platform administrator. Please contact the academy office directly for assistance.'}
-          </p>
-          {academy.helpline && (
-            <a
-              href={`tel:${academy.helpline.replace(/\D/g, '')}`}
-              className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-amber-600 text-white text-xs font-bold"
-            >
-              <Phone className="w-3.5 h-3.5" />
-              <span>Call {academy.helpline}</span>
-            </a>
-          )}
+      <main className="min-h-screen flex items-center justify-center bg-[#F8F7F4] dark:bg-[#060A08] text-[#131A15] dark:text-[#E7EEE9] p-4 sm:p-6 font-sans antialiased">
+        <div className="max-w-lg w-full rounded-3xl border border-[#E3E7E4] dark:border-[#243029] bg-white dark:bg-[#111714] shadow-sm overflow-hidden">
+          <div className="h-1.5 w-full" style={{ backgroundColor: accentHex }} aria-hidden="true" />
+          <div className="p-6 sm:p-9 space-y-6 text-center">
+            <div className="inline-flex items-center gap-3 max-w-full">
+              <div
+                className="w-11 h-11 rounded-2xl flex items-center justify-center overflow-hidden shrink-0 font-extrabold text-sm text-white shadow-xs"
+                style={{
+                  backgroundColor: academy.logoUrl ? '#FFFFFF' : accentHex,
+                  border: academy.logoUrl ? '1px solid #E3E7E4' : undefined,
+                }}
+              >
+                {academy.logoUrl ? (
+                  <Image
+                    src={academy.logoUrl}
+                    alt={academy.name}
+                    width={44}
+                    height={44}
+                    unoptimized
+                    className="w-full h-full object-contain p-0.5"
+                  />
+                ) : (
+                  getInitials(academy.name)
+                )}
+              </div>
+              <div className="text-left min-w-0">
+                <p className="text-sm font-bold leading-tight truncate">{academy.name}</p>
+                {academy.location && (
+                  <p className="text-[11px] text-[#646D67] dark:text-[#9BA69F] truncate">
+                    {academy.location}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <div className="space-y-3">
+              <div
+                className="w-14 h-14 rounded-2xl mx-auto flex items-center justify-center border"
+                style={{
+                  backgroundColor: `color-mix(in srgb, ${accentHex} 10%, transparent)`,
+                  borderColor: `color-mix(in srgb, ${accentHex} 24%, transparent)`,
+                  color: accentHex,
+                }}
+              >
+                <StatusIcon className="w-7 h-7" />
+              </div>
+
+              <div>
+                <span
+                  className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold border mb-2.5"
+                  style={{
+                    backgroundColor: `color-mix(in srgb, ${accentHex} 9%, transparent)`,
+                    borderColor: `color-mix(in srgb, ${accentHex} 22%, transparent)`,
+                    color: accentHex,
+                  }}
+                >
+                  {statusMeta.badge}
+                </span>
+                <h1 className="text-xl sm:text-2xl font-bold tracking-tight">
+                  {statusMeta.heading}
+                </h1>
+              </div>
+
+              <p className="text-sm text-[#646D67] dark:text-[#9BA69F] leading-relaxed max-w-md mx-auto">
+                {statusMeta.description}
+              </p>
+            </div>
+
+            {(pausedHelplineTel || pausedWhatsappUrl) && (
+              <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center justify-center gap-2.5 pt-1">
+                {pausedHelplineTel && (
+                  <a
+                    href={pausedHelplineTel}
+                    className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold text-white transition-opacity hover:opacity-90"
+                    style={{ backgroundColor: accentHex }}
+                  >
+                    <Phone className="w-4 h-4" />
+                    <span>Call Office</span>
+                  </a>
+                )}
+                {pausedWhatsappUrl && (
+                  <a
+                    href={pausedWhatsappUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl border border-[#D5DBD7] dark:border-[#2C3A31] bg-[#F8F7F4] dark:bg-white/5 text-xs sm:text-sm font-semibold text-[#131A15] dark:text-[#E7EEE9] hover:opacity-90 transition-opacity"
+                  >
+                    <MessageCircle className="w-4 h-4" style={{ color: accentHex }} />
+                    <span>WhatsApp Office</span>
+                  </a>
+                )}
+              </div>
+            )}
+
+            {academy.helpline && (
+              <p className="text-xs text-[#646D67] dark:text-[#9BA69F]">
+                Office Helpline:{' '}
+                <a
+                  href={pausedHelplineTel}
+                  className="font-semibold underline text-[#131A15] dark:text-[#E7EEE9]"
+                >
+                  {academy.helpline}
+                </a>
+              </p>
+            )}
+          </div>
         </div>
       </main>
     );

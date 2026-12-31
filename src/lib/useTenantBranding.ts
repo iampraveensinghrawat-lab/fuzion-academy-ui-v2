@@ -51,6 +51,12 @@ export const DEFAULT_TENANT_FEATURES: TenantFeatures = {
   recordedLectures: true,
 };
 
+export type TenantSuspensionReason =
+  | 'paused'
+  | 'portal_disabled'
+  | 'subscription_expired'
+  | 'archived';
+
 export interface TenantBrand {
   slug: string;
   isDefault: boolean;
@@ -76,6 +82,11 @@ export interface TenantBrand {
   gamesLibraryEnabled: boolean;
   whatsappAlertsEnabled: boolean;
   features: TenantFeatures;
+  status: 'active' | 'paused' | 'trial';
+  subscriptionEndsAt: string | null;
+  gracePeriodDays: number;
+  isSuspended: boolean;
+  suspensionReason: TenantSuspensionReason | null;
 }
 
 const DEFAULT_UPI_ID = (process.env.NEXT_PUBLIC_ACADEMY_UPI_ID || 'praveenthedaddy@ybl').trim();
@@ -105,6 +116,11 @@ export const DEFAULT_TENANT_BRAND: TenantBrand = {
   gamesLibraryEnabled: true,
   whatsappAlertsEnabled: true,
   features: { ...DEFAULT_TENANT_FEATURES },
+  status: 'active',
+  subscriptionEndsAt: null,
+  gracePeriodDays: 5,
+  isSuspended: false,
+  suspensionReason: null,
 };
 
 const ACCENT_DEFAULT_HEX: Record<AcademyAccent, string> = {
@@ -193,6 +209,37 @@ function mapPublicProfileToBrand(
     ? profile.accentColor
     : 'forest';
   const features = mapFeatures(profile, rawFeatures);
+  const status: 'active' | 'paused' | 'trial' =
+    profile.status === 'paused' || profile.status === 'trial'
+      ? profile.status
+      : 'active';
+  const gracePeriodDays =
+    typeof profile.gracePeriodDays === 'number' &&
+    Number.isFinite(profile.gracePeriodDays) &&
+    profile.gracePeriodDays >= 0
+      ? profile.gracePeriodDays
+      : 5;
+  const subscriptionEndsAt =
+    typeof profile.subscriptionEndsAt === 'string' &&
+    profile.subscriptionEndsAt.trim()
+      ? profile.subscriptionEndsAt
+      : null;
+  const parsedEnd = subscriptionEndsAt ? Date.parse(subscriptionEndsAt) : NaN;
+  const isSubscriptionExpired =
+    Number.isFinite(parsedEnd) &&
+    Date.now() > parsedEnd + gracePeriodDays * 86_400_000;
+
+  let suspensionReason: TenantSuspensionReason | null = null;
+  if (profile.deletedAt) {
+    suspensionReason = 'archived';
+  } else if (status === 'paused') {
+    suspensionReason = 'paused';
+  } else if (!features.portalAccess) {
+    suspensionReason = 'portal_disabled';
+  } else if (isSubscriptionExpired) {
+    suspensionReason = 'subscription_expired';
+  }
+  const isSuspended = suspensionReason !== null;
 
   return {
     slug: profile.slug,
@@ -231,6 +278,11 @@ function mapPublicProfileToBrand(
     gamesLibraryEnabled: features.gamesLibrary,
     whatsappAlertsEnabled: features.whatsappAlerts,
     features,
+    status,
+    subscriptionEndsAt,
+    gracePeriodDays,
+    isSuspended,
+    suspensionReason,
   };
 }
 
@@ -319,6 +371,11 @@ const NEUTRAL_LOADING_BRAND: TenantBrand = {
   upiQrUrl: null,
   googleBusinessUrl: null,
   googleReviewUrl: null,
+  status: 'active',
+  subscriptionEndsAt: null,
+  gracePeriodDays: 5,
+  isSuspended: false,
+  suspensionReason: null,
 };
 
 const SAAS_ROOT_DOMAIN = 'shineyourskill.com';

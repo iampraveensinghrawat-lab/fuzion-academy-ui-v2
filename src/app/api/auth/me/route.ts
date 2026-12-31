@@ -7,6 +7,10 @@ import {
 import { getCloudRegistry, sanitizeUserRecord } from '@/lib/serverSyncRegistry';
 import { safeErrorResponse } from '@/lib/security/errorHandler';
 import { resolveAcademyBySlugOrId } from '@/lib/tenantContext';
+import {
+  checkAcademyAccessById,
+  formatAcademyBlockMessage,
+} from '@/lib/academyAccessGuard';
 
 export const dynamic = 'force-dynamic';
 
@@ -38,6 +42,30 @@ export async function GET(req: Request) {
           academyId: matched.academyId || session.academyId,
           academySlug: matched.academySlug || session.academySlug,
         });
+
+    if (!session.impersonatedBy) {
+      const access = await checkAcademyAccessById(resolved.academyId);
+      if (!access.allowed) {
+        const blockedRes = NextResponse.json(
+          {
+            authenticated: false,
+            code: 'ACADEMY_PAUSED',
+            reason: access.reason,
+            academySlug: resolved.academySlug,
+            error: formatAcademyBlockMessage(access.reason, access.academyName),
+          },
+          { status: 403, headers: { 'Cache-Control': 'no-store, max-age=0' } }
+        );
+        blockedRes.cookies.set(SESSION_COOKIE_NAME, '', {
+          httpOnly: true,
+          sameSite: 'lax',
+          path: '/',
+          secure: process.env.NODE_ENV === 'production',
+          maxAge: 0,
+        });
+        return blockedRes;
+      }
+    }
 
     const res = NextResponse.json(
       {

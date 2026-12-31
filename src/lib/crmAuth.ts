@@ -123,6 +123,7 @@ export function signCrmSessionToken(
     name: payload.name,
     email: payload.email.trim().toLowerCase(),
     ...(payload.phone ? { phone: payload.phone } : {}),
+    ...(payload.academyId ? { academyId: payload.academyId } : {}),
     role: 'counselor',
     jti: crypto.randomBytes(12).toString('hex'),
     exp:
@@ -199,6 +200,9 @@ export function verifyCrmSessionToken(token?: string | null): CrmSessionPayload 
       name: parsed.name,
       email: parsed.email,
       ...(typeof parsed.phone === 'string' && parsed.phone ? { phone: parsed.phone } : {}),
+      ...(typeof parsed.academyId === 'string' && parsed.academyId
+        ? { academyId: parsed.academyId }
+        : {}),
       role: 'counselor',
       jti: parsed.jti,
       exp: parsed.exp,

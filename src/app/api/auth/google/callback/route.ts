@@ -3,6 +3,7 @@ import { SESSION_COOKIE_NAME, signSessionToken } from '@/lib/security/session';
 import { getCloudRegistry } from '@/lib/serverSyncRegistry';
 import { isSupabaseServerConfigured, supabaseServer } from '@/lib/supabaseServer';
 import { resolveAcademyBySlugOrId } from '@/lib/tenantContext';
+import { checkAcademyAccessById } from '@/lib/academyAccessGuard';
 import {
   ensureActiveSqlAccount,
   exchangeGoogleAuthCode,
@@ -175,6 +176,16 @@ export async function GET(req: NextRequest) {
         }
       }
 
+      const access = await checkAcademyAccessById(resolved.academyId);
+      if (!access.allowed) {
+        return clearStateCookie(
+          NextResponse.redirect(
+            `${returnOrigin}/portal-paused?academy=${encodeURIComponent(resolved.academySlug)}&reason=${encodeURIComponent(access.reason || 'paused')}`
+          ),
+          cookieDomain
+        );
+      }
+
       const { userId: authoritativeId, sessionVersion: authoritativeSv } =
         await ensureActiveSqlAccount({
           ...existing,
@@ -233,6 +244,21 @@ export async function GET(req: NextRequest) {
     }
 
     // New user: issue signed 30-minute Google signup verification cookie
+    if (stateAcademySlug) {
+      const signupAcademy = await resolveAcademyBySlugOrId({
+        academySlug: stateAcademySlug,
+      });
+      const signupAccess = await checkAcademyAccessById(signupAcademy.academyId);
+      if (!signupAccess.allowed) {
+        return clearStateCookie(
+          NextResponse.redirect(
+            `${returnOrigin}/portal-paused?academy=${encodeURIComponent(signupAcademy.academySlug)}&reason=${encodeURIComponent(signupAccess.reason || 'paused')}`
+          ),
+          cookieDomain
+        );
+      }
+    }
+
     const signupToken = signGoogleSignupToken({
       email: profile.email,
       name: profile.name,

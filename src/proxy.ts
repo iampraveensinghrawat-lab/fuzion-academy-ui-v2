@@ -11,6 +11,8 @@ import {
 export const config = {
   matcher: [
     '/',
+    '/c/:path*',
+    '/level-test/:path*',
     '/auth/:path*',
     '/api/:path*',
     '/admin/:path*',
@@ -71,6 +73,9 @@ interface EdgeSessionPayload {
   userId: string;
   email: string;
   role: 'student' | 'teacher' | 'admin' | 'parent';
+  academyId?: string;
+  academySlug?: string;
+  impersonatedBy?: string;
   exp: number;
   sv?: number;
   jti?: string;
@@ -99,9 +104,47 @@ interface EdgeCrmSessionPayload {
   id: string;
   email: string;
   role: 'counselor';
+  academyId?: string;
   jti: string;
   exp: number;
 }
+
+const ACADEMY_ACCESS_EXEMPT_API_PATHS = [
+  '/api/super-admin/',
+  '/api/academies/',
+  '/api/auth/logout',
+  '/api/auth/login',
+  '/api/auth/google/',
+  '/api/auth/me',
+  '/api/crm/auth',
+  '/api/public/',
+  '/api/online-classes/webhooks/',
+];
+
+type EdgeAcademyBlockReason =
+  | 'paused'
+  | 'portal_disabled'
+  | 'subscription_expired'
+  | 'archived';
+
+interface EdgeAcademyFeatures {
+  portal_access_enabled: boolean;
+  ai_speaking_coach_enabled: boolean;
+  games_library_enabled: boolean;
+  parent_portal_enabled: boolean;
+  online_classes_enabled: boolean;
+  admissions_test_enabled: boolean;
+  whatsapp_alerts_enabled: boolean;
+  ai_crm_enabled: boolean;
+  fee_collection_enabled: boolean;
+  recorded_lectures_enabled: boolean;
+}
+
+type EdgeAcademyAccessResult =
+  | { status: 'allowed'; slug: string; features?: EdgeAcademyFeatures }
+  | { status: 'blocked'; reason: EdgeAcademyBlockReason; slug: string; features?: EdgeAcademyFeatures }
+  | { status: 'not_found' }
+  | { status: 'error' };
 
 function base64UrlToUint8Array(base64Url: string): Uint8Array | null {
   try {
@@ -121,10 +164,14 @@ function base64UrlToUint8Array(base64Url: string): Uint8Array | null {
 const globalForEdgeSession = globalThis as unknown as {
   __fuzionEdgeEphemeralSecret?: string;
   __fuzionEdgeSessionCache?: Map<string, { valid: boolean; expiresAt: number }>;
+  __fuzionEdgeAcademyCache?: Map<string, { value: EdgeAcademyAccessResult; expiresAt: number }>;
 };
 
 const EDGE_VERIFY_CACHE_TTL_MS = 10_000;
 const EDGE_VERIFY_CACHE_MAX = 1000;
+const EDGE_ACADEMY_CACHE_TTL_MS = 5_000;
+const EDGE_ACADEMY_CACHE_MAX = 500;
+const EDGE_MS_PER_DAY = 86_400_000;
 
 function getEdgeSessionCache(): Map<string, { valid: boolean; expiresAt: number }> {
   if (!globalForEdgeSession.__fuzionEdgeSessionCache) {
@@ -161,6 +208,177 @@ function clearEdgeSessionCache(): void {
   if (globalForEdgeSession.__fuzionEdgeSessionCache) {
     globalForEdgeSession.__fuzionEdgeSessionCache.clear();
   }
+  if (globalForEdgeSession.__fuzionEdgeAcademyCache) {
+    globalForEdgeSession.__fuzionEdgeAcademyCache.clear();
+  }
+}
+
+function getEdgeAcademyCache(): Map<
+  string,
+  { value: EdgeAcademyAccessResult; expiresAt: number }
+> {
+  if (!globalForEdgeSession.__fuzionEdgeAcademyCache) {
+    globalForEdgeSession.__fuzionEdgeAcademyCache = new Map();
+  }
+  return globalForEdgeSession.__fuzionEdgeAcademyCache;
+}
+
+function getEdgeAcademyCacheEntry(key: string): EdgeAcademyAccessResult | null {
+  const cache = getEdgeAcademyCache();
+  const entry = cache.get(key);
+  if (!entry) return null;
+  if (entry.expiresAt <= Date.now()) {
+    cache.delete(key);
+    return null;
+  }
+  return entry.value;
+}
+
+function setEdgeAcademyCacheEntry(key: string, value: EdgeAcademyAccessResult): void {
+  const cache = getEdgeAcademyCache();
+  if (cache.has(key)) {
+    cache.delete(key);
+  } else if (cache.size >= EDGE_ACADEMY_CACHE_MAX) {
+    const oldestKey = cache.keys().next().value;
+    if (oldestKey !== undefined) {
+      cache.delete(oldestKey);
+    }
+  }
+  cache.set(key, { value, expiresAt: Date.now() + EDGE_ACADEMY_CACHE_TTL_MS });
+}
+
+async function fetchAcademyAccessEdge(lookup: {
+  academyId?: string;
+  slug?: string;
+}): Promise<EdgeAcademyAccessResult> {
+  const cleanId = lookup.academyId?.trim() || '';
+  const cleanSlug = lookup.slug?.trim().toLowerCase() || '';
+  if (!cleanId && !cleanSlug) {
+    return { status: 'error' };
+  }
+
+  const cacheKey = cleanId ? `id:${cleanId}` : `slug:${cleanSlug}`;
+  const cached = getEdgeAcademyCacheEntry(cacheKey);
+  if (cached) {
+    return cached;
+  }
+
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim().replace(/\/+$/, '');
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+  if (!supabaseUrl || !serviceRoleKey) {
+    return { status: 'error' };
+  }
+
+  const filter = cleanId
+    ? `id=eq.${encodeURIComponent(cleanId)}`
+    : `slug=eq.${encodeURIComponent(cleanSlug)}`;
+
+  const acadRes = await fetchSupabaseEdgeJson<
+    Array<{
+      id?: string;
+      slug?: string;
+      name?: string;
+      status?: string | null;
+      deleted_at?: string | null;
+      subscription_ends_at?: string | null;
+      grace_period_days?: number | null;
+    }>
+  >(
+    `${supabaseUrl}/rest/v1/academies?${filter}&select=id,slug,name,status,deleted_at,subscription_ends_at,grace_period_days&limit=1`,
+    serviceRoleKey
+  );
+
+  if (!acadRes.ok) {
+    return { status: 'error' };
+  }
+
+  const rows = Array.isArray(acadRes.data) ? acadRes.data : [];
+  if (rows.length === 0 || !rows[0]?.id) {
+    const result: EdgeAcademyAccessResult = { status: 'not_found' };
+    setEdgeAcademyCacheEntry(cacheKey, result);
+    return result;
+  }
+
+  const academyRow = rows[0];
+  const resolvedId = String(academyRow.id);
+  const resolvedSlug = String(academyRow.slug || cleanSlug || '');
+
+  let features: EdgeAcademyFeatures | undefined;
+  const flagsRes = await fetchSupabaseEdgeJson<Array<Record<string, unknown>>>(
+    `${supabaseUrl}/rest/v1/academy_feature_flags?academy_id=eq.${encodeURIComponent(resolvedId)}&select=portal_access_enabled,ai_speaking_coach_enabled,games_library_enabled,parent_portal_enabled,online_classes_enabled,admissions_test_enabled,whatsapp_alerts_enabled,ai_crm_enabled,fee_collection_enabled,recorded_lectures_enabled&limit=1`,
+    serviceRoleKey
+  );
+
+  if (flagsRes.ok && Array.isArray(flagsRes.data) && flagsRes.data.length > 0) {
+    const flagRow = flagsRes.data[0];
+    features = {
+      portal_access_enabled: flagRow.portal_access_enabled !== false,
+      ai_speaking_coach_enabled: flagRow.ai_speaking_coach_enabled !== false,
+      games_library_enabled: flagRow.games_library_enabled !== false,
+      parent_portal_enabled: flagRow.parent_portal_enabled !== false,
+      online_classes_enabled: flagRow.online_classes_enabled !== false,
+      admissions_test_enabled: flagRow.admissions_test_enabled !== false,
+      whatsapp_alerts_enabled: flagRow.whatsapp_alerts_enabled !== false,
+      ai_crm_enabled: flagRow.ai_crm_enabled !== false,
+      fee_collection_enabled: flagRow.fee_collection_enabled !== false,
+      recorded_lectures_enabled: flagRow.recorded_lectures_enabled === true,
+    };
+  }
+
+  let blockReason: EdgeAcademyBlockReason | null = null;
+  if (typeof academyRow.deleted_at === 'string' && academyRow.deleted_at.trim() !== '') {
+    blockReason = 'archived';
+  } else if ((academyRow.status || '').trim().toLowerCase() === 'paused') {
+    blockReason = 'paused';
+  } else if (features?.portal_access_enabled === false) {
+    blockReason = 'portal_disabled';
+  } else if (
+    typeof academyRow.subscription_ends_at === 'string' &&
+    academyRow.subscription_ends_at.trim() !== ''
+  ) {
+    const endMs = Date.parse(academyRow.subscription_ends_at.trim());
+    if (!Number.isNaN(endMs)) {
+      const graceDays =
+        typeof academyRow.grace_period_days === 'number' &&
+        Number.isFinite(academyRow.grace_period_days) &&
+        academyRow.grace_period_days >= 0
+          ? academyRow.grace_period_days
+          : 5;
+      if (Date.now() > endMs + graceDays * EDGE_MS_PER_DAY) {
+        blockReason = 'subscription_expired';
+      }
+    }
+  }
+
+  const result: EdgeAcademyAccessResult = blockReason
+    ? { status: 'blocked', reason: blockReason, slug: resolvedSlug, features }
+    : { status: 'allowed', slug: resolvedSlug, features };
+
+  setEdgeAcademyCacheEntry(cacheKey, result);
+  if (resolvedId) {
+    setEdgeAcademyCacheEntry(`id:${resolvedId}`, result);
+  }
+  if (resolvedSlug) {
+    setEdgeAcademyCacheEntry(`slug:${resolvedSlug.toLowerCase()}`, result);
+  }
+  return result;
+}
+
+function redirectToPortalPaused(
+  req: NextRequest,
+  slug: string,
+  reason: string,
+  service?: string
+): NextResponse {
+  const pausedUrl = new URL('/portal-paused', req.url);
+  if (slug) {
+    pausedUrl.searchParams.set('academy', slug);
+  }
+  pausedUrl.searchParams.set('reason', reason);
+  if (service) {
+    pausedUrl.searchParams.set('service', service);
+  }
+  return NextResponse.redirect(pausedUrl);
 }
 
 function getEdgeSessionSecret(): string | null {
@@ -584,24 +802,7 @@ export async function proxy(req: NextRequest) {
 
   // Tenant subdomain routing on *.shineyourskill.com (keeps /c/[slug] working too)
   const subdomainSlug = resolveSubdomainSlug(req);
-  if (subdomainSlug) {
-    if (pathname === '/') {
-      return NextResponse.rewrite(new URL(`/c/${subdomainSlug}`, req.url));
-    }
-    if (
-      (pathname === '/auth' || pathname.startsWith('/auth/')) &&
-      !req.nextUrl.searchParams.has('academy')
-    ) {
-      const target = req.nextUrl.clone();
-      target.searchParams.set('academy', subdomainSlug);
-      return NextResponse.rewrite(target);
-    }
-  }
-
-  // Root & /auth paths only need subdomain rewrite above; pass through on apex/other hosts
-  if (pathname === '/' || pathname === '/auth' || pathname.startsWith('/auth/')) {
-    return NextResponse.next();
-  }
+  const queryAcademySlug = req.nextUrl.searchParams.get('academy')?.trim().toLowerCase() || '';
 
   if (
     pathname.startsWith('/api/auth/logout') ||
@@ -610,9 +811,74 @@ export async function proxy(req: NextRequest) {
     (MUTATING_METHODS.has(methodUpper) &&
       (pathname.startsWith('/api/users') ||
         pathname.startsWith('/api/crm/auth') ||
-        pathname.startsWith('/api/crm/counselors')))
+        pathname.startsWith('/api/crm/counselors') ||
+        pathname.startsWith('/api/super-admin/academies') ||
+        pathname.startsWith('/api/super-admin/payments')))
   ) {
     clearEdgeSessionCache();
+  }
+
+  if (subdomainSlug && pathname === '/') {
+    const access = await fetchAcademyAccessEdge({ slug: subdomainSlug });
+    if (access.status === 'blocked') {
+      return redirectToPortalPaused(req, access.slug || subdomainSlug, access.reason);
+    }
+    return NextResponse.rewrite(new URL(`/c/${subdomainSlug}`, req.url));
+  }
+
+  // Public tenant entry: /c/<slug>
+  if (pathname === '/c' || pathname.startsWith('/c/')) {
+    const pathParts = pathname.split('/');
+    const cSlug = pathParts[2]?.trim().toLowerCase() || '';
+    if (cSlug) {
+      const access = await fetchAcademyAccessEdge({ slug: cSlug });
+      if (access.status === 'blocked') {
+        return redirectToPortalPaused(req, access.slug || cSlug, access.reason);
+      }
+    }
+    return NextResponse.next();
+  }
+
+  // Public tenant entry: /level-test
+  if (pathname === '/level-test' || pathname.startsWith('/level-test/')) {
+    const targetSlug = queryAcademySlug || subdomainSlug || '';
+    if (targetSlug) {
+      const access = await fetchAcademyAccessEdge({ slug: targetSlug });
+      if (access.status === 'blocked') {
+        return redirectToPortalPaused(req, access.slug || targetSlug, access.reason);
+      }
+      if (access.status === 'allowed' && access.features?.admissions_test_enabled === false) {
+        return redirectToPortalPaused(
+          req,
+          access.slug || targetSlug,
+          'service_disabled',
+          'admissions_test'
+        );
+      }
+    }
+    return NextResponse.next();
+  }
+
+  // Public tenant entry: /auth/*
+  if (pathname === '/auth' || pathname.startsWith('/auth/')) {
+    const targetSlug = queryAcademySlug || subdomainSlug || '';
+    if (targetSlug) {
+      const access = await fetchAcademyAccessEdge({ slug: targetSlug });
+      if (access.status === 'blocked') {
+        return redirectToPortalPaused(req, access.slug || targetSlug, access.reason);
+      }
+    }
+    if (subdomainSlug && !req.nextUrl.searchParams.has('academy')) {
+      const target = req.nextUrl.clone();
+      target.searchParams.set('academy', subdomainSlug);
+      return NextResponse.rewrite(target);
+    }
+    return NextResponse.next();
+  }
+
+  // Root on apex/other hosts passes through
+  if (pathname === '/') {
+    return NextResponse.next();
   }
 
   // Dedicated isolated Super Admin (SaaS Owner) portal — never shares Academy Admin cookie
@@ -639,6 +905,7 @@ export async function proxy(req: NextRequest) {
     const sessionCheck = await verifySessionTokenEdge(token);
     const session = sessionCheck.status === 'invalid' ? null : sessionCheck.payload;
 
+    let crmSession: EdgeCrmSessionPayload | null = null;
     if (pathname.startsWith('/admin')) {
       if (!session || session.role !== 'admin') {
         return NextResponse.redirect(new URL('/auth/admin/login', req.url));
@@ -658,10 +925,50 @@ export async function proxy(req: NextRequest) {
     } else if (pathname.startsWith('/crm')) {
       const crmToken = req.cookies.get(CRM_SESSION_COOKIE_NAME)?.value;
       const crmCheck = await verifyCrmSessionTokenEdge(crmToken);
-      const crmSession = crmCheck.status === 'invalid' ? null : crmCheck.payload;
+      crmSession = crmCheck.status === 'invalid' ? null : crmCheck.payload;
       const hasAdminAccess = session?.role === 'admin';
       if (!crmSession && !hasAdminAccess) {
         return NextResponse.redirect(new URL('/auth/crm/login', req.url));
+      }
+    }
+
+    if (!session?.impersonatedBy) {
+      const targetAcademyId = pathname.startsWith('/crm')
+        ? crmSession?.academyId || session?.academyId
+        : session?.academyId;
+      if (targetAcademyId) {
+        const access = await fetchAcademyAccessEdge({ academyId: targetAcademyId });
+        if (access.status === 'blocked') {
+          return redirectToPortalPaused(
+            req,
+            access.slug || session?.academySlug || '',
+            access.reason
+          );
+        }
+        if (access.status === 'allowed' && access.features) {
+          if (
+            pathname.startsWith('/parent') &&
+            access.features.parent_portal_enabled === false
+          ) {
+            return redirectToPortalPaused(
+              req,
+              access.slug || session?.academySlug || '',
+              'service_disabled',
+              'parent_portal'
+            );
+          }
+          if (
+            pathname.startsWith('/crm') &&
+            access.features.ai_crm_enabled === false
+          ) {
+            return redirectToPortalPaused(
+              req,
+              access.slug || session?.academySlug || '',
+              'service_disabled',
+              'ai_crm'
+            );
+          }
+        }
       }
     }
 
@@ -679,6 +986,9 @@ export async function proxy(req: NextRequest) {
         { status: 403 }
       );
     }
+
+    let verifiedApiSession: EdgeSessionPayload | null = null;
+    let verifiedApiCrmSession: EdgeCrmSessionPayload | null = null;
 
     const rawSessionToken = req.cookies.get(SESSION_COOKIE_NAME)?.value;
     if (
@@ -706,6 +1016,7 @@ export async function proxy(req: NextRequest) {
           { status: 503 }
         );
       }
+      verifiedApiSession = sessionCheck.payload;
     }
 
     const rawCrmToken = req.cookies.get(CRM_SESSION_COOKIE_NAME)?.value;
@@ -738,6 +1049,83 @@ export async function proxy(req: NextRequest) {
           { error: 'Temporary CRM session verification timeout. Please retry.' },
           { status: 503 }
         );
+      }
+      verifiedApiCrmSession = crmCheck.payload;
+    }
+
+    const isAcademyExemptApi = ACADEMY_ACCESS_EXEMPT_API_PATHS.some((exemptPath) =>
+      pathname.startsWith(exemptPath)
+    );
+    if (
+      !isAcademyExemptApi &&
+      (verifiedApiSession || verifiedApiCrmSession) &&
+      !verifiedApiSession?.impersonatedBy
+    ) {
+      const apiAcademyId =
+        verifiedApiCrmSession?.academyId || verifiedApiSession?.academyId;
+      if (apiAcademyId) {
+        const access = await fetchAcademyAccessEdge({ academyId: apiAcademyId });
+        if (access.status === 'blocked') {
+          return NextResponse.json(
+            {
+              error: 'This coaching center portal is currently paused or unavailable.',
+              code: 'ACADEMY_PAUSED',
+              reason: access.reason,
+            },
+            { status: 403 }
+          );
+        }
+        if (access.status === 'allowed' && access.features) {
+          let disabledService: string | null = null;
+          if (
+            (pathname.startsWith('/api/games') || pathname.startsWith('/api/game-runner')) &&
+            access.features.games_library_enabled === false
+          ) {
+            disabledService = 'games_library';
+          } else if (
+            pathname.startsWith('/api/online-classes/') &&
+            !pathname.startsWith('/api/online-classes/webhooks/') &&
+            access.features.online_classes_enabled === false
+          ) {
+            disabledService = 'online_classes';
+          } else if (
+            pathname.startsWith('/api/lectures') &&
+            access.features.recorded_lectures_enabled === false
+          ) {
+            disabledService = 'recorded_lectures';
+          } else if (
+            pathname.startsWith('/api/fees/') &&
+            access.features.fee_collection_enabled === false
+          ) {
+            disabledService = 'fee_collection';
+          } else if (
+            (pathname.startsWith('/api/crm/') || pathname.startsWith('/api/enquiries')) &&
+            access.features.ai_crm_enabled === false
+          ) {
+            disabledService = 'ai_crm';
+          } else if (
+            pathname.startsWith('/api/speaking-evaluate') &&
+            access.features.ai_speaking_coach_enabled === false
+          ) {
+            disabledService = 'ai_speaking_coach';
+          } else if (
+            pathname.startsWith('/api/parent/') &&
+            access.features.parent_portal_enabled === false
+          ) {
+            disabledService = 'parent_portal';
+          }
+
+          if (disabledService) {
+            return NextResponse.json(
+              {
+                error: 'This service is currently disabled for your coaching center.',
+                code: 'SERVICE_DISABLED',
+                service: disabledService,
+              },
+              { status: 403 }
+            );
+          }
+        }
       }
     }
   }

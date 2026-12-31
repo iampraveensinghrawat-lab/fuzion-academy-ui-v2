@@ -13,6 +13,10 @@ import { getCloudRegistry, sanitizeUserRecord, SyncedUserRecord } from '@/lib/se
 import { verifyPasswordHash } from '@/lib/security/password';
 import { isSupabaseServerConfigured, supabaseServer } from '@/lib/supabaseServer';
 import { DEFAULT_ACADEMY_ID, resolveAcademyBySlugOrId } from '@/lib/tenantContext';
+import {
+  checkAcademyAccessById,
+  formatAcademyBlockMessage,
+} from '@/lib/academyAccessGuard';
 
 const INVALID_CREDENTIALS_MSG = 'Invalid email/mobile or password.';
 const DUMMY_LOGIN_HASH =
@@ -397,6 +401,19 @@ export async function POST(req: Request) {
           { status: 403 }
         );
       }
+    }
+
+    const academyAccess = await checkAcademyAccessById(resolvedAcademy.academyId);
+    if (!academyAccess.allowed) {
+      return NextResponse.json(
+        {
+          error: formatAcademyBlockMessage(academyAccess.reason, academyAccess.academyName),
+          code: 'ACADEMY_PAUSED',
+          reason: academyAccess.reason,
+          academySlug: resolvedAcademy.academySlug,
+        },
+        { status: 403 }
+      );
     }
 
     // Auth Success: Reset consecutive failure records
