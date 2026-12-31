@@ -505,7 +505,7 @@ export default function TenantPortalClient({
         </motion.div>
 
         {/* Bottom Campus, Helpline & Google Reviews */}
-        <div className="relative z-10 pt-4 border-t border-white/15 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-white/75">
+        <div className="relative z-10 pt-4 border-t border-white/15 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-white/75">
           {academy.location &&
             (academy.googleBusinessUrl ? (
               <a
@@ -523,29 +523,25 @@ export default function TenantPortalClient({
                 {academy.location}
               </span>
             ))}
-          {academy.location && academy.helpline && <span className="opacity-40">&bull;</span>}
           {academy.helpline && (
             <a
               href={helplineTel}
-              className="inline-flex items-center gap-1.5 hover:text-white transition-colors font-medium"
+              className="inline-flex items-center gap-1.5 hover:text-white transition-colors font-medium whitespace-nowrap"
             >
               <Phone className="w-3.5 h-3.5 shrink-0" />
               Helpline: {academy.helpline}
             </a>
           )}
           {academy.googleReviewUrl && (
-            <>
-              <span className="opacity-40">&bull;</span>
-              <a
-                href={academy.googleReviewUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 hover:text-white hover:underline transition-colors font-medium"
-              >
-                <Star className="w-3.5 h-3.5 shrink-0 fill-amber-300 text-amber-300" />
-                Google Reviews
-              </a>
-            </>
+            <a
+              href={academy.googleReviewUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 hover:text-white hover:underline transition-colors font-medium whitespace-nowrap"
+            >
+              <Star className="w-3.5 h-3.5 shrink-0 fill-amber-300 text-amber-300" />
+              Google Reviews
+            </a>
           )}
         </div>
       </aside>
@@ -801,7 +797,7 @@ export default function TenantPortalClient({
                       <h3 className="text-base font-bold">Admissions &amp; CRM Portal</h3>
                     </div>
                     <span
-                      className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full"
+                      className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full whitespace-nowrap shrink-0"
                       style={{ backgroundColor: softBg, color: brand }}
                     >
                       AI CRM
@@ -853,16 +849,20 @@ export default function TenantPortalClient({
                 <p className="text-sm font-bold">
                   Official Fee Payment — {academy.name}
                 </p>
-                <p className="text-xs text-[#646D67] dark:text-[#9BA69F]">
-                  Payee:{' '}
-                  <span className="font-semibold text-[#131A15] dark:text-[#E7EEE9]">
-                    {academy.upiPayee || academy.name}
-                  </span>{' '}
-                  &bull; UPI ID:{' '}
-                  <span className="font-mono font-semibold text-[#131A15] dark:text-[#E7EEE9] break-all">
-                    {academy.upiId}
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#646D67] dark:text-[#9BA69F]">
+                  <span>
+                    Payee:{' '}
+                    <span className="font-semibold text-[#131A15] dark:text-[#E7EEE9]">
+                      {academy.upiPayee || academy.name}
+                    </span>
                   </span>
-                </p>
+                  <span>
+                    UPI ID:{' '}
+                    <span className="font-mono font-semibold text-[#131A15] dark:text-[#E7EEE9] whitespace-nowrap">
+                      {academy.upiId}
+                    </span>
+                  </span>
+                </div>
                 <div className="flex flex-wrap items-center gap-2 pt-1">
                   <button
                     type="button"
@@ -904,7 +904,7 @@ export default function TenantPortalClient({
             {academy.helpline && (
               <>
                 {' '}&bull; Need help signing in? Call{' '}
-                <a href={helplineTel} className="font-semibold underline">
+                <a href={helplineTel} className="font-semibold underline whitespace-nowrap">
                   {academy.helpline}
                 </a>
               </>

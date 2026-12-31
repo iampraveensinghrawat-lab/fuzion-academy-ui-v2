@@ -283,7 +283,7 @@ export default function AuthPortalsPage() {
         </motion.div>
 
         {/* Bottom Campus, Helpline & Google Reviews */}
-        <div className="relative z-10 pt-4 border-t border-white/15 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-white/75">
+        <div className="relative z-10 pt-4 border-t border-white/15 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-white/75">
           {brand.location &&
             (brand.googleBusinessUrl ? (
               <a
@@ -301,29 +301,25 @@ export default function AuthPortalsPage() {
                 {brand.location}
               </span>
             ))}
-          {brand.location && brand.helpline && <span className="opacity-40">&bull;</span>}
           {brand.helpline && (
             <a
               href={brand.helplineTel}
-              className="inline-flex items-center gap-1.5 hover:text-white transition-colors font-medium"
+              className="inline-flex items-center gap-1.5 hover:text-white transition-colors font-medium whitespace-nowrap"
             >
               <Phone className="w-3.5 h-3.5 shrink-0" />
               Helpline: {brand.helpline}
             </a>
           )}
           {brand.googleReviewUrl && (
-            <>
-              <span className="opacity-40">&bull;</span>
-              <a
-                href={brand.googleReviewUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 hover:text-white hover:underline transition-colors font-medium"
-              >
-                <Star className="w-3.5 h-3.5 shrink-0 fill-amber-300 text-amber-300" />
-                Google Reviews
-              </a>
-            </>
+            <a
+              href={brand.googleReviewUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 hover:text-white hover:underline transition-colors font-medium whitespace-nowrap"
+            >
+              <Star className="w-3.5 h-3.5 shrink-0 fill-amber-300 text-amber-300" />
+              Google Reviews
+            </a>
           )}
         </div>
       </aside>
@@ -592,7 +588,7 @@ export default function AuthPortalsPage() {
                       <h3 className="text-base font-bold">Admissions &amp; CRM Portal</h3>
                     </div>
                     <span
-                      className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full"
+                      className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full whitespace-nowrap shrink-0"
                       style={{
                         backgroundColor: 'var(--accent-soft, #ECFDF5)',
                         color: 'var(--accent, #0F5132)',
@@ -630,7 +626,7 @@ export default function AuthPortalsPage() {
           {brand.helpline && (
             <>
               {' '}&bull; Need help signing in? Call{' '}
-              <a href={brand.helplineTel} className="font-semibold underline">
+              <a href={brand.helplineTel} className="font-semibold underline whitespace-nowrap">
                 {brand.helpline}
               </a>
             </>
