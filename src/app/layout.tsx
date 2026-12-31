@@ -51,7 +51,6 @@ export const metadata: Metadata = {
     'White-Label LMS',
     'Coaching Center Software',
     'Student Management System',
-    'Fuzion Academy',
   ],
   authors: [{ name: PLATFORM_CONFIG.name }],
   manifest: '/manifest.webmanifest',

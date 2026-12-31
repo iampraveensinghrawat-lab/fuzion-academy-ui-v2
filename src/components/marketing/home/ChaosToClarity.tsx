@@ -24,6 +24,8 @@ export function ChaosToClarity() {
         <img
           src="/marketing/images/chaos_to_clarity_panorama_hd.webp"
           alt="From chaos to clarity: connected Student, Teacher, Parents, Admin, and Counsellor portals"
+          width={1920}
+          height={640}
           loading="lazy"
           decoding="async"
           className="w-full h-auto block"
