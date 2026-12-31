@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   ArrowUpRight,
+  Briefcase,
   Building2,
   Check,
   Copy,
@@ -35,6 +36,7 @@ import {
 } from 'lucide-react';
 import FernlyShell, { FernlyCustomNavItem } from '@/components/FernlyShell';
 import PlansBillingPanel from '@/components/super-admin/PlansBillingPanel';
+import SuperAdminLeadsTab from '@/components/super-admin/SuperAdminLeadsTab';
 import CenterInspectorDrawer from '@/components/super-admin/CenterInspectorDrawer';
 import AuditLogsPanel from '@/components/super-admin/AuditLogsPanel';
 import SuperAdminAlertBell, {
@@ -53,8 +55,9 @@ import type {
   PlanFeatureDefaults,
   SubscriptionPlanRecord,
 } from '@/lib/saasPlatformStore';
+import type { SaasLeadRecord, SaasLeadsSummary } from '@/lib/saasLeadsUtils';
 
-type SuperAdminFilter = 'all' | 'active' | 'games' | 'paused' | 'plans' | 'audit';
+type SuperAdminFilter = 'all' | 'leads' | 'active' | 'games' | 'paused' | 'plans' | 'audit';
 
 interface ProvisionedOwnerInfo {
   academyName: string;
@@ -284,6 +287,9 @@ export default function SuperAdminPage() {
   const [provisionedOwner, setProvisionedOwner] = useState<ProvisionedOwnerInfo | null>(null);
   const [showTempPassword, setShowTempPassword] = useState(false);
   const [copiedField, setCopiedField] = useState<string | null>(null);
+  const [dueFollowUpCount, setDueFollowUpCount] = useState(0);
+  const [convertingLeadId, setConvertingLeadId] = useState<string | null>(null);
+  const [leadsRefreshKey, setLeadsRefreshKey] = useState(0);
 
   const handleCopyText = (text: string, field: string) => {
     navigator.clipboard
@@ -368,13 +374,37 @@ export default function SuperAdminPage() {
     }
   }, []);
 
+  const refreshLeadsCount = useCallback(async () => {
+    try {
+      const res = await fetch(`/api/super-admin/leads?t=${Date.now()}`, {
+        credentials: 'include',
+        cache: 'no-store',
+      });
+      if (!res.ok) return;
+      const data = await res.json().catch(() => null);
+      if (data?.summary) {
+        const overdue = Number(data.summary.overdueCount) || 0;
+        const dueToday = Number(data.summary.dueTodayCount) || 0;
+        setDueFollowUpCount(overdue + dueToday);
+      }
+    } catch {
+      // Non-blocking badge hydration
+    }
+  }, []);
+
+  const handleLeadsSummaryChange = useCallback((nextSummary: SaasLeadsSummary) => {
+    setDueFollowUpCount((Number(nextSummary.overdueCount) || 0) + (Number(nextSummary.dueTodayCount) || 0));
+  }, []);
+
   useEffect(() => {
     if (authChecked) {
       fetchAcademies();
+      refreshLeadsCount();
     }
-  }, [authChecked, fetchAcademies]);
+  }, [authChecked, fetchAcademies, refreshLeadsCount]);
 
   const openCreateDrawer = useCallback(() => {
+    setConvertingLeadId(null);
     setForm(DEFAULT_FORM);
     setSlugTouched(false);
     setFormError(null);
@@ -382,7 +412,43 @@ export default function SuperAdminPage() {
     setDrawerOpen(true);
   }, []);
 
+  const handleConvertLeadToCenter = useCallback(
+    (lead: SaasLeadRecord) => {
+      const validPlans: AcademyPlan[] = ['starter', 'pro', 'whitelabel', 'flagship'];
+      const candidate = (lead.targetPlan || '').trim().toLowerCase() as AcademyPlan;
+      const resolvedPlan: AcademyPlan = validPlans.includes(candidate) ? candidate : 'pro';
+      const matched = plans.find((p) => p.code === resolvedPlan);
+      setConvertingLeadId(lead.id);
+      setForm({
+        ...DEFAULT_FORM,
+        name: lead.coachingName,
+        slug: slugifyInput(lead.coachingName),
+        founderName: lead.ownerName,
+        ownerEmail: lead.email || '',
+        helpline: lead.phone,
+        whatsappNumber: lead.phone,
+        location: lead.city || '',
+        plan: resolvedPlan,
+        ...(matched
+          ? {
+              studentLimit: matched.maxStudents,
+              teacherLimit: matched.maxTeachers,
+              features: { ...DEFAULT_FEATURE_FLAGS, ...matched.defaultFeatures },
+              gamesLibraryEnabled: matched.defaultFeatures.games_library_enabled !== false,
+              whatsappAlertsEnabled: matched.defaultFeatures.whatsapp_alerts_enabled !== false,
+            }
+          : {}),
+      });
+      setSlugTouched(false);
+      setFormError(null);
+      setLoadingFeatures(false);
+      setDrawerOpen(true);
+    },
+    [plans]
+  );
+
   const openEditDrawer = (academy: AcademyRecord) => {
+    setConvertingLeadId(null);
     const initialFlags: PlanFeatureDefaults = {
       ...DEFAULT_FEATURE_FLAGS,
       games_library_enabled: academy.gamesLibraryEnabled,
@@ -624,6 +690,25 @@ export default function SuperAdminPage() {
         return;
       }
       setDrawerOpen(false);
+      if (!isEditing && convertingLeadId && data.academy?.id) {
+        try {
+          await fetch('/api/super-admin/leads', {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'include',
+            body: JSON.stringify({
+              id: convertingLeadId,
+              stage: 'won',
+              convertedAcademyId: data.academy.id,
+            }),
+          });
+        } catch {
+          // Non-blocking lead conversion linkage
+        }
+        setConvertingLeadId(null);
+        refreshLeadsCount();
+        setLeadsRefreshKey((k) => k + 1);
+      }
       await fetchAcademies();
       if (!isEditing && data.ownerAccount && data.academy) {
         setShowTempPassword(false);
@@ -686,6 +771,12 @@ export default function SuperAdminPage() {
   const navItems: FernlyCustomNavItem[] = useMemo(
     () => [
       { id: 'all', label: 'All Centers', icon: LayoutDashboard, pill: summary.totalCenters },
+      {
+        id: 'leads',
+        label: 'Leads & CRM',
+        icon: Briefcase,
+        ...(dueFollowUpCount > 0 ? { pill: dueFollowUpCount } : {}),
+      },
       { id: 'active', label: 'Active Centers', icon: Building2, pill: summary.activeCenters },
       { id: 'games', label: '200+ Games', icon: Gamepad2, pill: summary.gamesEnabledCenters },
       { id: 'paused', label: 'Paused', icon: PauseCircle, pill: summary.pausedCenters },
@@ -693,7 +784,7 @@ export default function SuperAdminPage() {
       { id: 'audit', label: 'Audit Logs', icon: ShieldAlert },
       { id: 'onboard', label: 'Onboard Center', icon: Plus, pill: 'New' },
     ],
-    [summary]
+    [summary, dueFollowUpCount]
   );
 
   const handleNavSelect = (id: string) => {
@@ -1195,7 +1286,13 @@ export default function SuperAdminPage() {
             </section>
           )}
 
-          {activeSection === 'plans' ? (
+          {activeSection === 'leads' ? (
+            <SuperAdminLeadsTab
+              key={leadsRefreshKey}
+              onConvertToCenter={handleConvertLeadToCenter}
+              onSummaryChange={handleLeadsSummaryChange}
+            />
+          ) : activeSection === 'plans' ? (
             <PlansBillingPanel
               academies={academies}
               plans={plans}
@@ -1799,7 +1896,10 @@ export default function SuperAdminPage() {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={(e) => {
-              if (e.target === e.currentTarget) setDrawerOpen(false);
+              if (e.target === e.currentTarget) {
+                setDrawerOpen(false);
+                setConvertingLeadId(null);
+              }
             }}
             className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex justify-end"
           >
@@ -1832,7 +1932,10 @@ export default function SuperAdminPage() {
                 </div>
                 <button
                   type="button"
-                  onClick={() => setDrawerOpen(false)}
+                  onClick={() => {
+                    setDrawerOpen(false);
+                    setConvertingLeadId(null);
+                  }}
                   aria-label="Close drawer"
                   className="p-2 rounded-full border hover:opacity-80 cursor-pointer"
                   style={{
@@ -2430,7 +2533,10 @@ export default function SuperAdminPage() {
               >
                 <button
                   type="button"
-                  onClick={() => setDrawerOpen(false)}
+                  onClick={() => {
+                    setDrawerOpen(false);
+                    setConvertingLeadId(null);
+                  }}
                   className="px-4 py-2.5 rounded-full text-xs font-bold hover:opacity-80 cursor-pointer"
                   style={{ color: 'var(--fernly-text-muted)' }}
                 >

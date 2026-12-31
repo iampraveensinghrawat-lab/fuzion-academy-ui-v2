@@ -21,17 +21,18 @@ export function DemoPage() {
     setSubmitting(true);
     setErrorMsg(null);
     try {
-      const res = await fetch('/api/enquiries', {
+      const coachingName = institute.trim() || `${name.trim()} Academy`;
+      const res = await fetch('/api/public/saas-leads', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          name: name.trim(),
+          ownerName: name.trim(),
+          coachingName,
           phone: phone.trim(),
           email: email.trim() || undefined,
-          course: 'Spoken English',
-          source: 'Website',
-          background: `${institute.trim() || 'Coaching Institute'} (${size})`,
-          notes: `Requested personalised demo on /demo for ${institute.trim() || 'institute'}`,
+          studentSizeLabel: size,
+          notes: `Requested personalised demo on /demo for ${coachingName} (${size})`,
+          website: '',
         }),
       });
       const data = await res.json().catch(() => ({}));
