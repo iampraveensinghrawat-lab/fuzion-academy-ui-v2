@@ -26,7 +26,7 @@ export function resolveRequestOrigin(req: Request): string {
     }
     return configured ? configured.replace(/\/+$/, '') : reqUrl.origin;
   } catch {
-    return (configured || 'https://fuzion-academy-ui-v2.vercel.app').replace(/\/+$/, '');
+    return (configured || 'https://shineyourskill.com').replace(/\/+$/, '');
   }
 }
 

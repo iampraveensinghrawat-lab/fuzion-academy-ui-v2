@@ -12,7 +12,7 @@ function resolveSiteUrl(): string {
     const clean = vercelUrl.replace(/^https?:\/\//i, '').replace(/\/+$/, '');
     return `https://${clean}`;
   }
-  return 'https://fuzion-academy-ui-v2.vercel.app';
+  return 'https://shineyourskill.com';
 }
 
 const helplineRaw = process.env.NEXT_PUBLIC_ACADEMY_HELPLINE?.trim() || '9582774387';
