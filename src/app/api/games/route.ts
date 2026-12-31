@@ -164,7 +164,7 @@ export async function GET(req: NextRequest) {
             title: cleanTitle,
             category: 'Speaking',
             cefrLevel: 'B1 Intermediate',
-            description: `Interactive Fuzion Academy game: ${cleanTitle}`,
+            description: `Interactive English learning game: ${cleanTitle}`,
             questionsCount: 50,
             xpReward: 50,
             filePath,

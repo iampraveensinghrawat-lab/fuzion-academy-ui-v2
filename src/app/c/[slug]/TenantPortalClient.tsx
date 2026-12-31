@@ -88,10 +88,12 @@ export default function TenantPortalClient({
   useEffect(() => {
     if (!slug) return;
     if (hasInitial) {
-      try {
-        window.sessionStorage.setItem('fa_active_academy_slug', slug);
-      } catch {
-        // Ignore storage errors
+      if (initialAcademy?.slug) {
+        try {
+          window.sessionStorage.setItem('fa_active_academy_slug', initialAcademy.slug);
+        } catch {
+          // Ignore storage errors
+        }
       }
       return;
     }
@@ -132,7 +134,7 @@ export default function TenantPortalClient({
     return () => {
       active = false;
     };
-  }, [slug, hasInitial]);
+  }, [slug, hasInitial, initialAcademy?.slug]);
 
   useEffect(() => {
     if (!academy) return;

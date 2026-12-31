@@ -20,7 +20,7 @@ export async function verifyTeacherInvitationCode(
     return {
       valid: false,
       error:
-        'Invalid or expired Teacher Invitation Code. Please obtain an authorised invitation code from Fuzion Academy administration.',
+        'Invalid or expired Teacher Invitation Code. Please obtain an authorised invitation code from your academy administration.',
     };
   }
 
@@ -88,6 +88,6 @@ export async function verifyTeacherInvitationCode(
   return {
     valid: false,
     error:
-      'Invalid or expired Teacher Invitation Code. Please obtain an authorised invitation code from Fuzion Academy administration.',
+      'Invalid or expired Teacher Invitation Code. Please obtain an authorised invitation code from your academy administration.',
   };
 }

@@ -449,7 +449,7 @@ export const useAuthStore = create<AuthState>()(
           auditLogs: [log, ...auditLogs],
         });
 
-        return { success: true, message: 'Registration successful! Welcome to Fuzion Academy.', user: newStudent };
+        return { success: true, message: 'Registration successful! Welcome to your learning portal.', user: newStudent };
       },
 
       registerTeacher: (data) => {
@@ -464,7 +464,7 @@ export const useAuthStore = create<AuthState>()(
         if (!data.invitationCode || !data.invitationCode.trim()) {
           return {
             success: false,
-            message: 'Please enter the Teacher Invitation Code provided by Fuzion Academy administration.',
+            message: 'Please enter the Teacher Invitation Code provided by your academy administration.',
             status: 'disabled',
           };
         }

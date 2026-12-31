@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { useAppStore } from '@/lib/store';
 import { useAuthStore } from '@/lib/authStore';
+import { useTenantBranding } from '@/lib/useTenantBranding';
 import { devWarn } from '@/lib/devLog';
 import {
   GAMES_CATALOG,
@@ -14,6 +15,7 @@ import { Search, ListChecks, Play } from 'lucide-react';
 export default function GamesHubTab() {
   const { openGame, customGames, applyRemoteGameDeletions, deletedGameIds } = useAppStore();
   const { currentUser } = useAuthStore();
+  const brand = useTenantBranding();
   const [cloudGames, setCloudGames] = useState<GameItem[]>([]);
   const [selectedCategory, setSelectedCategory] = useState<string>('All Categories (200+)');
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -64,7 +66,7 @@ export default function GamesHubTab() {
           <div>
             <div className="flex items-center gap-2">
               <h1 className="text-xl sm:text-2xl font-extrabold fy-text-accent tracking-tight">
-                200+ Fuzion Academy English Games Hub
+                200+ {brand.name} English Games Hub
               </h1>
               <span className="hidden sm:inline-flex px-2.5 py-0.5 rounded-full fy-badge-accent border text-[10px] font-bold uppercase">
                 Interactive

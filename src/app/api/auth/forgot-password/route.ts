@@ -5,15 +5,26 @@ import { getCloudRegistry } from '@/lib/serverSyncRegistry';
 import { checkAccountBackoff, recordAuthAttempt } from '@/lib/security/rateLimit';
 import { isEmailDeliveryConfigured, sendPasswordResetEmail } from '@/lib/emailSender';
 import { computePasswordTag, signPasswordResetToken } from '@/lib/security/resetToken';
-import { ACADEMY_CONFIG } from '@/lib/academyConfig';
+import { getAcademyById } from '@/lib/academiesStore';
+import { DEFAULT_ACADEMY_SLUG } from '@/lib/tenantContext';
 
 const GENERIC_RESET_RESPONSE =
   'If an active account exists for this email, a password reset link has been sent. Please check your Inbox and Spam folder.';
 
-const DEFAULT_APP_ORIGIN = 'https://fuzion-academy.vercel.app';
+const DEFAULT_APP_ORIGIN = 'https://shineyourskill.com';
+
+function isAllowedHost(host: string, allowedHosts: Set<string>): boolean {
+  const lower = host.toLowerCase();
+  const hostname = lower.split(':')[0];
+  return (
+    allowedHosts.has(lower) ||
+    hostname === 'shineyourskill.com' ||
+    hostname.endsWith('.shineyourskill.com')
+  );
+}
 
 function getAllowedAppHosts(): Set<string> {
-  const hosts = new Set<string>(['fuzion-academy.vercel.app']);
+  const hosts = new Set<string>(['shineyourskill.com']);
   const envHosts = [process.env.VERCEL_URL, process.env.VERCEL_BRANCH_URL];
   for (const raw of envHosts) {
     if (!raw?.trim()) continue;
@@ -60,7 +71,7 @@ function resolveAppOrigin(req: Request): string {
         (process.env.NODE_ENV !== 'production' &&
           parsed.protocol === 'http:' &&
           (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1'));
-      if (isValidProtocol && allowedHosts.has(parsed.host.toLowerCase())) {
+      if (isValidProtocol && isAllowedHost(parsed.host, allowedHosts)) {
         return parsed.origin;
       }
     } catch {
@@ -69,7 +80,7 @@ function resolveAppOrigin(req: Request): string {
   }
 
   const host = (req.headers.get('x-forwarded-host') || req.headers.get('host'))?.trim().toLowerCase();
-  if (host && allowedHosts.has(host)) {
+  if (host && isAllowedHost(host, allowedHosts)) {
     const isLocalHost = host.startsWith('localhost') || host.startsWith('127.0.0.1');
     const proto = process.env.NODE_ENV !== 'production' && isLocalHost ? 'http' : 'https';
     return `${proto}://${host}`;
@@ -102,7 +113,7 @@ export async function POST(req: Request) {
       return NextResponse.json(
         {
           error:
-            `Automated password reset emails are currently unavailable while email service setup is pending. Please contact ${ACADEMY_CONFIG.name} Helpline at ${ACADEMY_CONFIG.helpline} for instant assistance.`,
+            'Automated password reset emails are currently unavailable while email service setup is pending. Please contact your academy administration for instant assistance.',
           needsEmailConfig: true,
         },
         { status: 503 }
@@ -143,18 +154,31 @@ export async function POST(req: Request) {
       pwTag: computePasswordTag(matchedUser.passwordHash, matchedUser.sessionVersion),
     });
 
+    const academy = matchedUser.academyId
+      ? await getAcademyById(matchedUser.academyId).catch(() => null)
+      : null;
+
+    const academyQuery =
+      academy?.slug && academy.slug !== DEFAULT_ACADEMY_SLUG
+        ? `&academy=${encodeURIComponent(academy.slug)}`
+        : '';
+
     const origin = resolveAppOrigin(req);
     const resetUrl = `${origin}/auth/reset-password?token=${encodeURIComponent(
       signedToken
     )}&email=${encodeURIComponent(matchedUser.email)}&role=${encodeURIComponent(
       matchedUser.role
-    )}`;
+    )}${academyQuery}`;
 
     const mailResult = await sendPasswordResetEmail({
       to: matchedUser.email,
       name: matchedUser.name,
       resetUrl,
       role: matchedUser.role,
+      academyName: academy?.name,
+      academyHelpline: academy?.helpline,
+      academyLocation: academy?.location,
+      primaryHex: academy?.primaryHex,
     });
 
     if (!mailResult.sent) {

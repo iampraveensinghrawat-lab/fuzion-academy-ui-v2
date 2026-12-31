@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { STUDY_MATERIALS, StudyMaterial } from '@/lib/materialsData';
 import { useAppStore } from '@/lib/store';
 import { useAuthStore } from '@/lib/authStore';
+import { useTenantBranding } from '@/lib/useTenantBranding';
 import { useModalEscape } from '@/lib/useModalEscape';
 import { devWarn } from '@/lib/devLog';
 import { FileText, Download, Eye, Search, Filter, X, Sparkles, Upload, Plus, CheckCircle, ExternalLink, Trash2, RefreshCw, Loader2, Lock, LogIn } from 'lucide-react';
@@ -12,6 +13,7 @@ import { FileText, Download, Eye, Search, Filter, X, Sparkles, Upload, Plus, Che
 export default function MaterialsTab() {
   const { customMaterials, setActiveTab, addMaterial, deleteMaterial, updateMaterial, deletedMaterialIds } = useAppStore();
   const { currentUser } = useAuthStore();
+  const brand = useTenantBranding();
   const isSignedIn = Boolean(currentUser);
   const activeRole = currentUser?.role;
   const isStaff = activeRole === 'teacher' || activeRole === 'admin';
@@ -321,7 +323,7 @@ export default function MaterialsTab() {
           <div>
             <div className="flex items-center gap-2">
               <h1 className="text-xl sm:text-2xl font-extrabold fy-text-accent tracking-tight">
-                Fuzion Academy Study Materials &amp; E-Books
+                {brand.name} Study Materials &amp; E-Books
               </h1>
               <span className="hidden sm:inline-flex px-2.5 py-0.5 rounded-full fy-badge-accent border text-[10px] font-bold uppercase">
                 120+ PDF Resources
@@ -584,7 +586,7 @@ export default function MaterialsTab() {
                         <span>{viewingMaterial.category}</span>
                       </div>
                       <p className="text-xs sm:text-sm text-slate-600 leading-relaxed pt-1">
-                        Study Library PDFs and worksheets are exclusively available to signed-in Fuzion Academy students, teachers, and parents.
+                        Study Library PDFs and worksheets are exclusively available to signed-in {brand.name} students, teachers, and parents.
                       </p>
                     </div>
 
@@ -662,7 +664,7 @@ export default function MaterialsTab() {
                   type="file"
                   accept=".pdf"
                   required
-                  className="mt-3 text-xs text-gray-600 file:mr-3 file:py-2 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-emerald-600 file:text-white hover:file:bg-emerald-700 cursor-pointer"
+                  className="mt-3 text-xs text-emerald-900 file:mr-3 file:py-2 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-emerald-700 file:text-white hover:file:bg-emerald-800 cursor-pointer"
                   onChange={(e) => {
                     if (e.target.files?.[0]) {
                       const f = e.target.files[0];

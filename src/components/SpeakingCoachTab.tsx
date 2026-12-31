@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { useAppStore } from '@/lib/store';
+import { useTenantBranding } from '@/lib/useTenantBranding';
 import { SPEAKING_PROMPTS, SpeakingPrompt } from '@/lib/speakingPrompts';
 import { devWarn } from '@/lib/devLog';
 import {
@@ -27,6 +28,7 @@ import {
 
 export default function SpeakingCoachTab() {
   const { saveSpeakingAssessment, speakingHistory } = useAppStore();
+  const brand = useTenantBranding();
   const [selectedPrompt, setSelectedPrompt] = useState<SpeakingPrompt>(SPEAKING_PROMPTS[0]);
   const [isRecording, setIsRecording] = useState(false);
   const [transcript, setTranscript] = useState('');
@@ -403,10 +405,10 @@ export default function SpeakingCoachTab() {
               <span>Certified IELTS &amp; Spoken English AI Examiner</span>
             </div>
             <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
-              Fuzion Academy Speaking Lab
+              {brand.name} Speaking Lab
             </h1>
             <p className="text-xs sm:text-sm text-white/85 leading-relaxed">
-              Real, unvarnished IELTS examiner assessment. Detects actual grammatical slips, mother tongue influence (MTI), filler density, vocabulary upgrades, and gives honest feedback from Praveen Sir.
+              Real, unvarnished IELTS examiner assessment. Detects actual grammatical slips, mother tongue influence (MTI), filler density, vocabulary upgrades, and gives honest trainer feedback.
             </p>
           </div>
 
@@ -763,7 +765,8 @@ export default function SpeakingCoachTab() {
                       <button
                         onClick={runAiEvaluation}
                         disabled={isAnalyzing}
-                        className="px-6 py-3 bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-700 hover:to-purple-700 text-white font-extrabold text-xs rounded-2xl shadow-lg transition-all flex items-center gap-2 disabled:bg-gray-400"
+                        className="px-6 py-3 hover:opacity-95 text-white font-extrabold text-xs rounded-2xl shadow-lg transition-all flex items-center gap-2 disabled:opacity-50"
+                        style={{ backgroundColor: 'var(--accent, #0F5132)' }}
                       >
                         {isAnalyzing ? (
                           <>
@@ -785,12 +788,15 @@ export default function SpeakingCoachTab() {
 
               {/* AI Assessment Results Section */}
               {analysisResult && (
-                <div className="bg-gradient-to-br from-indigo-50/70 via-purple-50/50 to-pink-50/50 rounded-3xl p-6 sm:p-8 border-2 border-indigo-200 shadow-lg space-y-6 animate-scale-in">
+                <div className="bg-emerald-50/40 rounded-3xl p-6 sm:p-8 border-2 border-emerald-200/80 shadow-lg space-y-6 animate-scale-in">
                   {/* Result Header with IELTS Band & CEFR */}
-                  <div className="flex flex-wrap items-center justify-between gap-4 border-b border-indigo-100 pb-5">
+                  <div className="flex flex-wrap items-center justify-between gap-4 border-b border-emerald-100 pb-5">
                     <div className="flex items-center gap-3">
-                      <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-purple-600 to-indigo-600 text-white flex items-center justify-center shadow-md font-black text-xl">
-                        {analysisResult.ieltsBand ? `B${Math.round(analysisResult.ieltsBand)}` : 'FA'}
+                      <div
+                        className="w-12 h-12 rounded-2xl text-white flex items-center justify-center shadow-md font-black text-xl"
+                        style={{ backgroundColor: 'var(--accent, #0F5132)' }}
+                      >
+                        {analysisResult.ieltsBand ? `B${Math.round(analysisResult.ieltsBand)}` : brand.name.slice(0, 2).toUpperCase()}
                       </div>
                       <div>
                         <div className="flex items-center gap-2">
@@ -798,43 +804,52 @@ export default function SpeakingCoachTab() {
                             Examiner Assessment Report
                           </h3>
                           {analysisResult.cefrLevel && (
-                            <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-indigo-600 text-white">
+                            <span
+                              className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full text-white"
+                              style={{ backgroundColor: 'var(--accent, #0F5132)' }}
+                            >
                               CEFR {analysisResult.cefrLevel}
                             </span>
                           )}
                         </div>
-                        <p className="text-xs text-indigo-700 font-semibold">
-                          Fuzion Academy IELTS &amp; Spoken English Evaluation
+                        <p
+                          className="text-xs font-semibold"
+                          style={{ color: 'var(--fernly-accent-text, #0F5132)' }}
+                        >
+                          {brand.name} IELTS &amp; Spoken English Evaluation
                         </p>
                       </div>
                     </div>
 
                     <div className="flex items-center gap-3">
                       {analysisResult.ieltsBand && (
-                        <div className="px-4 py-2 rounded-2xl bg-purple-700 text-white text-center shadow-sm">
+                        <div
+                          className="px-4 py-2 rounded-2xl text-white text-center shadow-sm"
+                          style={{ backgroundColor: 'var(--accent, #0F5132)' }}
+                        >
                           <span className="text-[10px] font-bold uppercase tracking-wider block">IELTS Band</span>
                           <span className="text-2xl font-black">{analysisResult.ieltsBand}</span>
                         </div>
                       )}
-                      <div className="px-4 py-2 rounded-2xl bg-indigo-950 text-white text-center shadow-sm">
+                      <div className="px-4 py-2 rounded-2xl bg-slate-900 text-white text-center shadow-sm">
                         <span className="text-[10px] font-bold uppercase tracking-wider block">Overall</span>
-                        <span className="text-2xl font-black">{analysisResult.overallScore}<span className="text-xs font-normal text-indigo-200">/100</span></span>
+                        <span className="text-2xl font-black">{analysisResult.overallScore}<span className="text-xs font-normal text-slate-300">/100</span></span>
                       </div>
                     </div>
                   </div>
 
                   {/* 4 Official IELTS Scoring Metric Bars */}
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
-                    <div className="bg-white p-3.5 rounded-2xl border border-indigo-100 shadow-sm space-y-1">
-                      <span className="text-[11px] text-gray-500 font-bold uppercase block">Fluency &amp; Coherence</span>
-                      <span className="text-xl font-black text-indigo-600">{analysisResult.fluencyScore}%</span>
-                      <div className="w-full bg-gray-100 h-1.5 rounded-full overflow-hidden">
-                        <div className="bg-indigo-600 h-full rounded-full" style={{ width: `${analysisResult.fluencyScore}%` }} />
+                    <div className="bg-white p-3.5 rounded-2xl border border-emerald-100 shadow-sm space-y-1">
+                      <span className="text-[11px] text-slate-600 font-bold uppercase block">Fluency &amp; Coherence</span>
+                      <span className="text-xl font-black" style={{ color: 'var(--fernly-accent-text, #0F5132)' }}>{analysisResult.fluencyScore}%</span>
+                      <div className="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden">
+                        <div className="h-full rounded-full" style={{ width: `${analysisResult.fluencyScore}%`, backgroundColor: 'var(--accent, #0F5132)' }} />
                       </div>
                     </div>
 
-                    <div className="bg-white p-3.5 rounded-2xl border border-indigo-100 shadow-sm space-y-1">
-                      <span className="text-[11px] text-gray-500 font-bold uppercase block">Grammar &amp; Accuracy</span>
+                    <div className="bg-white p-3.5 rounded-2xl border border-emerald-100 shadow-sm space-y-1">
+                      <span className="text-[11px] text-slate-600 font-bold uppercase block">Grammar &amp; Accuracy</span>
                       <span className="text-xl font-black text-emerald-600">{analysisResult.grammarScore}%</span>
                       <div className="w-full bg-gray-100 h-1.5 rounded-full overflow-hidden">
                         <div className="bg-emerald-600 h-full rounded-full" style={{ width: `${analysisResult.grammarScore}%` }} />

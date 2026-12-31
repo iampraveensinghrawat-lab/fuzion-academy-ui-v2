@@ -1623,7 +1623,7 @@ export default function ParentDashboardPage() {
                       <div>
                         <h2 className="text-base font-bold">Verified Course Certificate</h2>
                         <p className="text-xs" style={{ color: 'var(--fernly-text-muted)' }}>
-                          Official Fuzion Academy achievement credential
+                          Official {brand.name} achievement credential
                         </p>
                       </div>
                     </div>

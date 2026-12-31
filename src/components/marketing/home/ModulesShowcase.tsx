@@ -100,7 +100,7 @@ export function ModulesShowcase() {
         <Reveal className="flex flex-col md:flex-row md:items-end justify-between gap-gutter-md">
           <div className="max-w-2xl flex flex-col gap-gutter-sm">
             <span className="font-label text-label-sm text-sys-primary">
-              THE 6-MODULE ECOSYSTEM
+              THE 7-MODULE ECOSYSTEM
             </span>
             <h2 className="font-headline text-headline-lg-mobile md:text-headline-lg text-sys-on-surface text-balance">
               Everything a coaching owner needs. Under your own brand.

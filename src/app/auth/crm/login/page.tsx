@@ -168,7 +168,7 @@ export default function CrmLoginPage() {
 
         {/* Top Brand Mark */}
         <div className="relative z-10">
-          <Link href={brand.isDefault ? '/' : `/c/${encodeURIComponent(brand.slug)}`} className="inline-flex items-center gap-3 group">
+          <Link href={brand.isDefault || !brand.slug ? '/' : `/c/${encodeURIComponent(brand.slug)}`} className="inline-flex items-center gap-3 group">
             <div
               className="w-10 h-10 rounded-xl p-1 shadow-sm flex items-center justify-center overflow-hidden shrink-0 group-hover:scale-105 transition-transform font-extrabold text-xs"
               style={{

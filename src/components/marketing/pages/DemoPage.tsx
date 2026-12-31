@@ -18,8 +18,13 @@ export function DemoPage() {
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     if (submitting) return;
-    setSubmitting(true);
     setErrorMsg(null);
+    const phoneDigits = phone.replace(/\D/g, '');
+    if (phoneDigits.length < 10 || phoneDigits.length > 15) {
+      setErrorMsg('Please enter a valid 10-digit WhatsApp or phone number.');
+      return;
+    }
+    setSubmitting(true);
     try {
       const coachingName = institute.trim() || `${name.trim()} Academy`;
       const res = await fetch('/api/public/saas-leads', {

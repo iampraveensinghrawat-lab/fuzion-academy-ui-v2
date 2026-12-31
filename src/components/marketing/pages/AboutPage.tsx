@@ -444,7 +444,7 @@ export function AboutPage() {
                     Support Email
                   </span>
                   <span className="font-body text-body-md text-sys-on-surface">
-                    support@shineyourskill.com
+                    hello@shineyourskill.com
                   </span>
                 </div>
               </div>
@@ -489,7 +489,7 @@ export function AboutPage() {
                 View Pricing
               </Link>
               <Link
-                href="/games"
+                href="/level-test"
                 className="inline-flex items-center justify-center gap-gutter-sm px-gutter-xl py-3.5 min-h-[44px] rounded border border-sys-on-primary text-sys-on-primary hover:bg-sys-primary-hover active:scale-[0.98] transition-[color,background-color,border-color,transform] duration-state-change ease-state-change font-label text-label-lg"
               >
                 Try Free CEFR Level Test

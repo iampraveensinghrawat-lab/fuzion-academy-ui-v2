@@ -289,7 +289,7 @@ export const GAMES_CATALOG: GameItem[] = [
   },
   {
     id: 'fuzion-english-hub',
-    title: 'Fuzion Academy English Hub 32-in-1',
+    title: 'Interactive English Hub 32-in-1',
     category: 'Speaking',
     cefrLevel: 'A1 Beginner',
     description: 'The master activity collection with 32 unique interactive games and drills.',

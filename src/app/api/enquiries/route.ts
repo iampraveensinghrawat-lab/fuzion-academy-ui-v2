@@ -15,6 +15,10 @@ import {
   isSameAcademy,
   resolveAcademyBySlugOrId,
 } from '@/lib/tenantContext';
+import {
+  checkAcademyAccessById,
+  formatAcademyBlockMessage,
+} from '@/lib/academyAccessGuard';
 
 export const dynamic = 'force-dynamic';
 
@@ -327,6 +331,17 @@ export async function POST(req: NextRequest) {
             })
           ).academyId || DEFAULT_ACADEMY_ID;
 
+      if (!isStaff) {
+        const access = await checkAcademyAccessById(targetAcademyId);
+        if (!access.allowed) {
+          return {
+            capacityFull: false as const,
+            saveError: false as const,
+            blockedAccess: access,
+          };
+        }
+      }
+
       const enquiry: EnquiryRecord = {
         id: nextEnquiryId(existing),
         academyId: targetAcademyId,
@@ -358,6 +373,19 @@ export async function POST(req: NextRequest) {
       };
     });
 
+    if ('blockedAccess' in result && result.blockedAccess) {
+      return NextResponse.json(
+        {
+          error: formatAcademyBlockMessage(
+            result.blockedAccess.reason,
+            result.blockedAccess.academyName
+          ),
+          code: 'ACADEMY_PAUSED',
+          reason: result.blockedAccess.reason,
+        },
+        { status: 403 }
+      );
+    }
     if (result.capacityFull) {
       return NextResponse.json(
         { error: 'Enquiry inbox is temporarily full. Please call our helpline.' },

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getSessionFromRequest } from '@/lib/security/session';
 import { checkSharedRateLimit } from '@/lib/security/rateLimit';
 import { safeErrorResponse } from '@/lib/security/errorHandler';
+import { getAcademyById } from '@/lib/academiesStore';
 
 export const dynamic = 'force-dynamic';
 
@@ -195,7 +196,9 @@ function clampScore(value: unknown, min: number, max: number, fallback: number):
   return Math.min(Math.max(num, min), max);
 }
 
-const SYSTEM_INSTRUCTION = `You are a friendly, honest English Speaking Coach at Fuzion Academy (founded by Praveen Singh Rawat, Pratap Vihar, Ghaziabad).
+function buildSystemInstruction(academyName?: string): string {
+  const safeAcademy = (academyName || '').trim() || 'your English coaching academy';
+  return `You are a friendly, honest English Speaking Coach at ${safeAcademy}.
 Your job is to listen to the student's answer, give accurate scores, catch real mistakes, and explain everything in SIMPLE, EASY, EVERYDAY ENGLISH so any learner can understand immediately.
 
 The user message provides a delimited JSON payload containing promptTitle, category, accent, durationSeconds, and an optional transcript (and/or an attached audio recording).
@@ -252,6 +255,7 @@ Return STRICT JSON matching this schema:
   "teacherAdvice": "One short, friendly, honest paragraph in simple English telling the student what to fix first and how to practice 10 minutes a day."
 }
 Only output valid JSON. No markdown fences.`;
+}
 
 export async function POST(req: Request) {
   try {
@@ -410,6 +414,10 @@ export async function POST(req: Request) {
             text: `Evaluate the student speaking submission inside the delimited JSON block below.\n<STUDENT_SUBMISSION_JSON>\n${JSON.stringify(submissionPayload)}\n</STUDENT_SUBMISSION_JSON>`,
           });
 
+          const academy = session.academyId
+            ? await getAcademyById(session.academyId).catch(() => null)
+            : null;
+
           const geminiRes = await fetch(
             `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
             {
@@ -421,7 +429,7 @@ export async function POST(req: Request) {
               signal: AbortSignal.timeout(25_000),
               body: JSON.stringify({
                 systemInstruction: {
-                  parts: [{ text: SYSTEM_INSTRUCTION }],
+                  parts: [{ text: buildSystemInstruction(academy?.name) }],
                 },
                 contents: [{ parts }],
                 generationConfig: { responseMimeType: 'application/json' },

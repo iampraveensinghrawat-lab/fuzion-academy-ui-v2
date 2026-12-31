@@ -94,6 +94,7 @@ export function Navbar() {
                         <Link
                           key={item.to}
                           href={item.to}
+                          onClick={() => setProductsOpen(false)}
                           className="flex items-start gap-gutter-sm p-2 rounded-lg hover:bg-sys-surface-alt transition-colors duration-state-change"
                         >
                           <NavIcon
@@ -122,6 +123,7 @@ export function Navbar() {
                         <Link
                           key={item.label}
                           href={item.to}
+                          onClick={() => setProductsOpen(false)}
                           className="flex items-start gap-gutter-sm p-2 rounded-lg hover:bg-sys-surface-alt transition-colors duration-state-change"
                         >
                           <NavIcon
@@ -148,6 +150,7 @@ export function Navbar() {
                   </span>
                   <Link
                     href="/products"
+                    onClick={() => setProductsOpen(false)}
                     className="font-label text-label-md text-sys-primary hover:text-sys-primary-hover transition-colors duration-state-change"
                   >
                     Explore all features →

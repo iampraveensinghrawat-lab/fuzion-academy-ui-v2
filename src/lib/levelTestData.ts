@@ -107,7 +107,7 @@ export const LEVEL_TEST_QUESTIONS: LevelTestQuestion[] = [
     level: 'A2',
     weight: 1,
     skill: 'Grammar',
-    prompt: 'We have lived in Ghaziabad ___ 2021.',
+    prompt: 'We have lived in this city ___ 2021.',
     options: ['for', 'from', 'since', 'during'],
     correctIndex: 2,
   },

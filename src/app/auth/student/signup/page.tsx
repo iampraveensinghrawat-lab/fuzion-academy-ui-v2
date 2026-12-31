@@ -257,7 +257,7 @@ export default function StudentSignUpPage() {
       minimalCard
       badgeText="Student Registration"
       heroHeadline={`Join ${brand.name}. Learn English Naturally.`}
-      heroDescription="Join 5,000+ confident speakers across Ghaziabad and NCR. Benefit from structured CEFR modules, interactive games, and live classes."
+      heroDescription="Build fluent communication with structured CEFR modules, interactive games, and live classes."
       portalTitle="STUDENT REGISTRATION"
       portalSubtitle="Sign up with your verified Google account in seconds."
     >

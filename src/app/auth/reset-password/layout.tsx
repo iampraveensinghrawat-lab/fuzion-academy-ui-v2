@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 
 export const metadata: Metadata = {
   title: 'Reset Password',
-  description: 'Set a new password for your Fuzion Academy account.',
+  description: 'Set a new password for your learning portal account.',
 };
 
 export default function ResetPasswordLayout({ children }: { children: React.ReactNode }) {

@@ -17,20 +17,24 @@ export function ContactPage() {
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     if (submitting) return;
-    setSubmitting(true);
     setErrorMsg(null);
+    const phoneDigits = phone.replace(/\D/g, '');
+    if (phoneDigits.length < 10 || phoneDigits.length > 15) {
+      setErrorMsg('Please enter a valid 10-digit WhatsApp or phone number.');
+      return;
+    }
+    setSubmitting(true);
     try {
-      const res = await fetch('/api/enquiries', {
+      const res = await fetch('/api/public/saas-leads', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          name: name.trim(),
-          email: email.trim(),
+          ownerName: name.trim(),
+          coachingName: `${name.trim()} (${subject})`,
           phone: phone.trim(),
-          course: 'Spoken English',
-          source: 'Website',
-          background: `Contact Page: ${subject}`,
-          notes: message.trim(),
+          email: email.trim() || undefined,
+          notes: `[Contact Page — ${subject}] ${message.trim()}`,
+          website: '',
         }),
       });
       const data = await res.json().catch(() => ({}));

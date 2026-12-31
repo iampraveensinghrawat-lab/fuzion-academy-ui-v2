@@ -139,7 +139,7 @@ export default function PwaInstallPrompt() {
   return (
     <div
       role="region"
-      aria-label="Install Fuzion Academy app"
+      aria-label="Install learning portal app"
       className="no-print fixed bottom-[4.75rem] lg:bottom-5 right-3 sm:right-5 z-40 max-w-[calc(100vw-1.5rem)]"
     >
       <div
