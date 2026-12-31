@@ -181,6 +181,12 @@ const FIELD_ALIASES: Readonly<Record<LeadImportFieldKey, readonly string[]>> = {
     'brand',
   ],
   phone: [
+    'contact phone number s',
+    'contact phone numbers',
+    'contact phone number',
+    'contact phone',
+    'phone number s',
+    'phone numbers',
     'whatsapp number',
     'whatsapp no',
     'whatsapp',
@@ -197,7 +203,19 @@ const FIELD_ALIASES: Readonly<Record<LeadImportFieldKey, readonly string[]>> = {
     'ph',
   ],
   email: ['email address', 'email id', 'e mail', 'email', 'mail'],
-  city: ['city', 'location', 'town', 'area', 'address', 'place', 'district', 'state'],
+  city: [
+    'locality sector',
+    'locality',
+    'sector',
+    'city',
+    'location',
+    'town',
+    'area',
+    'address',
+    'place',
+    'district',
+    'state',
+  ],
   niche: ['niche', 'category', 'course', 'subject', 'type', 'stream'],
   estimatedStudents: [
     'approx students',
@@ -211,7 +229,18 @@ const FIELD_ALIASES: Readonly<Record<LeadImportFieldKey, readonly string[]>> = {
   source: ['lead source', 'source', 'channel', 'platform'],
   targetPlan: ['target plan', 'plan', 'package', 'tier'],
   expectedMrrInr: ['expected mrr', 'monthly value', 'mrr', 'value', 'price', 'budget', 'fee', 'amount'],
-  notes: ['follow up note', 'followup note', 'notes', 'remarks', 'comment', 'comments', 'description', 'details'],
+  notes: [
+    'key courses timings',
+    'courses timings',
+    'follow up note',
+    'followup note',
+    'notes',
+    'remarks',
+    'comment',
+    'comments',
+    'description',
+    'details',
+  ],
 };
 
 const FIELD_PRIORITY: readonly LeadImportFieldKey[] = [
@@ -383,6 +412,177 @@ export function normalizeTargetPlanCode(raw?: string | null): string | null {
   return null;
 }
 
+export interface ExtractedSheetTable {
+  headers: string[];
+  rows: Record<string, unknown>[];
+  /** 1-based Excel row number where headers were detected. */
+  headerRowNumber: number;
+}
+
+const HEADER_KEYWORD_RE =
+  /\b(s\.?\s*no|sr\.?\s*no|institute|academy|coaching|center|centre|owner|founder|director|name|phone|mobile|whatsapp|contact|email|mail|city|locality|sector|area|address|location|course|courses|timings?|rating|reviews?|students?|notes?|remarks?|source|plan|mrr|distance)\b/i;
+
+/**
+ * Scans the top rows of a 2D worksheet matrix to automatically detect the real header row
+ * (skipping merged title banners, subtitles, and blank spacer rows) and returns structured rows
+ * with preserved 1-based Excel row numbers (`__rowNumber`).
+ */
+export function extractSheetTable(matrix: unknown[][]): ExtractedSheetTable {
+  if (!Array.isArray(matrix) || matrix.length === 0) {
+    return { headers: [], rows: [], headerRowNumber: 1 };
+  }
+
+  const scanLimit = Math.min(matrix.length, 15);
+  let bestIdx = 0;
+  let bestScore = -1;
+
+  for (let i = 0; i < scanLimit; i++) {
+    const rawRow = Array.isArray(matrix[i]) ? matrix[i] : [];
+    const nonEmptyCells = rawRow
+      .map((cell) => cellToString(cell))
+      .filter((text) => text.length > 0);
+
+    if (nonEmptyCells.length === 0) continue;
+
+    // A single wide merged title/banner cell should score poorly vs. a real multi-column header
+    const distinctTexts = new Set(nonEmptyCells.map((t) => t.toLowerCase()));
+    const shortTextCount = nonEmptyCells.filter((t) => t.length <= 50).length;
+    const keywordMatches = nonEmptyCells.filter((t) => HEADER_KEYWORD_RE.test(t)).length;
+
+    // Penalize rows that look like data (pure numbers or emails/URLs)
+    const numericOrUrlCount = nonEmptyCells.filter(
+      (t) => /^\d+(\.\d+)?$/.test(t) || /@|https?:\/\//i.test(t)
+    ).length;
+
+    const score =
+      distinctTexts.size * 2 +
+      shortTextCount +
+      keywordMatches * 5 -
+      numericOrUrlCount * 4;
+
+    if (score > bestScore) {
+      bestScore = score;
+      bestIdx = i;
+    }
+  }
+
+  const rawHeaderRow = Array.isArray(matrix[bestIdx]) ? matrix[bestIdx] : [];
+  const colEntries: Array<{ colIdx: number; header: string }> = [];
+  const seenHeaders = new Set<string>();
+
+  for (let c = 0; c < rawHeaderRow.length; c++) {
+    let text = cellToString(rawHeaderRow[c]);
+    if (!text) continue;
+    if (seenHeaders.has(text)) {
+      let suffix = 2;
+      while (seenHeaders.has(`${text} (${suffix})`)) suffix += 1;
+      text = `${text} (${suffix})`;
+    }
+    seenHeaders.add(text);
+    colEntries.push({ colIdx: c, header: text });
+  }
+
+  const headers = colEntries.map((e) => e.header);
+  const rows: Record<string, unknown>[] = [];
+
+  for (let r = bestIdx + 1; r < matrix.length; r++) {
+    const rawRow = Array.isArray(matrix[r]) ? matrix[r] : [];
+    const obj: Record<string, unknown> = { __rowNumber: r + 1 };
+    let hasValue = false;
+    for (const { colIdx, header } of colEntries) {
+      const val = rawRow[colIdx] ?? '';
+      obj[header] = val;
+      if (cellToString(val) !== '') {
+        hasValue = true;
+      }
+    }
+    if (hasValue) {
+      rows.push(obj);
+    }
+  }
+
+  return {
+    headers,
+    rows,
+    headerRowNumber: bestIdx + 1,
+  };
+}
+
+/**
+ * Splits cells containing multiple phone numbers (e.g. "092207 39819 / 099109 90859")
+ * into a primary valid phone number and optional alternate valid phone numbers.
+ */
+export function extractPrimaryAndAltPhones(raw: unknown): {
+  primary: string;
+  alternates: string[];
+} {
+  const text = cellToString(raw);
+  if (!text) return { primary: '', alternates: [] };
+
+  const segments = text
+    .split(/[\/,;\|\n]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  const validNormalized: string[] = [];
+  const validDisplay: string[] = [];
+  const seenDigits = new Set<string>();
+
+  for (const seg of segments) {
+    if (isValidLeadPhone(seg)) {
+      const norm = normalizeLeadPhoneDigits(seg);
+      if (!seenDigits.has(norm)) {
+        seenDigits.add(norm);
+        validNormalized.push(norm);
+        validDisplay.push(seg);
+      }
+    }
+  }
+
+  if (validNormalized.length === 0) {
+    return { primary: '', alternates: [] };
+  }
+
+  return {
+    primary: validNormalized[0],
+    alternates: validDisplay.slice(1),
+  };
+}
+
+function isSummaryOrTotalRow(
+  row: Record<string, unknown>,
+  rawOwner: string,
+  rawCoaching: string
+): boolean {
+  const checkTexts = [rawOwner, rawCoaching];
+  for (const [k, v] of Object.entries(row)) {
+    if (k === '__rowNumber') continue;
+    const keyLower = k.toLowerCase();
+    if (
+      keyLower.includes('s.no') ||
+      keyLower.includes('sr.') ||
+      keyLower === 'no' ||
+      keyLower === '#'
+    ) {
+      checkTexts.push(cellToString(v));
+    }
+  }
+  for (const t of checkTexts) {
+    const clean = t.trim().toLowerCase();
+    if (!clean) continue;
+    if (
+      clean === 'total' ||
+      clean === 'grand total' ||
+      clean === 'summary' ||
+      clean.startsWith('total /') ||
+      /^\d+\s+(institutes?|academ(y|ies)|centers?|centres?|leads?)\s+found\*?$/i.test(clean)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function isValidLeadEmail(email: string): boolean {
   return email.length <= 160 && EMAIL_REGEX.test(email);
 }
@@ -409,14 +609,19 @@ export function mapRawRowsToLeads(
 
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i];
-    const rowIndex = i + 2;
+    const rowIndex =
+      typeof row?.__rowNumber === 'number' && Number.isFinite(row.__rowNumber)
+        ? row.__rowNumber
+        : i + 2;
 
     if (!row || typeof row !== 'object') {
       emptyRowsSkipped += 1;
       continue;
     }
 
-    const hasAnyValue = Object.values(row).some((val) => cellToString(val) !== '');
+    const hasAnyValue = Object.entries(row).some(
+      ([k, val]) => k !== '__rowNumber' && cellToString(val) !== ''
+    );
     if (!hasAnyValue) {
       emptyRowsSkipped += 1;
       continue;
@@ -436,8 +641,14 @@ export function mapRawRowsToLeads(
     const rawMrr = columnMap.expectedMrrInr ? cellToString(row[columnMap.expectedMrrInr]) : '';
     const rawNotes = columnMap.notes ? cellToString(row[columnMap.notes]) : '';
 
-    const normalizedPhone = normalizeLeadPhoneDigits(rawPhone);
-    if (!rawPhone || !isValidLeadPhone(rawPhone)) {
+    if (isSummaryOrTotalRow(row, rawOwner, rawCoaching)) {
+      emptyRowsSkipped += 1;
+      continue;
+    }
+
+    const extractedPhones = extractPrimaryAndAltPhones(rawPhone);
+    const normalizedPhone = extractedPhones.primary;
+    if (!rawPhone || !normalizedPhone) {
       invalidRows.push({
         rowIndex,
         reason: rawPhone ? 'Invalid phone number' : 'Missing phone number',
@@ -446,6 +657,12 @@ export function mapRawRowsToLeads(
       });
       continue;
     }
+
+    const altPhoneNote =
+      extractedPhones.alternates.length > 0
+        ? `Alt phone: ${extractedPhones.alternates.join(', ')}`
+        : '';
+    const combinedNotes = [rawNotes, altPhoneNote].filter(Boolean).join(' | ');
 
     if (!rawOwner && !rawCoaching) {
       invalidRows.push({
@@ -501,7 +718,7 @@ export function mapRawRowsToLeads(
       temperature: defaultTemperature,
       targetPlan,
       expectedMrrInr,
-      notes: rawNotes ? rawNotes.slice(0, 2000) : null,
+      notes: combinedNotes ? combinedNotes.slice(0, 2000) : null,
     });
   }
 

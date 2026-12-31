@@ -24,6 +24,7 @@ import {
   SAMPLE_LEADS_HEADERS,
   SAMPLE_LEADS_ROWS,
   autoDetectColumnMap,
+  extractSheetTable,
   mapRawRowsToLeads,
   type InvalidLeadRow,
   type LeadColumnMap,
@@ -48,6 +49,7 @@ type ImportStep = 'upload' | 'preview' | 'result';
 interface ParsedSheetData {
   headers: string[];
   rows: Record<string, unknown>[];
+  headerRowNumber?: number;
 }
 
 interface PreviewEntry {
@@ -284,29 +286,17 @@ export default function SuperAdminLeadImportModal({
       for (const name of workbook.SheetNames) {
         const worksheet = workbook.Sheets[name];
         if (!worksheet) {
-          parsedSheets[name] = { headers: [], rows: [] };
+          parsedSheets[name] = { headers: [], rows: [], headerRowNumber: 1 };
           continue;
         }
         const matrix = XLSX.utils.sheet_to_json<unknown[]>(worksheet, {
           header: 1,
           defval: '',
-          blankrows: false,
+          raw: false,
         });
-        const rawHeaderRow = Array.isArray(matrix[0]) ? matrix[0] : [];
-        const headers: string[] = [];
-        const seenHeaders = new Set<string>();
-        for (const cell of rawHeaderRow) {
-          const text = String(cell ?? '').trim();
-          if (text && !seenHeaders.has(text)) {
-            seenHeaders.add(text);
-            headers.push(text);
-          }
-        }
-        const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(worksheet, {
-          defval: '',
-        });
-        parsedSheets[name] = { headers, rows };
-        if (!firstNonEmptySheet && headers.length > 0 && rows.length > 0) {
+        const extracted = extractSheetTable(matrix);
+        parsedSheets[name] = extracted;
+        if (!firstNonEmptySheet && extracted.headers.length > 0 && extracted.rows.length > 0) {
           firstNonEmptySheet = name;
         }
       }
@@ -697,8 +687,11 @@ export default function SuperAdminLeadImportModal({
                       {fileName}
                     </p>
                     <p className="text-[11px]" style={{ color: 'var(--fernly-text-muted)' }}>
-                      {activeSheet.rows.length} rows detected · {activeSheet.headers.length} columns ·{' '}
-                      {formatFileSize(fileSize)}
+                      {activeSheet.rows.length} rows detected · {activeSheet.headers.length} columns
+                      {activeSheet.headerRowNumber && activeSheet.headerRowNumber > 1
+                        ? ` · Header auto-detected at Row ${activeSheet.headerRowNumber}`
+                        : ''}{' '}
+                      · {formatFileSize(fileSize)}
                     </p>
                   </div>
                 </div>
