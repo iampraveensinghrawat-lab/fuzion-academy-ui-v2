@@ -57,7 +57,7 @@ export function Navbar() {
       <div className="max-w-7xl mx-auto px-page-margin h-[72px] flex items-center justify-between gap-gutter-sm md:gap-gutter-lg">
         <BrandLogo variant="light" />
 
-        <nav aria-label="Primary" className="hidden md:flex items-center gap-4 lg:gap-gutter-xl">
+        <nav aria-label="Primary" className="hidden lg:flex items-center gap-4 lg:gap-gutter-xl">
           <div className="relative" ref={wrapperRef}>
             <button
               type="button"
@@ -188,7 +188,7 @@ export function Navbar() {
             aria-controls="mobile-menu-drawer"
             aria-label={mobileOpen ? 'Close navigation menu' : 'Open navigation menu'}
             onClick={() => setMobileOpen((prev) => !prev)}
-            className="md:hidden inline-flex items-center justify-center w-11 h-11 rounded-lg border border-sys-outline-variant bg-sys-surface-card text-sys-on-surface hover:bg-sys-surface-alt transition-colors duration-state-change shrink-0"
+            className="lg:hidden inline-flex items-center justify-center w-11 h-11 rounded-lg border border-sys-outline-variant bg-sys-surface-card text-sys-on-surface hover:bg-sys-surface-alt transition-colors duration-state-change shrink-0"
           >
             {mobileOpen ? (
               <X className="w-5 h-5" aria-hidden="true" />
@@ -202,7 +202,7 @@ export function Navbar() {
       {mobileOpen && (
         <div
           id="mobile-menu-drawer"
-          className="animate-dropdown-in md:hidden border-t border-sys-outline-variant bg-sys-surface-card px-page-margin py-gutter-md flex flex-col gap-gutter-sm shadow-lg max-h-[calc(100vh-72px)] overflow-y-auto"
+          className="animate-dropdown-in lg:hidden border-t border-sys-outline-variant bg-sys-surface-card px-page-margin py-gutter-md flex flex-col gap-gutter-sm shadow-lg max-h-[calc(100vh-72px)] overflow-y-auto"
         >
           <span className="font-label text-label-sm text-sys-primary">
             PRODUCTS &amp; PORTALS

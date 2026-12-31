@@ -3,6 +3,6 @@
 .uploads/
 android/
 figma-export/
-*.mp4
+/*.mp4
 skills-lock.json
 supabase/

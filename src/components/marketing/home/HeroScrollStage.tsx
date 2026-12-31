@@ -80,6 +80,16 @@ export function HeroScrollStage() {
     if (!video || !hero) return;
 
     video.muted = true;
+    video.defaultMuted = true;
+
+    const tryPlay = () => {
+      if (!isPaused && video.paused) {
+        video.play().catch(() => {});
+      }
+    };
+
+    tryPlay();
+    video.addEventListener('canplay', tryPlay);
 
     function syncBubble() {
       if (!video) return;
@@ -106,8 +116,7 @@ export function HeroScrollStage() {
       ticking = false;
       if (!hero || !video) return;
       const rect = hero.getBoundingClientRect();
-      const isScrolledPast =
-        window.scrollY > 120 || rect.bottom < window.innerHeight * 0.45;
+      const isScrolledPast = rect.bottom < window.innerHeight * 0.3;
       if (isScrolledPast) {
         if (!video.paused) video.pause();
       } else {
@@ -128,6 +137,7 @@ export function HeroScrollStage() {
     syncBubble();
 
     return () => {
+      video.removeEventListener('canplay', tryPlay);
       video.removeEventListener('timeupdate', syncBubble);
       video.removeEventListener('seeked', syncBubble);
       window.removeEventListener('scroll', onScroll);
@@ -188,6 +198,7 @@ export function HeroScrollStage() {
             loop
             muted
             playsInline
+            preload="auto"
             className="absolute inset-0 w-full h-full object-cover object-center scale-[1.02] transition-transform duration-150 ease-out will-change-transform"
           />
 
