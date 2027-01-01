@@ -1,56 +1,108 @@
 'use client';
 
-import React, { useState, useEffect, type ReactNode } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { AnimatePresence, motion, animate, useMotionValue, useReducedMotion, useSpring } from 'framer-motion';
 import { useAppStore } from '@/lib/store';
 import { useAuthStore } from '@/lib/authStore';
 import { useTenantBranding } from '@/lib/useTenantBranding';
-import { STUDY_MATERIALS } from '@/lib/materialsData';
 import { FEATURE_FLAGS } from '@/lib/featureFlags';
 import GoogleBusinessCard from '@/components/GoogleBusinessCard';
 import ShareAchievementModal from '@/components/ShareAchievementModal';
 import {
-  DASHBOARD_WIDGET_META,
-  DEFAULT_DASHBOARD_LAYOUT,
-  DashboardLayoutState,
-  DashboardWidgetId,
-  WIDGET_SIZE_CLASSES,
-  WIDGET_SIZE_LABELS,
-  cycleWidgetSize,
-  loadDashboardLayout,
-  moveWidget,
-  nudgeWidget,
-  saveDashboardLayout,
-} from '@/lib/studentDashboardLayout';
+  BentoBarChartCard,
+  BentoCommunityCard,
+  BentoKpiCard,
+  BentoRadialGaugeCard,
+  BentoTaskListCard,
+  type BentoBarChartDatum,
+  type BentoBarChartRange,
+  type BentoCommunityItem,
+  type BentoTaskListItem,
+} from '@/components/ui/BentoDashboardWidgets';
 import { devWarn } from '@/lib/devLog';
 import {
   ArrowUpRight,
-  Play,
-  Pause,
-  RotateCcw,
-  Check,
+  BellRing,
+  BookOpen,
+  CalendarCheck,
+  CheckCircle2,
   Clock,
   FileText,
-  BookOpen,
   Gamepad2,
+  MessageCircle,
   Mic,
-  Video,
-  Plus,
-  BellRing,
-  X,
-  Receipt,
   Phone,
-  Trophy,
-  SlidersHorizontal,
-  GripVertical,
-  EyeOff,
-  Eye,
-  ChevronUp,
-  ChevronDown,
-  Maximize2,
+  PlayCircle,
+  Receipt,
   Share2,
+  Sparkles,
+  Star,
+  Trophy,
+  Video,
+  X,
 } from 'lucide-react';
+
+interface LiveQuizItem {
+  id: string;
+  title?: string;
+  batch?: string;
+  questions?: unknown[];
+  dueDate?: string;
+}
+
+interface LiveHomeworkItem {
+  id: string;
+  title: string;
+  dueDate?: string;
+  completed?: boolean;
+  status?: string;
+}
+
+interface StudentActivitySnapshot {
+  totalTimeSeconds: number;
+  todayTimeSeconds: number;
+  gamesPlayedCount: number;
+  recentGames: Array<{
+    gameId: string;
+    gameTitle: string;
+    xpEarned: number;
+    playedAt: string;
+    playedAtIso?: string;
+    claimed?: boolean;
+  }>;
+  quizzesSolvedCount: number;
+  avgQuizScorePct: number;
+  quizAttempts: Array<{
+    id: string;
+    quizTitle: string;
+    score: number;
+    total: number;
+    percentage: number;
+    completedAt: string;
+    completedAtIso?: string;
+  }>;
+}
+
+interface UpcomingOnlineClass {
+  id: string;
+  provider: 'google_meet' | 'zoom';
+  title: string;
+  startTime: string;
+  endTime: string;
+  joinUrl: string;
+  status: 'scheduled' | 'live' | 'ended' | 'cancelled';
+  teacherName: string;
+  sharedViaBatch?: string;
+}
+
+interface FeeReminderItem {
+  id: string;
+  title: string;
+  message: string;
+  feeStatus: 'Unpaid' | 'Partial';
+  sentBy: string;
+  sentAt: string;
+}
 
 function formatDuration(totalSeconds: number): string {
   const s = Math.max(0, Math.round(totalSeconds || 0));
@@ -62,113 +114,29 @@ function formatDuration(totalSeconds: number): string {
   return `${hrs}h ${mins}m`;
 }
 
-function formatTimer(totalSeconds: number): string {
-  const hrs = Math.floor(totalSeconds / 3600);
-  const mins = Math.floor((totalSeconds % 3600) / 60);
-  const secs = totalSeconds % 60;
-  return [hrs, mins, secs].map((v) => String(v).padStart(2, '0')).join(':');
+function parseFlexibleDate(iso?: string, label?: string, now = new Date()): Date | null {
+  if (iso) {
+    const parsed = new Date(iso);
+    if (!Number.isNaN(parsed.getTime())) return parsed;
+  }
+  if (label) {
+    const lower = label.toLowerCase();
+    if (lower.includes('just now') || lower.includes('today')) {
+      return new Date(now);
+    }
+    if (lower.includes('yesterday')) {
+      return new Date(now.getTime() - 86_400_000);
+    }
+    const withYear = new Date(`${label} ${now.getFullYear()}`);
+    if (!Number.isNaN(withYear.getTime())) return withYear;
+    const raw = new Date(label);
+    if (!Number.isNaN(raw.getTime())) return raw;
+  }
+  return null;
 }
 
-function AnimatedNumber({
-  value,
-  format = (n: number) => Math.round(n).toString(),
-}: {
-  value: number;
-  format?: (n: number) => string;
-}) {
-  const [display, setDisplay] = useState(0);
-
-  useEffect(() => {
-    const controls = animate(0, Number(value) || 0, {
-      duration: 0.9,
-      ease: [0.22, 1, 0.36, 1],
-      onUpdate: (latest) => setDisplay(latest),
-    });
-    return () => controls.stop();
-  }, [value]);
-
-  return <>{format(display)}</>;
-}
-
-function RiseTitle({ text }: { text: string }) {
-  return (
-    <h1
-      aria-label={text}
-      className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100"
-    >
-      <span aria-hidden="true" className="inline-block overflow-hidden align-top">
-        {[...text].map((char, i) => (
-          <motion.span
-            key={i}
-            className="inline-block"
-            initial={{ y: '115%' }}
-            animate={{ y: '0%' }}
-            transition={{ duration: 0.75, ease: [0.16, 1, 0.3, 1], delay: 0.04 + i * 0.024 }}
-          >
-            {char === ' ' ? '\u00A0' : char}
-          </motion.span>
-        ))}
-      </span>
-    </h1>
-  );
-}
-
-function MagneticButton({
-  children,
-  onClick,
-  style,
-  className = '',
-}: {
-  children: ReactNode;
-  onClick: () => void;
-  style?: React.CSSProperties;
-  className?: string;
-}) {
-  const reduce = useReducedMotion();
-  const mx = useMotionValue(0);
-  const my = useMotionValue(0);
-  const x = useSpring(mx, { stiffness: 260, damping: 26, mass: 0.6 });
-  const y = useSpring(my, { stiffness: 260, damping: 26, mass: 0.6 });
-
-  return (
-    <motion.button
-      type="button"
-      onClick={onClick}
-      style={{ x, y, ...style }}
-      onPointerMove={(e) => {
-        if (reduce || e.pointerType !== 'mouse') return;
-        const r = e.currentTarget.getBoundingClientRect();
-        mx.set((e.clientX - r.left - r.width / 2) * 0.22);
-        my.set((e.clientY - r.top - r.height / 2) * 0.28);
-      }}
-      onPointerLeave={() => {
-        mx.set(0);
-        my.set(0);
-      }}
-      className={className}
-    >
-      {children}
-    </motion.button>
-  );
-}
-
-function Digit({ d }: { d: number }) {
-  return (
-    <span className="inline-block h-[1.15em] overflow-hidden leading-[1.15]">
-      <motion.span
-        className="grid"
-        initial={{ y: '0%' }}
-        animate={{ y: `${-d * 10}%` }}
-        transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
-      >
-        {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => (
-          <span key={n} className="h-[1.15em]">
-            {n}
-          </span>
-        ))}
-      </motion.span>
-    </span>
-  );
+function toDayStartMs(d: Date): number {
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
 }
 
 export default function DashboardTab() {
@@ -195,7 +163,17 @@ export default function DashboardTab() {
   const displayCefr = (isStudentUser ? currentUser?.cefrLevel : undefined) || studentCefr;
   const displayXp = (isStudentUser ? currentUser?.xp : undefined) ?? studentXp;
   const displayStreak = (isStudentUser ? currentUser?.streak : undefined) ?? studentStreak;
-  const displayAttendance = (isStudentUser ? currentUser?.attendanceRate : undefined) ?? studentAttendance;
+  const displayAttendance =
+    (isStudentUser ? currentUser?.attendanceRate : undefined) ?? studentAttendance;
+
+  const firstName = (displayName || 'Student').trim().split(/\s+/)[0] || 'Student';
+  const clampedAttendance = Math.min(100, Math.max(0, Math.round(Number(displayAttendance) || 0)));
+
+  const canOpenSpeaking =
+    FEATURE_FLAGS.SPEAKING_LAB_ENABLED && brand.features.aiSpeakingCoach;
+  const canOpenGames = brand.features.gamesLibrary;
+  const canOpenOnlineClasses =
+    FEATURE_FLAGS.ONLINE_CLASSES_ENABLED && brand.features.onlineClasses;
 
   const nonStudentPortalHref =
     currentUser?.role === 'admin'
@@ -206,43 +184,21 @@ export default function DashboardTab() {
           ? '/parent/dashboard'
           : null;
 
-  const [liveQuizzes, setLiveQuizzes] = useState<any[]>([]);
-  const [liveHomeworks, setLiveHomeworks] = useState<any[]>([]);
+  const [liveQuizzes, setLiveQuizzes] = useState<LiveQuizItem[]>([]);
+  const [liveHomeworks, setLiveHomeworks] = useState<LiveHomeworkItem[]>([]);
   const [hwLoaded, setHwLoaded] = useState(false);
 
-  // Live website time, games played & quiz activity tracker
-  const [studentActivity, setStudentActivity] = useState<{
-    totalTimeSeconds: number;
-    todayTimeSeconds: number;
-    gamesPlayedCount: number;
-    recentGames: Array<{
-      gameId: string;
-      gameTitle: string;
-      xpEarned: number;
-      playedAt: string;
-      playedAtIso?: string;
-      claimed?: boolean;
-    }>;
-    quizzesSolvedCount: number;
-    avgQuizScorePct: number;
-    quizAttempts: Array<{
-      id: string;
-      quizTitle: string;
-      score: number;
-      total: number;
-      percentage: number;
-      completedAt: string;
-      completedAtIso?: string;
-    }>;
-  } | null>(() => {
-    if (typeof window === 'undefined' || !currentUser || currentUser.role !== 'student') return null;
+  const [studentActivity, setStudentActivity] = useState<StudentActivitySnapshot | null>(() => {
+    if (typeof window === 'undefined' || !currentUser || currentUser.role !== 'student') {
+      return null;
+    }
     try {
       const raw = window.sessionStorage.getItem('fuzion_latest_student_activity');
       if (!raw) return null;
       const parsed = JSON.parse(raw);
       const userKey = currentUser.studentCode || currentUser.email || currentUser.id;
       if (parsed?.userKey && parsed.userKey === userKey && parsed.activity) {
-        return parsed.activity;
+        return parsed.activity as StudentActivitySnapshot;
       }
     } catch {
       // ignore storage errors
@@ -250,20 +206,8 @@ export default function DashboardTab() {
     return null;
   });
 
-  // Interactive Time Tracker state
-  const [elapsedSeconds, setElapsedSeconds] = useState(0);
-  const [timerRunning, setTimerRunning] = useState(false);
   const [shareCardOpen, setShareCardOpen] = useState(false);
-
-  // Fee Reminder Alert state (sent by Admin / Faculty)
-  const [feeReminder, setFeeReminder] = useState<{
-    id: string;
-    title: string;
-    message: string;
-    feeStatus: 'Unpaid' | 'Partial';
-    sentBy: string;
-    sentAt: string;
-  } | null>(null);
+  const [feeReminder, setFeeReminder] = useState<FeeReminderItem | null>(null);
   const [dismissedReminderIds, setDismissedReminderIds] = useState<string[]>(() => {
     if (typeof window === 'undefined') return [];
     try {
@@ -273,29 +217,9 @@ export default function DashboardTab() {
       return [];
     }
   });
-  const [upcomingClasses, setUpcomingClasses] = useState<
-    Array<{
-      id: string;
-      provider: 'google_meet' | 'zoom';
-      title: string;
-      startTime: string;
-      endTime: string;
-      joinUrl: string;
-      status: 'scheduled' | 'live' | 'ended' | 'cancelled';
-      teacherName: string;
-      sharedViaBatch?: string;
-    }>
-  >([]);
+  const [upcomingClasses, setUpcomingClasses] = useState<UpcomingOnlineClass[]>([]);
 
   const studentIdentityKey = currentUser?.studentCode || currentUser?.email || '';
-
-  useEffect(() => {
-    if (!timerRunning) return;
-    const id = setInterval(() => {
-      setElapsedSeconds((prev) => prev + 1);
-    }, 1000);
-    return () => clearInterval(id);
-  }, [timerRunning]);
 
   useEffect(() => {
     if (!currentUser) {
@@ -306,8 +230,8 @@ export default function DashboardTab() {
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (data?.quizzes && Array.isArray(data.quizzes)) {
-          const relevant = data.quizzes.filter(
-            (q: any) => q.batch === 'All Batches' || q.batch === displayBatch
+          const relevant = (data.quizzes as LiveQuizItem[]).filter(
+            (q) => q.batch === 'All Batches' || q.batch === displayBatch
           );
           setLiveQuizzes(relevant);
         }
@@ -335,7 +259,7 @@ export default function DashboardTab() {
         .then((res) => (res.ok ? res.json() : null))
         .then((data) => {
           if (!active || !data || !Array.isArray(data.homeworks)) return;
-          setLiveHomeworks(data.homeworks);
+          setLiveHomeworks(data.homeworks as LiveHomeworkItem[]);
           setHwLoaded(true);
         })
         .catch(() => {});
@@ -374,8 +298,8 @@ export default function DashboardTab() {
         .then((res) => (res.ok ? res.json() : null))
         .then((data) => {
           if (!active || !data || !Array.isArray(data.reminders)) return;
-          const next = data.reminders.find(
-            (r: { id: string }) => !dismissedReminderIds.includes(r.id)
+          const next = (data.reminders as FeeReminderItem[]).find(
+            (r) => !dismissedReminderIds.includes(r.id)
           );
           setFeeReminder(next || null);
         })
@@ -395,13 +319,17 @@ export default function DashboardTab() {
     if (!currentUser || currentUser.role !== 'student') return;
     let active = true;
 
-    const applyProfileSnapshot = (profile: { xp?: number; level?: number; streak?: number } | null | undefined) => {
+    const applyProfileSnapshot = (
+      profile: { xp?: number; level?: number; streak?: number } | null | undefined
+    ) => {
       if (!profile || typeof profile !== 'object') return;
       useAuthStore.setState((state) => {
         if (!state.currentUser || state.currentUser.role !== 'student') return state;
         const nextXp = typeof profile.xp === 'number' ? profile.xp : state.currentUser.xp;
-        const nextLevel = typeof profile.level === 'number' ? profile.level : state.currentUser.level;
-        const nextStreak = typeof profile.streak === 'number' ? profile.streak : state.currentUser.streak;
+        const nextLevel =
+          typeof profile.level === 'number' ? profile.level : state.currentUser.level;
+        const nextStreak =
+          typeof profile.streak === 'number' ? profile.streak : state.currentUser.streak;
         if (
           nextXp === state.currentUser.xp &&
           nextLevel === state.currentUser.level &&
@@ -435,7 +363,7 @@ export default function DashboardTab() {
         .then((data) => {
           if (!active || !data) return;
           if (data.activity) {
-            setStudentActivity(data.activity);
+            setStudentActivity(data.activity as StudentActivitySnapshot);
             try {
               window.sessionStorage.setItem(
                 'fuzion_latest_student_activity',
@@ -460,10 +388,10 @@ export default function DashboardTab() {
       const detail = (e as CustomEvent).detail;
       if (!detail) return;
       if (detail.activity) {
-        setStudentActivity(detail.activity);
+        setStudentActivity(detail.activity as StudentActivitySnapshot);
         if (detail.profile) applyProfileSnapshot(detail.profile);
       } else {
-        setStudentActivity(detail);
+        setStudentActivity(detail as StudentActivitySnapshot);
       }
     };
 
@@ -478,7 +406,7 @@ export default function DashboardTab() {
   }, [currentUser]);
 
   useEffect(() => {
-    if (!FEATURE_FLAGS.ONLINE_CLASSES_ENABLED || !currentUser || currentUser.role !== 'student') {
+    if (!canOpenOnlineClasses || !currentUser || currentUser.role !== 'student') {
       setUpcomingClasses([]);
       return;
     }
@@ -491,8 +419,8 @@ export default function DashboardTab() {
         .then((res) => (res.ok ? res.json() : null))
         .then((data) => {
           if (!active || !data || !Array.isArray(data.meetings)) return;
-          const activeList = data.meetings.filter(
-            (m: { status?: string }) => m.status === 'live' || m.status === 'scheduled'
+          const activeList = (data.meetings as UpcomingOnlineClass[]).filter(
+            (m) => m.status === 'live' || m.status === 'scheduled'
           );
           setUpcomingClasses(activeList.slice(0, 3));
         })
@@ -505,7 +433,7 @@ export default function DashboardTab() {
       active = false;
       window.removeEventListener('focus', onFocus);
     };
-  }, [currentUser]);
+  }, [canOpenOnlineClasses, currentUser]);
 
   const handleDismissFeeReminder = () => {
     if (!feeReminder) return;
@@ -519,10 +447,19 @@ export default function DashboardTab() {
     }
   };
 
-  const displayedHomeworks = hwLoaded ? liveHomeworks : homeworks;
-  const pendingCount = displayedHomeworks.filter((h: any) => !h.completed).length;
+  const displayedHomeworks: LiveHomeworkItem[] = hwLoaded
+    ? liveHomeworks
+    : homeworks.map((h) => ({
+        id: h.id,
+        title: h.title,
+        dueDate: h.dueDate,
+        completed: h.completed,
+      }));
 
-  const handleToggleHomework = async (hw: any) => {
+  const completedHomeworkCount = displayedHomeworks.filter((h) => Boolean(h.completed)).length;
+  const pendingHomeworkCount = displayedHomeworks.length - completedHomeworkCount;
+
+  const handleToggleHomework = async (hw: LiveHomeworkItem) => {
     if (!hwLoaded) {
       toggleHomework(hw.id);
       return;
@@ -530,9 +467,7 @@ export default function DashboardTab() {
 
     const nextCompleted = !hw.completed;
     setLiveHomeworks((prev) =>
-      prev.map((item) =>
-        item.id === hw.id ? { ...item, completed: nextCompleted } : item
-      )
+      prev.map((item) => (item.id === hw.id ? { ...item, completed: nextCompleted } : item))
     );
 
     try {
@@ -547,218 +482,243 @@ export default function DashboardTab() {
         }),
       });
     } catch {
-      // keep optimistic UI update until next sync
+      // keep optimistic UI state until next sync
     }
   };
 
-  // Compute real Weekly Speaking Analytics (S M T W T F S) from speakingHistory
-  const weeklyAnalytics = React.useMemo(() => {
-    const dayLabels = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
-    const buckets: number[][] = Array.from({ length: 7 }, () => []);
+  // Real Daily / Weekly / Monthly chart series from speakingHistory + studentActivity (zero fake data)
+  const chartData = useMemo(() => {
     const now = new Date();
-    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-    const sevenDaysAgo = startOfToday - 6 * 24 * 60 * 60 * 1000;
-
-    let weeklyCount = 0;
+    const todayStart = toDayStartMs(now);
+    const activityTimestamps: number[] = [];
 
     for (const rec of speakingHistory) {
-      let recDate: Date | null = null;
       const idMatch = typeof rec.id === 'string' ? rec.id.match(/^spk-(\d{13})$/) : null;
-      if (idMatch) {
-        recDate = new Date(Number(idMatch[1]));
-      } else if (typeof rec.date === 'string') {
-        const lower = rec.date.toLowerCase();
-        if (lower.includes('just now') || lower.includes('today')) {
-          recDate = new Date();
-        } else if (lower.includes('yesterday')) {
-          recDate = new Date(now.getTime() - 24 * 60 * 60 * 1000);
-        } else {
-          const parsed = new Date(rec.date);
-          if (!Number.isNaN(parsed.getTime())) recDate = parsed;
-        }
-      }
-
-      if (!recDate) continue;
-      const recDayStart = new Date(
-        recDate.getFullYear(),
-        recDate.getMonth(),
-        recDate.getDate()
-      ).getTime();
-
-      if (recDayStart >= sevenDaysAgo && recDayStart <= startOfToday) {
-        const dayIdx = recDate.getDay();
-        const score = Math.min(100, Math.max(0, Number(rec.overallScore) || 0));
-        buckets[dayIdx].push(score);
-        weeklyCount++;
-      }
+      const d = idMatch
+        ? new Date(Number(idMatch[1]))
+        : parseFlexibleDate(undefined, rec.date, now);
+      if (d && !Number.isNaN(d.getTime())) activityTimestamps.push(d.getTime());
     }
 
-    const parseActivityDate = (iso?: string, label?: string): Date | null => {
-      if (iso) {
-        const d = new Date(iso);
-        if (!Number.isNaN(d.getTime())) return d;
-      }
-      if (label) {
-        const withYear = new Date(`${label} ${now.getFullYear()}`);
-        if (!Number.isNaN(withYear.getTime())) return withYear;
-        const raw = new Date(label);
-        if (!Number.isNaN(raw.getTime())) return raw;
-      }
-      return null;
-    };
-
     for (const game of studentActivity?.recentGames || []) {
-      const d = parseActivityDate(game.playedAtIso, game.playedAt);
-      if (!d) continue;
-      const dayStart = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-      if (dayStart >= sevenDaysAgo && dayStart <= startOfToday) {
-        buckets[d.getDay()].push(game.xpEarned > 0 ? Math.min(100, 60 + Math.round(game.xpEarned / 2)) : 55);
-        weeklyCount++;
-      }
+      const d = parseFlexibleDate(game.playedAtIso, game.playedAt, now);
+      if (d) activityTimestamps.push(d.getTime());
     }
 
     for (const attempt of studentActivity?.quizAttempts || []) {
-      const d = parseActivityDate(attempt.completedAtIso, attempt.completedAt);
-      if (!d) continue;
-      const dayStart = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-      if (dayStart >= sevenDaysAgo && dayStart <= startOfToday) {
-        buckets[d.getDay()].push(Math.min(100, Math.max(0, Number(attempt.percentage) || 0)));
-        weeklyCount++;
-      }
+      const d = parseFlexibleDate(attempt.completedAtIso, attempt.completedAt, now);
+      if (d) activityTimestamps.push(d.getTime());
     }
 
-    const bars = dayLabels.map((day, idx) => {
-      const scores = buckets[idx];
-      if (scores.length === 0) {
-        return { day, pct: 0, heightPct: 18, active: false, count: 0 };
-      }
-      const avg = Math.round(scores.reduce((a, b) => a + b, 0) / scores.length);
+    // Daily: rolling last 7 days ending today
+    const weekdayFmt = new Intl.DateTimeFormat('en-US', { weekday: 'short' });
+    const dailyData: BentoBarChartDatum[] = Array.from({ length: 7 }, (_, i) => {
+      const dayMs = todayStart - (6 - i) * 86_400_000;
+      const nextDayMs = dayMs + 86_400_000;
+      const count = activityTimestamps.filter((ts) => ts >= dayMs && ts < nextDayMs).length;
+      const label = i === 6 ? 'Today' : weekdayFmt.format(new Date(dayMs));
       return {
-        day,
-        pct: avg,
-        heightPct: Math.max(18, avg),
-        active: true,
-        count: scores.length,
+        label,
+        value: count,
+        displayValue: `${count} ${count === 1 ? 'session' : 'sessions'}`,
       };
     });
 
-    const activePcts = bars.filter((b) => b.active).map((b) => b.pct);
-    const peakPct = activePcts.length > 0 ? Math.max(...activePcts) : 0;
+    // Weekly: last 4 7-day windows ending today
+    const weeklyData: BentoBarChartDatum[] = Array.from({ length: 4 }, (_, i) => {
+      const endMs = todayStart + 86_400_000 - (3 - i) * 7 * 86_400_000;
+      const startMs = endMs - 7 * 86_400_000;
+      const count = activityTimestamps.filter((ts) => ts >= startMs && ts < endMs).length;
+      const label = i === 3 ? 'This Wk' : `Wk ${i + 1}`;
+      return {
+        label,
+        value: count,
+        displayValue: `${count} ${count === 1 ? 'session' : 'sessions'}`,
+      };
+    });
 
-    return { bars, peakPct, weeklyCount };
+    // Monthly: last 6 calendar months ending current month
+    const monthFmt = new Intl.DateTimeFormat('en-US', { month: 'short' });
+    const monthlyData: BentoBarChartDatum[] = Array.from({ length: 6 }, (_, i) => {
+      const d = new Date(now.getFullYear(), now.getMonth() - (5 - i), 1);
+      const nextMonth = new Date(d.getFullYear(), d.getMonth() + 1, 1);
+      const startMs = d.getTime();
+      const endMs = nextMonth.getTime();
+      const count = activityTimestamps.filter((ts) => ts >= startMs && ts < endMs).length;
+      return {
+        label: monthFmt.format(d),
+        value: count,
+        displayValue: `${count} ${count === 1 ? 'session' : 'sessions'}`,
+      };
+    });
+
+    const ranges: BentoBarChartRange[] = [
+      { id: 'daily', label: 'Daily', data: dailyData },
+      { id: 'weekly', label: 'Weekly', data: weeklyData },
+      { id: 'monthly', label: 'Monthly', data: monthlyData },
+    ];
+
+    return { ranges, totalLogged: activityTimestamps.length };
   }, [speakingHistory, studentActivity]);
 
-  const weeklyBars = weeklyAnalytics.bars;
-  const peakPct = weeklyAnalytics.peakPct;
-  const weeklySessionCount = weeklyAnalytics.weeklyCount;
+  // Quiz attempt lookup for real completion status
+  const attemptedQuizTitles = useMemo(() => {
+    const set = new Set<string>();
+    for (const attempt of studentActivity?.quizAttempts || []) {
+      if (attempt.quizTitle) set.add(attempt.quizTitle.trim().toLowerCase());
+    }
+    return set;
+  }, [studentActivity]);
 
-  // Course Progress SVG semi-circular / circular ring metrics
-  const clampedAttendance = Math.min(100, Math.max(0, Number(displayAttendance) || 0));
-  const ringRadius = 56;
-  const ringCircumference = 2 * Math.PI * ringRadius;
-  const ringOffset = ringCircumference - (clampedAttendance / 100) * ringCircumference;
+  const solvedAssignedQuizCount = useMemo(() => {
+    return liveQuizzes.filter((q) => {
+      const title = (q.title || '').trim().toLowerCase();
+      return title.length > 0 && attemptedQuizTitles.has(title);
+    }).length;
+  }, [liveQuizzes, attemptedQuizTitles]);
 
-  const topMaterials = STUDY_MATERIALS.slice(0, 5);
-  const [selectedBar, setSelectedBar] = useState(3);
-  const timerDigits = formatTimer(elapsedSeconds).replace(/:/g, '').split('').map(Number);
-
-  // Customizable student dashboard layout (per-user localStorage persistence)
-  const layoutUserKey = currentUser?.id || currentUser?.email || 'guest';
-  const [isCustomizing, setIsCustomizing] = useState(false);
-  const [layoutState, setLayoutState] = useState<DashboardLayoutState>(DEFAULT_DASHBOARD_LAYOUT);
-  const [draggedId, setDraggedId] = useState<DashboardWidgetId | null>(null);
-  const [dragOverId, setDragOverId] = useState<DashboardWidgetId | null>(null);
-
-  useEffect(() => {
-    setLayoutState(loadDashboardLayout(layoutUserKey));
-  }, [layoutUserKey]);
-
-  const updateLayout = (updater: (prev: DashboardLayoutState) => DashboardLayoutState) => {
-    setLayoutState((prev) => {
-      const next = updater(prev);
-      saveDashboardLayout(layoutUserKey, next);
-      return next;
+  const taskItems: BentoTaskListItem[] = useMemo(() => {
+    const hwItems: BentoTaskListItem[] = displayedHomeworks.slice(0, 4).map((hw) => {
+      const isComplete = Boolean(hw.completed);
+      const isInProgress = !isComplete && hw.status === 'in_progress';
+      return {
+        id: `hw-${hw.id}`,
+        title: hw.title,
+        subtitle: `Homework • Due ${hw.dueDate || 'Today'}`,
+        status: isComplete ? 'complete' : isInProgress ? 'in_progress' : 'pending',
+        statusLabel: isComplete ? 'Complete' : isInProgress ? 'In Progress' : 'Pending',
+        icon: isComplete ? (
+          <CheckCircle2 className="h-4 w-4" />
+        ) : (
+          <FileText className="h-4 w-4" />
+        ),
+        onClick: () => {
+          void handleToggleHomework(hw);
+        },
+      };
     });
-  };
 
-  const hiddenSet = new Set(layoutState.hidden);
-  const hasOnlineClassesWidget =
-    FEATURE_FLAGS.ONLINE_CLASSES_ENABLED && currentUser?.role === 'student';
+    const quizSlots = Math.max(2, 6 - hwItems.length);
+    const quizItems: BentoTaskListItem[] = liveQuizzes.slice(0, quizSlots).map((quiz) => {
+      const title = quiz.title || 'Practice Quiz';
+      const solved = attemptedQuizTitles.has(title.trim().toLowerCase());
+      const qCount = Array.isArray(quiz.questions) ? quiz.questions.length : 0;
+      return {
+        id: `quiz-${quiz.id}`,
+        title,
+        subtitle: qCount > 0 ? `Quiz • ${qCount} questions` : 'Batch Quiz',
+        status: solved ? 'complete' : 'in_progress',
+        statusLabel: solved ? 'Complete' : 'In Progress',
+        icon: <Sparkles className="h-4 w-4" />,
+        onClick: () => setActiveTab('materials'),
+      };
+    });
+
+    return [...hwItems, ...quizItems].slice(0, 6);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [displayedHomeworks, liveQuizzes, attemptedQuizTitles, hwLoaded, studentIdentityKey]);
+
+  // Real radial breakdown counts & completion percentage
+  const totalAssignedTasks = displayedHomeworks.length + liveQuizzes.length;
+  const completedAssignedTasks = Math.min(
+    totalAssignedTasks,
+    completedHomeworkCount + solvedAssignedQuizCount
+  );
+  const completionPct =
+    totalAssignedTasks > 0
+      ? Math.round((completedAssignedTasks / totalAssignedTasks) * 100)
+      : 0;
+
+  const gamesPlayedCount = studentActivity?.gamesPlayedCount || 0;
+  const quizzesSolvedCount = studentActivity?.quizzesSolvedCount || 0;
+  const combinedGamesAndQuizzes = gamesPlayedCount + liveQuizzes.length;
+
+  const communityItems: BentoCommunityItem[] = useMemo(() => {
+    const items: BentoCommunityItem[] = [];
+
+    if (brand.whatsappUrl) {
+      items.push({
+        id: 'center-whatsapp',
+        title: 'Center WhatsApp Help',
+        subtitle: brand.helpline || 'Chat with your trainer',
+        href: brand.whatsappUrl,
+        external: true,
+        icon: <MessageCircle className="h-5 w-5" />,
+      });
+    }
+
+    if (brand.googleReviewUrl?.trim()) {
+      items.push({
+        id: 'google-review',
+        title: 'Leave a Google Review',
+        subtitle: `Share your experience at ${brand.name}`,
+        href: brand.googleReviewUrl.trim(),
+        external: true,
+        icon: <Star className="h-5 w-5" />,
+      });
+    } else if (canOpenOnlineClasses) {
+      items.push({
+        id: 'live-classes',
+        title: 'Live Online Classes',
+        subtitle: 'Join scheduled Zoom & Meet sessions',
+        onClick: () => setActiveTab('online-classes'),
+        icon: <Video className="h-5 w-5" />,
+      });
+    }
+
+    items.push({
+      id: 'study-library',
+      title: 'Study Library',
+      subtitle: 'Notes, PDFs & practice sheets',
+      onClick: () => setActiveTab('materials'),
+      icon: <BookOpen className="h-5 w-5" />,
+    });
+
+    if (brand.features.recordedLectures) {
+      items.push({
+        id: 'recorded-lectures',
+        title: 'Recorded Lectures',
+        subtitle: 'Rewatch past class sessions',
+        onClick: () => setActiveTab('recorded-classes'),
+        icon: <PlayCircle className="h-5 w-5" />,
+      });
+    }
+
+    return items.slice(0, 4);
+  }, [
+    brand.whatsappUrl,
+    brand.helpline,
+    brand.googleReviewUrl,
+    brand.name,
+    brand.features.recordedLectures,
+    canOpenOnlineClasses,
+    setActiveTab,
+  ]);
+
   const hasGoogleBusinessWidget = Boolean(
     brand.googleBusinessUrl?.trim() || brand.googleReviewUrl?.trim()
   );
 
-  const visibleWidgetIds = layoutState.order.filter((id) => {
-    if (hiddenSet.has(id)) return false;
-    if (id === 'online-classes' && !hasOnlineClassesWidget) return false;
-    if (id === 'google-business' && !hasGoogleBusinessWidget) return false;
-    return true;
-  });
-
-  const handleResetLayout = () => {
-    saveDashboardLayout(layoutUserKey, DEFAULT_DASHBOARD_LAYOUT);
-    setLayoutState(DEFAULT_DASHBOARD_LAYOUT);
-  };
-
-  const handleToggleHideWidget = (id: DashboardWidgetId) => {
-    updateLayout((prev) => ({
-      ...prev,
-      hidden: prev.hidden.includes(id)
-        ? prev.hidden.filter((h) => h !== id)
-        : [...prev.hidden, id],
-    }));
-  };
-
-  const handleCycleSize = (id: DashboardWidgetId) => {
-    if (!DASHBOARD_WIDGET_META[id].resizable) return;
-    updateLayout((prev) => ({
-      ...prev,
-      sizes: {
-        ...prev.sizes,
-        [id]: cycleWidgetSize(prev.sizes[id] || DASHBOARD_WIDGET_META[id].defaultSize),
-      },
-    }));
-  };
-
-  const handleNudgeWidget = (id: DashboardWidgetId, direction: -1 | 1) => {
-    updateLayout((prev) => {
-      const effectiveHidden = new Set<DashboardWidgetId>(prev.hidden);
-      if (!hasOnlineClassesWidget) effectiveHidden.add('online-classes');
-      if (!hasGoogleBusinessWidget) effectiveHidden.add('google-business');
-      return {
-        ...prev,
-        order: nudgeWidget(prev.order, id, direction, effectiveHidden),
-      };
-    });
-  };
-
-  const handleDropWidget = (targetId: DashboardWidgetId) => {
-    if (draggedId && draggedId !== targetId) {
-      updateLayout((prev) => ({
-        ...prev,
-        order: moveWidget(prev.order, draggedId, targetId),
-      }));
+  const handlePrimaryCta = () => {
+    if (canOpenSpeaking) {
+      setActiveTab('speaking');
+    } else if (canOpenGames) {
+      setActiveTab('games');
+    } else {
+      setActiveTab('materials');
     }
-    setDraggedId(null);
-    setDragOverId(null);
   };
-
-  const hiddenRestorable = layoutState.hidden.filter((id) => {
-    if (id === 'online-classes' && !hasOnlineClassesWidget) return false;
-    if (id === 'google-business' && !hasGoogleBusinessWidget) return false;
-    return true;
-  });
 
   return (
-    <div className="w-full space-y-6">
-      {/* Staff / Parent Preview Mode Banner (prevents confusion when non-students preview /student/dashboard) */}
+    <div className="w-full min-w-0 space-y-5 sm:space-y-6">
+      {/* Staff / Parent Preview Mode Banner */}
       {currentUser && !isStudentUser && nonStudentPortalHref && (
         <div
-          className="rounded-2xl border px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-xs"
           style={{
-            backgroundColor: 'var(--fernly-accent-soft, #ECFDF5)',
-            borderColor: 'var(--fernly-border, #E3E7E4)',
-            color: 'var(--fernly-accent-text, #0F5132)',
+            backgroundColor: 'var(--fernly-accent-soft)',
+            borderColor: 'var(--fernly-border)',
+            color: 'var(--fernly-accent-text)',
           }}
         >
           <span className="font-semibold">
@@ -767,171 +727,91 @@ export default function DashboardTab() {
           </span>
           <Link
             href={nonStudentPortalHref}
-            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-white font-bold hover:opacity-95 transition-opacity"
-            style={{ backgroundColor: 'var(--accent, #0F5132)' }}
+            className="inline-flex items-center gap-1 rounded-full px-3 py-1.5 font-bold text-white transition-opacity hover:opacity-95"
+            style={{ backgroundColor: 'var(--fernly-accent)' }}
           >
-            <span>Return to {currentUser.role.charAt(0).toUpperCase() + currentUser.role.slice(1)} Portal</span>
-            <ArrowUpRight className="w-3.5 h-3.5" />
+            <span>
+              Return to {currentUser.role.charAt(0).toUpperCase() + currentUser.role.slice(1)}{' '}
+              Portal
+            </span>
+            <ArrowUpRight className="h-3.5 w-3.5" />
           </Link>
         </div>
       )}
 
-      {/* 1. PAGE HEADER */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="space-y-1">
-          <RiseTitle text="Dashboard" />
-          <p className="text-sm text-neutral-500 dark:text-slate-400">
-            Everything you&apos;re learning at {brand.name}, in one calm place.
+      {/* 1. TOP ACTION HEADER */}
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="min-w-0 space-y-1">
+          <h1
+            className="truncate text-2xl sm:text-3xl font-extrabold tracking-tight"
+            style={{ color: 'var(--fernly-text)' }}
+          >
+            Welcome back, {firstName}
+          </h1>
+          <p
+            className="truncate text-xs sm:text-sm font-medium"
+            style={{ color: 'var(--fernly-text-muted)' }}
+          >
+            {displayBatch} &bull; CEFR {displayCefr} &bull; {brand.name}
           </p>
         </div>
 
-        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2.5 w-full sm:w-auto shrink-0">
-          {FEATURE_FLAGS.SPEAKING_LAB_ENABLED ? (
-            <MagneticButton
-              onClick={() => setActiveTab('speaking')}
-              style={{ backgroundColor: 'var(--accent, #0F5132)' }}
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 sm:px-5 py-2.5 rounded-full text-white text-xs sm:text-sm font-medium shadow-xs hover:opacity-95 transition-opacity cursor-pointer"
-            >
-              <Mic className="w-4 h-4 shrink-0" />
-              <span>Start Speaking</span>
-            </MagneticButton>
-          ) : (
-            <MagneticButton
-              onClick={() => setActiveTab('materials')}
-              style={{ backgroundColor: 'var(--accent, #0F5132)' }}
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 sm:px-5 py-2.5 rounded-full text-white text-xs sm:text-sm font-medium shadow-xs hover:opacity-95 transition-opacity cursor-pointer"
-            >
-              <BookOpen className="w-4 h-4 shrink-0" />
-              <span>Study Library</span>
-            </MagneticButton>
-          )}
-          <MagneticButton
-            onClick={() => setActiveTab('games')}
-            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 sm:px-5 py-2.5 rounded-full bg-white dark:bg-[#141A18] border border-slate-200/90 dark:border-white/15 text-slate-800 dark:text-slate-100 text-xs sm:text-sm font-medium hover:border-slate-300 dark:hover:border-white/30 transition-colors cursor-pointer"
-          >
-            <Gamepad2 className="w-4 h-4 shrink-0" style={{ color: 'var(--accent, #0F5132)' }} />
-            <span>Quick Game</span>
-          </MagneticButton>
+        <div className="grid w-full grid-cols-2 items-center gap-2.5 sm:flex sm:w-auto sm:shrink-0">
           <button
             type="button"
-            onClick={() => setShareCardOpen(true)}
-            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-full bg-white dark:bg-[#141A18] border border-slate-200/90 dark:border-white/15 text-slate-800 dark:text-slate-100 text-xs sm:text-sm font-medium hover:border-slate-300 dark:hover:border-white/30 transition-colors cursor-pointer"
+            onClick={handlePrimaryCta}
+            className="inline-flex w-full items-center justify-center gap-2 rounded-full px-4 sm:px-5 py-2.5 text-xs sm:text-sm font-semibold text-white shadow-sm transition-opacity hover:opacity-95 cursor-pointer sm:w-auto whitespace-nowrap"
+            style={{ backgroundColor: 'var(--fernly-accent)' }}
           >
-            <Share2 className="w-4 h-4 shrink-0" style={{ color: 'var(--accent, #0F5132)' }} />
-            <span>Share Card</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setIsCustomizing((prev) => !prev)}
-            style={
-              isCustomizing
-                ? { backgroundColor: 'var(--accent, #0F5132)', borderColor: 'var(--accent, #0F5132)' }
-                : undefined
-            }
-            className={`w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-full border text-xs sm:text-sm font-medium transition-colors cursor-pointer ${
-              isCustomizing
-                ? 'text-white shadow-xs hover:opacity-95'
-                : 'bg-white dark:bg-[#141A18] border-slate-200/90 dark:border-white/15 text-slate-800 dark:text-slate-100 hover:border-slate-300 dark:hover:border-white/30'
-            }`}
-          >
-            {isCustomizing ? (
+            {canOpenSpeaking ? (
               <>
-                <Check className="w-4 h-4 shrink-0" />
-                <span>Done</span>
+                <Mic className="h-4 w-4 shrink-0" />
+                <span>Start Speaking Lab</span>
+              </>
+            ) : canOpenGames ? (
+              <>
+                <Gamepad2 className="h-4 w-4 shrink-0" />
+                <span>Open Games</span>
               </>
             ) : (
               <>
-                <SlidersHorizontal className="w-4 h-4 shrink-0" style={{ color: 'var(--accent, #0F5132)' }} />
-                <span>Customize</span>
+                <BookOpen className="h-4 w-4 shrink-0" />
+                <span>Study Library</span>
               </>
             )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShareCardOpen(true)}
+            className="inline-flex w-full items-center justify-center gap-2 rounded-full border px-4 sm:px-5 py-2.5 text-xs sm:text-sm font-semibold transition-colors hover:opacity-85 cursor-pointer sm:w-auto whitespace-nowrap"
+            style={{
+              backgroundColor: 'var(--fernly-surface)',
+              borderColor: 'var(--fernly-border)',
+              color: 'var(--fernly-text)',
+            }}
+          >
+            <Share2
+              className="h-4 w-4 shrink-0"
+              style={{ color: 'var(--fernly-accent-text)' }}
+            />
+            <span>Share Progress</span>
           </button>
         </div>
       </div>
 
-      {/* CUSTOMIZE LAYOUT TOOLBAR */}
-      <AnimatePresence>
-        {isCustomizing && (
-          <motion.div
-            initial={{ opacity: 0, y: -8 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -8 }}
-            transition={{ duration: 0.2 }}
-            className="rounded-2xl border p-4 space-y-3 shadow-2xs"
-            style={{
-              backgroundColor: 'var(--fernly-accent-soft, #ECFDF5)',
-              borderColor: 'var(--fernly-accent-border, #A7F3D0)',
-            }}
-          >
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="space-y-0.5 min-w-0">
-                <p className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                  <SlidersHorizontal className="w-4 h-4 shrink-0" style={{ color: 'var(--accent, #0F5132)' }} />
-                  <span>Customize Your Dashboard</span>
-                </p>
-                <p className="text-xs text-slate-600 dark:text-slate-300">
-                  Drag widgets on desktop or use arrows on mobile. Resize cards (1/3, 1/2, Full) or hide ones you don&apos;t need — alignment adjusts automatically.
-                </p>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={handleResetLayout}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border border-slate-300/80 dark:border-white/20 bg-white dark:bg-[#141A18] text-slate-700 dark:text-slate-200 text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  <span>Reset Default</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setIsCustomizing(false)}
-                  style={{ backgroundColor: 'var(--accent, #0F5132)' }}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-white text-xs font-semibold hover:opacity-95 transition-opacity cursor-pointer"
-                >
-                  <Check className="w-3.5 h-3.5" />
-                  <span>Done</span>
-                </button>
-              </div>
-            </div>
-
-            {hiddenRestorable.length > 0 && (
-              <div className="pt-2 border-t border-black/10 dark:border-white/10 flex flex-wrap items-center gap-2">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300">
-                  Hidden Widgets:
-                </span>
-                {hiddenRestorable.map((id) => (
-                  <button
-                    key={id}
-                    type="button"
-                    onClick={() => handleToggleHideWidget(id)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white dark:bg-[#141A18] border border-slate-200 dark:border-white/15 text-xs font-medium text-slate-800 dark:text-slate-100 hover:border-emerald-500 transition-colors cursor-pointer"
-                  >
-                    <Eye className="w-3.5 h-3.5" style={{ color: 'var(--accent, #0F5132)' }} />
-                    <span>+ Restore {DASHBOARD_WIDGET_META[id].label}</span>
-                  </button>
-                ))}
-              </div>
-            )}
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* FEE REMINDER NOTIFICATION BANNER */}
+      {/* Fee Reminder Notification Banner */}
       {feeReminder && (
-        <motion.div
-          initial={{ opacity: 0, y: -8 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="rounded-2xl sm:rounded-3xl border border-rose-500/30 bg-rose-500/[0.07] dark:bg-rose-500/10 p-4 sm:p-5 shadow-2xs"
-        >
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="flex items-start gap-3.5 min-w-0">
-              <div className="w-10 h-10 rounded-2xl bg-rose-500/15 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
-                <BellRing className="w-5 h-5" />
+        <div className="rounded-2xl border border-rose-500/30 bg-rose-500/[0.07] p-4 sm:p-5 dark:bg-rose-500/10">
+          <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+            <div className="flex min-w-0 items-start gap-3.5">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-rose-500/15 text-rose-600 dark:text-rose-400">
+                <BellRing className="h-5 w-5" />
               </div>
-              <div className="space-y-1 min-w-0">
+              <div className="min-w-0 space-y-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-rose-500/15 text-rose-600 dark:text-rose-400">
-                    Fee Reminder • {feeReminder.feeStatus}
+                  <span className="rounded-full bg-rose-500/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-rose-600 dark:text-rose-400">
+                    Fee Reminder &bull; {feeReminder.feeStatus}
                   </span>
                   <span className="text-[11px] text-slate-500 dark:text-slate-400">
                     Sent {feeReminder.sentAt} by {feeReminder.sentBy}
@@ -940,28 +820,33 @@ export default function DashboardTab() {
                 <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100">
                   {feeReminder.title}
                 </h2>
-                <p className="text-xs sm:text-[13px] text-slate-600 dark:text-slate-300 leading-relaxed">
+                <p className="text-xs sm:text-[13px] leading-relaxed text-slate-600 dark:text-slate-300">
                   {feeReminder.message}
                 </p>
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 shrink-0 sm:self-center">
+            <div className="flex shrink-0 flex-wrap items-center gap-2 sm:self-center">
               <button
                 type="button"
                 onClick={() => setActiveTab('profile')}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-bold text-white shadow-xs hover:opacity-95 transition-opacity cursor-pointer"
-                style={{ backgroundColor: 'var(--accent, #0F5132)' }}
+                className="inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-bold text-white shadow-sm transition-opacity hover:opacity-95 cursor-pointer"
+                style={{ backgroundColor: 'var(--fernly-accent)' }}
               >
-                <Receipt className="w-3.5 h-3.5" />
+                <Receipt className="h-3.5 w-3.5" />
                 <span>View Fee History</span>
               </button>
               {brand.helpline && brand.helplineTel && (
                 <a
                   href={brand.helplineTel}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border border-slate-200 dark:border-white/15 bg-white dark:bg-[#141A18] text-xs font-semibold text-slate-700 dark:text-slate-200 hover:opacity-85 transition-opacity"
+                  className="inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-semibold transition-opacity hover:opacity-85"
+                  style={{
+                    backgroundColor: 'var(--fernly-surface)',
+                    borderColor: 'var(--fernly-border)',
+                    color: 'var(--fernly-text)',
+                  }}
                 >
-                  <Phone className="w-3.5 h-3.5" />
+                  <Phone className="h-3.5 w-3.5" />
                   <span>{brand.helpline}</span>
                 </a>
               )}
@@ -969,988 +854,253 @@ export default function DashboardTab() {
                 type="button"
                 onClick={handleDismissFeeReminder}
                 aria-label="Dismiss fee reminder"
-                className="w-8 h-8 rounded-full border border-slate-200 dark:border-white/15 bg-white dark:bg-[#141A18] text-slate-500 hover:text-slate-800 dark:hover:text-white flex items-center justify-center cursor-pointer"
+                className="flex h-8 w-8 items-center justify-center rounded-full border transition-opacity hover:opacity-80 cursor-pointer"
+                style={{
+                  backgroundColor: 'var(--fernly-surface)',
+                  borderColor: 'var(--fernly-border)',
+                  color: 'var(--fernly-text-muted)',
+                }}
               >
-                <X className="w-4 h-4" />
+                <X className="h-4 w-4" />
               </button>
             </div>
           </div>
-        </motion.div>
+        </div>
       )}
 
-      {/* CUSTOMIZABLE AUTO-ALIGNING WIDGET GRID */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 grid-flow-dense gap-5 items-stretch">
-        {visibleWidgetIds.map((widgetId, visibleIdx) => {
-          const meta = DASHBOARD_WIDGET_META[widgetId];
-          const size = meta.resizable ? layoutState.sizes[widgetId] || meta.defaultSize : meta.defaultSize;
-          const spanClass = WIDGET_SIZE_CLASSES[size];
-          const isFirst = visibleIdx === 0;
-          const isLast = visibleIdx === visibleWidgetIds.length - 1;
-          const isDragOver = isCustomizing && dragOverId === widgetId && draggedId !== widgetId;
-          const isDragging = isCustomizing && draggedId === widgetId;
+      {/* 2. 4-COLUMN RESPONSIVE KPI STRIP */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <BentoKpiCard
+          icon={<Trophy className="h-5 w-5" />}
+          value={Number(displayXp || 0).toLocaleString()}
+          label="Total XP & Level"
+          accentBadge={`CEFR ${displayCefr}`}
+          trend={{
+            text: `Level ${displayLevel} • ${displayStreak}d streak`,
+            direction: displayStreak > 0 ? 'up' : 'neutral',
+          }}
+          onViewDetails={() => setActiveTab('leaderboard')}
+        />
 
-          let content: ReactNode = null;
-          if (widgetId === 'online-classes') {
-            content = (
+        <BentoKpiCard
+          icon={<CalendarCheck className="h-5 w-5" />}
+          value={`${clampedAttendance}%`}
+          label="Attendance Rate"
+          trend={{
+            text:
+              clampedAttendance >= 75
+                ? 'On track this batch'
+                : clampedAttendance > 0
+                  ? 'Needs regular attendance'
+                  : 'No attendance logged yet',
+            direction: clampedAttendance >= 75 ? 'up' : clampedAttendance > 0 ? 'down' : 'neutral',
+          }}
+          onViewDetails={() =>
+            setActiveTab(canOpenOnlineClasses ? 'online-classes' : 'profile')
+          }
+        />
+
+        <BentoKpiCard
+          icon={<Clock className="h-5 w-5" />}
+          value={formatDuration(studentActivity?.totalTimeSeconds || 0)}
+          label="Practice Time"
+          trend={{
+            text: `Today: ${formatDuration(studentActivity?.todayTimeSeconds || 0)} active`,
+            direction: (studentActivity?.todayTimeSeconds || 0) > 0 ? 'up' : 'neutral',
+          }}
+          onViewDetails={() =>
+            setActiveTab(canOpenSpeaking ? 'speaking' : canOpenGames ? 'games' : 'materials')
+          }
+        />
+
+        <BentoKpiCard
+          icon={<Gamepad2 className="h-5 w-5" />}
+          value={combinedGamesAndQuizzes.toLocaleString()}
+          label="Games & Quizzes"
+          trend={{
+            text:
+              quizzesSolvedCount > 0
+                ? `${gamesPlayedCount} games • ${quizzesSolvedCount} quizzes solved`
+                : `${gamesPlayedCount} games • ${liveQuizzes.length} batch quizzes`,
+            direction: gamesPlayedCount + quizzesSolvedCount > 0 ? 'up' : 'neutral',
+          }}
+          onViewDetails={() => setActiveTab(canOpenGames ? 'games' : 'materials')}
+        />
+      </div>
+
+      {/* 3. MIDDLE BENTO ROW (7 / 5) */}
+      <div className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-12">
+        <div className="min-w-0 lg:col-span-7">
+          <BentoBarChartCard
+            title="Practice & Speaking Statistics"
+            subtitle={
+              chartData.totalLogged > 0
+                ? `${chartData.totalLogged} real ${chartData.totalLogged === 1 ? 'activity' : 'activities'} across speaking, games & quizzes`
+                : 'Your speaking, game & quiz activity will appear here'
+            }
+            ranges={chartData.ranges}
+            defaultRangeId="daily"
+            emptyMessage="No activity recorded for this range yet. Finish a game, quiz, or speaking drill to see your progress."
+          />
+        </div>
+
+        <div className="min-w-0 lg:col-span-5">
+          <BentoTaskListCard
+            title="Homework & Quizzes"
+            actionLabel="View All"
+            onAction={() => setActiveTab('materials')}
+            items={taskItems}
+            emptyMessage="No active homework or quizzes assigned right now."
+          />
+        </div>
+      </div>
+
+      {/* 4. BOTTOM BENTO ROW (8 / 4) */}
+      <div className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-12">
+        <div className="min-w-0 lg:col-span-8">
+          <BentoRadialGaugeCard
+            title="Learning & Assignment Breakdown"
+            subtitle={
+              totalAssignedTasks > 0
+                ? `${completedAssignedTasks} of ${totalAssignedTasks} assigned tasks completed`
+                : 'Live counts across homework, quizzes & speaking drills'
+            }
+            percentage={completionPct}
+            centerLabel="Completed"
+            items={[
+              {
+                label: 'Completed Homework',
+                count: completedHomeworkCount,
+                color: '#10b981',
+              },
+              {
+                label: 'Pending Homework',
+                count: pendingHomeworkCount,
+                color: '#f59e0b',
+              },
+              {
+                label: 'Batch Quizzes',
+                count: liveQuizzes.length,
+                color: '#0ea5e9',
+              },
+              {
+                label: 'Speaking Sessions',
+                count: speakingHistory.length,
+                color: 'var(--fernly-accent)',
+              },
+            ]}
+          />
+        </div>
+
+        <div className="min-w-0 lg:col-span-4">
+          <BentoCommunityCard title="Center & Resources" items={communityItems} />
+        </div>
+      </div>
+
+      {/* Live / Upcoming Online Classes (shown only when scheduled) */}
+      {canOpenOnlineClasses && upcomingClasses.length > 0 && (
         <section
-          className="rounded-3xl border p-4 sm:p-5 space-y-3 h-full"
+          className="space-y-3 rounded-2xl border p-4 sm:p-5"
           style={{
-            backgroundColor: 'var(--fernly-surface, #FFFFFF)',
-            borderColor: 'var(--fernly-border, #E3E7E4)',
+            backgroundColor: 'var(--fernly-surface)',
+            borderColor: 'var(--fernly-border)',
+            color: 'var(--fernly-text)',
           }}
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2.5">
               <div
-                className="w-9 h-9 rounded-2xl flex items-center justify-center shrink-0"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl"
                 style={{
-                  backgroundColor: 'var(--fernly-accent-soft, #ECFDF5)',
-                  color: 'var(--fernly-accent-text, #0F5132)',
+                  backgroundColor: 'var(--fernly-accent-soft)',
+                  color: 'var(--fernly-accent-text)',
                 }}
               >
-                <Video className="w-4 h-4" />
+                <Video className="h-4 w-4" />
               </div>
               <div>
-                <h2 className="text-sm sm:text-base font-bold">My Online Classes</h2>
-                <p className="text-[11px] text-neutral-500 dark:text-slate-400">
-                  Live Zoom &amp; Google Meet sessions shared with you
+                <h2 className="text-sm sm:text-base font-bold">Upcoming Online Classes</h2>
+                <p className="text-[11px]" style={{ color: 'var(--fernly-text-muted)' }}>
+                  Live Zoom &amp; Google Meet sessions shared with your batch
                 </p>
               </div>
             </div>
             <button
               type="button"
               onClick={() => setActiveTab('online-classes')}
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full border text-xs font-semibold hover:opacity-80 cursor-pointer"
-              style={{ borderColor: 'var(--fernly-border, #E3E7E4)' }}
+              className="inline-flex items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-semibold transition-opacity hover:opacity-80 cursor-pointer"
+              style={{ borderColor: 'var(--fernly-border)' }}
             >
-              <span>Open Class Calendar</span>
-              <ArrowUpRight className="w-3.5 h-3.5" />
+              <span>Open Calendar</span>
+              <ArrowUpRight className="h-3.5 w-3.5" />
             </button>
           </div>
 
-          {upcomingClasses.length === 0 ? (
-            <p className="text-xs text-neutral-500 dark:text-slate-400 py-1">
-              No live or upcoming online classes assigned yet. Check back when your trainer schedules a session.
-            </p>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-              {upcomingClasses.map((cls) => {
-                const isMeet = cls.provider === 'google_meet';
-                const startDate = new Date(cls.startTime);
-                const whenLabel = Number.isNaN(startDate.getTime())
-                  ? 'Scheduled'
-                  : startDate.toLocaleString('en-IN', {
-                      weekday: 'short',
-                      day: '2-digit',
-                      month: 'short',
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    });
-                return (
-                  <div
-                    key={cls.id}
-                    className="rounded-2xl border p-3.5 flex flex-col justify-between gap-3"
-                    style={{
-                      backgroundColor: 'var(--fernly-canvas, #F7F6F3)',
-                      borderColor: 'var(--fernly-border, #E3E7E4)',
-                    }}
-                  >
-                    <div className="space-y-1.5">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
-                            isMeet
-                              ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
-                              : 'bg-blue-500/12 text-blue-700 dark:text-blue-300 border-blue-500/30'
-                          }`}
-                        >
-                          {isMeet ? 'Google Meet' : 'Zoom'}
-                        </span>
-                        {cls.status === 'live' && (
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-500/30">
-                            LIVE
-                          </span>
-                        )}
-                      </div>
-                      <h3 className="text-sm font-bold leading-snug line-clamp-2">{cls.title}</h3>
-                      <p className="text-[11px] text-neutral-500 dark:text-slate-400">
-                        {whenLabel} • {cls.teacherName}
-                      </p>
-                    </div>
-                    <a
-                      href={cls.joinUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className={`inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-bold text-white transition-colors ${
-                        isMeet ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-blue-600 hover:bg-blue-700'
-                      }`}
-                    >
-                      <Video className="w-3.5 h-3.5" />
-                      <span>Join Class</span>
-                    </a>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </section>
-            );
-          } else if (widgetId === 'kpi-strip') {
-            content = (
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 h-full">
-        {/* Card 1: Dark Accent Gradient Card */}
-        <motion.div
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.3, delay: 0.04 }}
-          whileHover={{ y: -3 }}
-          style={{
-            background:
-              'linear-gradient(135deg, var(--accent, #0F5132) 0%, var(--accent-dark, #082F1E) 100%)',
-          }}
-          className="rounded-2xl sm:rounded-3xl p-4 sm:p-6 text-white flex flex-col justify-between gap-3 sm:gap-4 shadow-sm relative overflow-hidden"
-        >
-          {/* Subtle circular texture */}
-          <svg
-            className="pointer-events-none absolute inset-0 w-full h-full opacity-[0.12]"
-            viewBox="0 0 320 180"
-            fill="none"
-            aria-hidden="true"
-          >
-            <circle cx="270" cy="30" r="52" stroke="white" strokeWidth="1.25" />
-            <circle cx="270" cy="30" r="88" stroke="white" strokeWidth="1.25" />
-            <circle cx="270" cy="30" r="124" stroke="white" strokeWidth="1" />
-            <circle cx="40" cy="165" r="64" stroke="white" strokeWidth="1" />
-          </svg>
-          <div className="relative z-10 flex items-start justify-between gap-2 sm:gap-3">
-            <span className="text-[13px] sm:text-[15px] font-medium text-white/90">Total XP</span>
-            <button
-              type="button"
-              onClick={() => setActiveTab('leaderboard')}
-              aria-label="Open Leaderboard"
-              className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center transition-colors shrink-0 cursor-pointer"
-            >
-              <ArrowUpRight className="w-4 h-4" />
-            </button>
-          </div>
-          <div className="relative z-10 space-y-2">
-            <div className="space-y-1">
-              <p className="text-3xl sm:text-4xl font-semibold tracking-tight tabular-nums">
-                <AnimatedNumber value={displayXp} format={(n) => Math.round(n).toLocaleString()} />
-              </p>
-              <p className="text-[11px] sm:text-xs font-normal text-white/80 truncate">
-                Level {displayLevel} &bull; {displayCefr} Fluent
-              </p>
-            </div>
-            {(() => {
-              const xpIntoLevel = Math.max(0, displayXp) % 150;
-              const nextLevelPct = Math.min(100, Math.round((xpIntoLevel / 150) * 100));
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+            {upcomingClasses.map((cls) => {
+              const isMeet = cls.provider === 'google_meet';
+              const startDate = new Date(cls.startTime);
+              const whenLabel = Number.isNaN(startDate.getTime())
+                ? 'Scheduled'
+                : startDate.toLocaleString('en-IN', {
+                    weekday: 'short',
+                    day: '2-digit',
+                    month: 'short',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  });
+
               return (
-                <div className="space-y-1 pt-0.5">
-                  <div className="h-1.5 w-full rounded-full bg-white/20 overflow-hidden">
-                    <div
-                      className="h-full rounded-full bg-white transition-all duration-500"
-                      style={{ width: `${Math.max(xpIntoLevel > 0 ? 4 : 0, nextLevelPct)}%` }}
-                    />
-                  </div>
-                  <p className="text-[10px] font-medium text-white/80 tabular-nums">
-                    {xpIntoLevel}/150 XP to Level {displayLevel + 1}
-                  </p>
-                </div>
-              );
-            })()}
-          </div>
-        </motion.div>
-
-        {/* Card 2: Speaking Streak */}
-        <motion.div
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.3, delay: 0.08 }}
-          whileHover={{ y: -3 }}
-          className="rounded-2xl sm:rounded-3xl bg-white dark:bg-[#141A18] border border-slate-200/80 dark:border-white/10 p-4 sm:p-6 flex flex-col justify-between gap-3 sm:gap-4 shadow-2xs"
-        >
-          <div className="flex items-start justify-between gap-2 sm:gap-3">
-            <span className="text-[13px] sm:text-[15px] font-medium text-slate-600 dark:text-slate-300">
-              Speaking Streak
-            </span>
-            <button
-              type="button"
-              onClick={() =>
-                setActiveTab(FEATURE_FLAGS.SPEAKING_LAB_ENABLED ? 'speaking' : 'games')
-              }
-              aria-label={FEATURE_FLAGS.SPEAKING_LAB_ENABLED ? 'Open Speaking Lab' : 'Open Games Hub'}
-              className="w-8 h-8 sm:w-9 sm:h-9 rounded-full border border-slate-200 dark:border-white/15 hover:bg-slate-50 dark:hover:bg-white/5 text-slate-700 dark:text-slate-200 flex items-center justify-center transition-colors shrink-0 cursor-pointer"
-            >
-              <ArrowUpRight className="w-4 h-4" />
-            </button>
-          </div>
-          <div className="space-y-1">
-            <p className="text-3xl sm:text-4xl font-semibold tracking-tight text-slate-900 dark:text-slate-100 tabular-nums">
-              <AnimatedNumber value={displayStreak} /> {displayStreak === 1 ? 'Day' : 'Days'}
-            </p>
-            <p className="text-[11px] sm:text-xs font-normal text-slate-500 dark:text-slate-400 truncate">
-              Consistent daily practice
-            </p>
-          </div>
-        </motion.div>
-
-        {/* Card 3: Attendance Rate */}
-        <motion.div
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.3, delay: 0.12 }}
-          whileHover={{ y: -3 }}
-          className="rounded-2xl sm:rounded-3xl bg-white dark:bg-[#141A18] border border-slate-200/80 dark:border-white/10 p-4 sm:p-6 flex flex-col justify-between gap-3 sm:gap-4 shadow-2xs"
-        >
-          <div className="flex items-start justify-between gap-2 sm:gap-3">
-            <span className="text-[13px] sm:text-[15px] font-medium text-slate-600 dark:text-slate-300">
-              Attendance Rate
-            </span>
-            <button
-              type="button"
-              onClick={() => setActiveTab('profile')}
-              aria-label="Open Profile"
-              className="w-8 h-8 sm:w-9 sm:h-9 rounded-full border border-slate-200 dark:border-white/15 hover:bg-slate-50 dark:hover:bg-white/5 text-slate-700 dark:text-slate-200 flex items-center justify-center transition-colors shrink-0 cursor-pointer"
-            >
-              <ArrowUpRight className="w-4 h-4" />
-            </button>
-          </div>
-          <div className="space-y-1">
-            <p className="text-3xl sm:text-4xl font-semibold tracking-tight text-slate-900 dark:text-slate-100 tabular-nums">
-              <AnimatedNumber value={displayAttendance} />%
-            </p>
-            <p className="text-[11px] sm:text-xs font-normal text-slate-500 dark:text-slate-400 truncate">
-              {displayBatch}
-            </p>
-          </div>
-        </motion.div>
-
-        {/* Card 4: Pending Homework */}
-        <motion.div
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.3, delay: 0.16 }}
-          whileHover={{ y: -3 }}
-          className="rounded-2xl sm:rounded-3xl bg-white dark:bg-[#141A18] border border-slate-200/80 dark:border-white/10 p-4 sm:p-6 flex flex-col justify-between gap-3 sm:gap-4 shadow-2xs"
-        >
-          <div className="flex items-start justify-between gap-2 sm:gap-3">
-            <span className="text-[13px] sm:text-[15px] font-medium text-slate-600 dark:text-slate-300">
-              Pending Homework
-            </span>
-            <button
-              type="button"
-              onClick={() => setActiveTab('materials')}
-              aria-label="Open Study Library"
-              className="w-8 h-8 sm:w-9 sm:h-9 rounded-full border border-slate-200 dark:border-white/15 hover:bg-slate-50 dark:hover:bg-white/5 text-slate-700 dark:text-slate-200 flex items-center justify-center transition-colors shrink-0 cursor-pointer"
-            >
-              <ArrowUpRight className="w-4 h-4" />
-            </button>
-          </div>
-          <div className="space-y-1">
-            <p className="text-3xl sm:text-4xl font-semibold tracking-tight text-slate-900 dark:text-slate-100 tabular-nums">
-              <AnimatedNumber value={pendingCount} />
-            </p>
-            <p className="text-[11px] sm:text-xs font-normal text-slate-500 dark:text-slate-400 truncate">
-              Awaiting completion
-            </p>
-          </div>
-        </motion.div>
-      </div>
-            );
-          } else if (widgetId === 'activity-tracker') {
-            content = (
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-3 sm:gap-4 h-full">
-        {/* Time Spent on Website */}
-        <div className="rounded-2xl sm:rounded-3xl bg-white dark:bg-[#141A18] border border-slate-200/80 dark:border-white/10 p-4 sm:p-5 flex items-center justify-between gap-3 shadow-2xs">
-          <div className="space-y-1 min-w-0">
-            <span className="text-xs font-medium text-slate-500 dark:text-slate-400 block">
-              Time Spent on Website
-            </span>
-            <p className="text-2xl sm:text-3xl font-semibold tracking-tight text-slate-900 dark:text-slate-100 tabular-nums">
-              {formatDuration(studentActivity?.totalTimeSeconds || 0)}
-            </p>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
-              Today: {formatDuration(studentActivity?.todayTimeSeconds || 0)} active
-            </p>
-          </div>
-          <div
-            className="w-11 h-11 rounded-2xl flex items-center justify-center shrink-0"
-            style={{
-              backgroundColor: 'var(--fernly-accent-soft, #ECFDF5)',
-              color: 'var(--fernly-accent-text, #0F5132)',
-            }}
-          >
-            <Clock className="w-5 h-5" />
-          </div>
-        </div>
-
-        {/* Games Played So Far */}
-        <div className="rounded-2xl sm:rounded-3xl bg-white dark:bg-[#141A18] border border-slate-200/80 dark:border-white/10 p-4 sm:p-5 flex items-center justify-between gap-3 shadow-2xs">
-          <div className="space-y-1.5 min-w-0 flex-1">
-            <span className="text-xs font-medium text-slate-500 dark:text-slate-400 block">
-              Games Played So Far
-            </span>
-            <p className="text-2xl sm:text-3xl font-semibold tracking-tight text-slate-900 dark:text-slate-100 tabular-nums">
-              <AnimatedNumber value={studentActivity?.gamesPlayedCount || 0} />
-            </p>
-            {studentActivity?.recentGames && studentActivity.recentGames.length > 0 ? (
-              <div className="space-y-1 pt-0.5">
-                {studentActivity.recentGames.slice(0, 2).map((g, i) => (
-                  <div
-                    key={`${g.gameId}-${i}`}
-                    className="flex items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-slate-300"
-                  >
-                    <span className="truncate">{g.gameTitle}</span>
-                    {g.xpEarned > 0 && (
-                      <span
-                        className="shrink-0 font-bold tabular-nums px-1.5 py-0.5 rounded-full text-[10px]"
-                        style={{
-                          backgroundColor: 'var(--fernly-accent-soft, #ECFDF5)',
-                          color: 'var(--fernly-accent-text, #0F5132)',
-                        }}
-                      >
-                        +{g.xpEarned} XP
-                      </span>
-                    )}
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                Play any game to log progress
-              </p>
-            )}
-          </div>
-          <button
-            type="button"
-            onClick={() => setActiveTab('games')}
-            aria-label="Open 200+ Games"
-            className="w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 hover:opacity-85 transition-opacity cursor-pointer"
-            style={{
-              backgroundColor: 'var(--fernly-accent-soft, #ECFDF5)',
-              color: 'var(--fernly-accent-text, #0F5132)',
-            }}
-          >
-            <Gamepad2 className="w-5 h-5" />
-          </button>
-        </div>
-
-        {/* Quizzes Solved & Score */}
-        <div className="rounded-2xl sm:rounded-3xl bg-white dark:bg-[#141A18] border border-slate-200/80 dark:border-white/10 p-4 sm:p-5 flex items-center justify-between gap-3 shadow-2xs">
-          <div className="space-y-1 min-w-0">
-            <span className="text-xs font-medium text-slate-500 dark:text-slate-400 block">
-              Quizzes Solved &amp; Score
-            </span>
-            <div className="flex items-baseline gap-2">
-              <p className="text-2xl sm:text-3xl font-semibold tracking-tight text-slate-900 dark:text-slate-100 tabular-nums">
-                <AnimatedNumber value={studentActivity?.quizzesSolvedCount || 0} />
-              </p>
-              <span
-                className="text-xs font-bold tabular-nums px-2 py-0.5 rounded-full"
-                style={{
-                  backgroundColor: 'var(--fernly-accent-soft, #ECFDF5)',
-                  color: 'var(--fernly-accent-text, #0F5132)',
-                }}
-              >
-                Avg {studentActivity?.avgQuizScorePct || 0}%
-              </span>
-            </div>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate tabular-nums">
-              {studentActivity?.quizAttempts?.[0]
-                ? `Latest: ${studentActivity.quizAttempts[0].score}/${studentActivity.quizAttempts[0].total} (${studentActivity.quizAttempts[0].percentage}%)`
-                : 'Log scores in Quizzes tab'}
-            </p>
-          </div>
-          <div
-            className="w-11 h-11 rounded-2xl flex items-center justify-center shrink-0"
-            style={{
-              backgroundColor: 'var(--fernly-accent-soft, #ECFDF5)',
-              color: 'var(--fernly-accent-text, #0F5132)',
-            }}
-          >
-            <Trophy className="w-5 h-5" />
-          </div>
-        </div>
-      </div>
-            );
-          } else if (widgetId === 'weekly-analytics') {
-            content = (
-            <div className="rounded-3xl bg-white dark:bg-[#141A18] border border-slate-200/80 dark:border-white/10 p-5 flex flex-col justify-between gap-5 shadow-2xs h-full">
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-                    Weekly Speaking Analytics
-                  </h2>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    {weeklySessionCount > 0
-                      ? `${weeklySessionCount} ${weeklySessionCount === 1 ? 'session' : 'sessions'} this week`
-                      : 'No sessions logged this week'}
-                  </p>
-                </div>
-                <span
+                <div
+                  key={cls.id}
+                  className="flex flex-col justify-between gap-3 rounded-xl border p-3.5"
                   style={{
-                    backgroundColor: 'var(--accent-soft, #ECFDF5)',
-                    color: 'var(--accent, #0F5132)',
+                    backgroundColor: 'var(--fernly-canvas)',
+                    borderColor: 'var(--fernly-border)',
                   }}
-                  className="px-2.5 py-1 rounded-full text-xs font-medium shrink-0"
                 >
-                  {peakPct > 0 ? `Peak ${peakPct}%` : 'Peak 0%'}
-                </span>
-              </div>
-
-              <div className="h-40 flex items-end justify-between gap-2.5 pt-5">
-                {weeklyBars.map((bar, idx) => {
-                  const isSel = selectedBar === idx;
-                  return (
-                    <button
-                      key={`${bar.day}-${idx}`}
-                      type="button"
-                      onPointerEnter={() => setSelectedBar(idx)}
-                      onClick={() => setSelectedBar(idx)}
-                      className="flex-1 flex flex-col items-center gap-2 h-full justify-end cursor-pointer focus:outline-none"
-                    >
-                      <div className="relative w-full flex-1 flex items-end justify-center">
-                        {isSel && (
-                          <motion.span
-                            layoutId="fy-bar-tip"
-                            style={{ backgroundColor: 'var(--accent-dark, #082F1E)' }}
-                            transition={{ type: 'spring', bounce: 0, duration: 0.4 }}
-                            className="absolute -top-6 px-2 py-0.5 rounded-full text-[10px] font-bold text-white shadow-xs whitespace-nowrap z-10"
-                          >
-                            {bar.pct}%
-                          </motion.span>
-                        )}
-                        <div
-                          style={{ height: `${bar.heightPct}%` }}
-                          className="relative w-full max-w-[34px] rounded-full overflow-hidden"
-                        >
-                          <motion.span
-                            initial={{ y: '101%' }}
-                            animate={{ y: '0%' }}
-                            transition={{ duration: 0.85, ease: [0.16, 1, 0.3, 1], delay: 0.25 + idx * 0.06 }}
-                            style={bar.active ? { backgroundColor: 'var(--accent, #0F5132)' } : undefined}
-                            className={`absolute inset-0 rounded-full transition-[filter] hover:brightness-110 ${
-                              bar.active
-                                ? ''
-                                : 'fernly-stripes bg-slate-100 dark:bg-white/5 border border-slate-200/70 dark:border-white/10'
-                            }`}
-                          />
-                        </div>
-                      </div>
+                  <div className="space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <span
-                        className={`text-[11px] font-bold ${
-                          isSel
-                            ? 'text-slate-900 dark:text-slate-100'
-                            : 'text-slate-500 dark:text-slate-400'
+                        className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${
+                          isMeet
+                            ? 'border-emerald-500/30 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
+                            : 'border-sky-500/30 bg-sky-500/12 text-sky-700 dark:text-sky-300'
                         }`}
                       >
-                        {bar.day}
+                        {isMeet ? 'Google Meet' : 'Zoom'}
                       </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-            );
-          } else if (widgetId === 'speaking-drill') {
-            content = (
-            <div className="rounded-3xl bg-white dark:bg-[#141A18] border border-slate-200/80 dark:border-white/10 p-5 flex flex-col justify-between gap-5 shadow-2xs h-full">
-              <div className="space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-                    Today&apos;s Speaking Drill
-                  </span>
-                  <span
-                    style={{
-                      backgroundColor: 'var(--accent-soft, #ECFDF5)',
-                      color: 'var(--accent, #0F5132)',
-                    }}
-                    className="px-2.5 py-1 rounded-full text-xs font-medium"
-                  >
-                    Live Lab
-                  </span>
-                </div>
-
-                <div className="space-y-1.5 pt-1">
-                  <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100 leading-snug">
-                    Check-in with {(displayName || 'Student').trim().split(/\s+/)[0]}
-                  </h2>
-                  <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                    Topic: Introduce yourself &amp; career goals
-                  </p>
-                </div>
-
-                <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 pt-1">
-                  <Clock className="w-3.5 h-3.5" />
-                  <span>15 min guided session &bull; {liveQuizzes.length} active quizzes</span>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={() =>
-                  setActiveTab(FEATURE_FLAGS.SPEAKING_LAB_ENABLED ? 'speaking' : 'games')
-                }
-                style={{
-                  background:
-                    'linear-gradient(135deg, var(--accent, #0F5132) 0%, var(--accent-dark, #082F1E) 100%)',
-                }}
-                className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-full text-white text-sm font-medium shadow-xs hover:opacity-95 transition-opacity cursor-pointer"
-              >
-                <Video className="w-4 h-4" />
-                <span>
-                  {FEATURE_FLAGS.SPEAKING_LAB_ENABLED ? 'Start Speaking' : 'Start Practice'}
-                </span>
-              </button>
-            </div>
-            );
-          } else if (widgetId === 'active-homework') {
-            content = (
-            <div className="rounded-3xl bg-white dark:bg-[#141A18] border border-slate-200/80 dark:border-white/10 p-5 space-y-4 shadow-2xs h-full">
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-                  Active Homework
-                </h2>
-                <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-                  {pendingCount} Pending
-                </span>
-              </div>
-
-              {displayedHomeworks.length === 0 ? (
-                <p className="text-xs text-slate-400 py-6 text-center">
-                  No active homework assigned right now.
-                </p>
-              ) : (
-                <div className="space-y-2.5">
-                  {displayedHomeworks.slice(0, 4).map((hw: any) => (
-                    <button
-                      key={hw.id}
-                      type="button"
-                      onClick={() => handleToggleHomework(hw)}
-                      className="w-full flex items-center justify-between gap-3 p-3 rounded-2xl bg-slate-50/80 dark:bg-white/[0.03] hover:bg-slate-100/80 dark:hover:bg-white/[0.06] border border-slate-200/60 dark:border-white/10 text-left transition-colors cursor-pointer"
-                    >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <span
-                          style={
-                            hw.completed
-                              ? { backgroundColor: 'var(--accent, #0F5132)' }
-                              : undefined
-                          }
-                          className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 transition-colors ${
-                            hw.completed
-                              ? 'text-white'
-                              : 'border border-slate-300 dark:border-white/25 bg-white dark:bg-transparent'
-                          }`}
-                        >
-                          {hw.completed && <Check className="w-3 h-3" />}
+                      {cls.status === 'live' && (
+                        <span className="rounded-full border border-rose-500/30 bg-rose-500/15 px-2 py-0.5 text-[10px] font-bold text-rose-700 dark:text-rose-300">
+                          LIVE
                         </span>
-                        <div className="min-w-0">
-                          <p
-                            className={`text-sm font-semibold leading-snug ${
-                              hw.completed
-                                ? 'text-slate-500 dark:text-slate-400'
-                                : 'text-slate-800 dark:text-slate-100'
-                            }`}
-                          >
-                            {hw.title}
-                          </p>
-                          <p className="text-xs text-neutral-500 dark:text-slate-400 truncate">
-                            Due {hw.dueDate || 'Today'}
-                          </p>
-                        </div>
-                      </div>
-
-                      <span
-                        style={
-                          hw.completed
-                            ? {
-                                backgroundColor: 'var(--accent-soft, #ECFDF5)',
-                                color: 'var(--accent, #0F5132)',
-                              }
-                            : undefined
-                        }
-                        className={`px-2.5 py-1 rounded-full text-xs font-medium shrink-0 ${
-                          hw.completed
-                            ? ''
-                            : 'bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300'
-                        }`}
-                      >
-                        {hw.completed ? 'Completed' : 'Pending'}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-            );
-          } else if (widgetId === 'course-progress') {
-            content = (
-            <div className="rounded-3xl bg-white dark:bg-[#141A18] border border-slate-200/80 dark:border-white/10 p-5 flex flex-col justify-between gap-4 shadow-2xs h-full">
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-                  Course Progress
-                </h2>
-                <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                  {displayCefr} Track
-                </span>
-              </div>
-
-              <div className="flex items-center justify-center py-2">
-                <div className="relative w-40 h-40 flex items-center justify-center">
-                  <svg className="w-40 h-40 -rotate-90" viewBox="0 0 136 136">
-                    <circle
-                      cx="68"
-                      cy="68"
-                      r={ringRadius}
-                      fill="none"
-                      stroke="currentColor"
-                      className="text-slate-100 dark:text-white/10"
-                      strokeWidth="12"
-                    />
-                    <motion.circle
-                      cx="68"
-                      cy="68"
-                      r={ringRadius}
-                      fill="none"
-                      stroke="var(--accent, #0F5132)"
-                      strokeWidth="12"
-                      strokeLinecap="round"
-                      strokeDasharray={ringCircumference}
-                      initial={{ strokeDashoffset: ringCircumference }}
-                      animate={{ strokeDashoffset: ringOffset }}
-                      transition={{ duration: 1.1, ease: [0.65, 0, 0.35, 1], delay: 0.2 }}
-                    />
-                  </svg>
-                  <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-                    <span className="text-4xl font-bold text-slate-900 dark:text-slate-100 tabular-nums">
-                      <AnimatedNumber value={displayAttendance} />%
-                    </span>
-                    <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                      Course Pace
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex items-center justify-center gap-4 pt-1 text-xs font-semibold text-slate-600 dark:text-slate-300">
-                <span className="inline-flex items-center gap-1.5">
-                  <span
-                    className="w-2.5 h-2.5 rounded-full"
-                    style={{ backgroundColor: 'var(--accent, #0F5132)' }}
-                  />
-                  Completed
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <span
-                    className="w-2.5 h-2.5 rounded-full"
-                    style={{ backgroundColor: 'var(--accent-dark, #082F1E)' }}
-                  />
-                  In Progress
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="w-2.5 h-2.5 rounded-full bg-slate-300 dark:bg-white/20" />
-                  Pending
-                </span>
-              </div>
-            </div>
-            );
-          } else if (widgetId === 'study-materials') {
-            content = (
-          <div className="rounded-3xl bg-white dark:bg-[#141A18] border border-slate-200/80 dark:border-white/10 p-5 space-y-4 shadow-2xs h-full">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-                Study Materials
-              </h2>
-              <button
-                type="button"
-                onClick={() => setActiveTab('materials')}
-                style={{
-                  backgroundColor: 'var(--accent-soft, #ECFDF5)',
-                  color: 'var(--accent, #0F5132)',
-                }}
-                className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-medium hover:opacity-90 transition-opacity cursor-pointer"
-              >
-                <Plus className="w-3 h-3" />
-                <span>View All</span>
-              </button>
-            </div>
-
-            <div className="space-y-2">
-              {topMaterials.map((mat) => {
-                const safeHref =
-                  currentUser &&
-                  typeof mat.filePath === 'string' &&
-                  (mat.filePath.startsWith('/api/pdf') || mat.filePath.startsWith('https://'))
-                    ? mat.filePath
-                    : null;
-
-                const inner = (
-                  <>
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div
-                        style={{
-                          backgroundColor: 'var(--accent-soft, #ECFDF5)',
-                          color: 'var(--accent, #0F5132)',
-                        }}
-                        className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
-                      >
-                        <FileText className="w-4 h-4" />
-                      </div>
-                      <div className="min-w-0">
-                        <p className="text-sm font-semibold text-slate-800 dark:text-slate-100 truncate">
-                          {mat.title}
-                        </p>
-                        <p className="text-xs text-neutral-500 dark:text-slate-400 truncate">
-                          {mat.level} &bull; {mat.category}
-                        </p>
-                      </div>
+                      )}
                     </div>
-                    <ArrowUpRight className="w-4 h-4 text-slate-400 shrink-0" />
-                  </>
-                );
-
-                const rowClass =
-                  'flex items-center justify-between gap-3 p-2.5 rounded-2xl hover:bg-slate-50 dark:hover:bg-white/[0.04] border border-transparent hover:border-slate-200/70 dark:hover:border-white/10 transition-colors';
-
-                if (!safeHref) {
-                  return (
-                    <Link key={mat.id} href="/auth/student/login" className={rowClass}>
-                      {inner}
-                    </Link>
-                  );
-                }
-
-                return (
+                    <h3 className="line-clamp-2 text-sm font-bold leading-snug">{cls.title}</h3>
+                    <p className="text-[11px]" style={{ color: 'var(--fernly-text-muted)' }}>
+                      {whenLabel} &bull; {cls.teacherName}
+                    </p>
+                  </div>
                   <a
-                    key={mat.id}
-                    href={safeHref}
+                    href={cls.joinUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className={rowClass}
+                    className={`inline-flex items-center justify-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-bold text-white transition-opacity hover:opacity-95 ${
+                      isMeet ? 'bg-emerald-600' : 'bg-sky-600'
+                    }`}
                   >
-                    {inner}
+                    <Video className="h-3.5 w-3.5" />
+                    <span>Join Class</span>
                   </a>
-                );
-              })}
-            </div>
-          </div>
-            );
-          } else if (widgetId === 'focus-timer') {
-            content = (
-          <div
-            style={{
-              background:
-                'linear-gradient(155deg, var(--accent-dark, #082F1E) 0%, #071510 100%)',
-            }}
-            className="rounded-3xl p-6 text-white space-y-5 relative overflow-hidden shadow-sm h-full flex flex-col justify-between"
-          >
-            {/* Subtle arc textures radiating from adjacent corners */}
-            <svg
-              className="pointer-events-none absolute inset-0 w-full h-full opacity-[0.16]"
-              viewBox="0 0 340 220"
-              fill="none"
-              aria-hidden="true"
-            >
-              <path d="M0 44 A44 44 0 0 0 44 0" stroke="white" strokeWidth="1.25" />
-              <path d="M0 84 A84 84 0 0 0 84 0" stroke="white" strokeWidth="1.25" />
-              <path d="M0 124 A124 124 0 0 0 124 0" stroke="white" strokeWidth="1" />
-              <path d="M340 176 A44 44 0 0 0 296 220" stroke="white" strokeWidth="1.25" />
-              <path d="M340 136 A84 84 0 0 0 256 220" stroke="white" strokeWidth="1.25" />
-              <path d="M340 96 A124 124 0 0 0 216 220" stroke="white" strokeWidth="1" />
-            </svg>
-            <div className="relative z-10 flex items-center justify-between">
-              <span className="text-base font-semibold text-white/90">Time Tracker</span>
-              <span className="px-2.5 py-0.5 rounded-full bg-white/10 text-xs font-medium text-white/80">
-                {timerRunning ? 'Active' : 'Ready'}
-              </span>
-            </div>
-
-            <div className="relative z-10 py-2 text-center">
-              <p className="text-3xl font-semibold tracking-wider tabular-nums flex justify-center">
-                <span className="flex">
-                  {timerDigits.map((d, i) => (
-                    <span key={i} className="flex">
-                      {i === 2 || i === 4 ? <span className="px-0.5">:</span> : null}
-                      <Digit d={d} />
-                    </span>
-                  ))}
-                </span>
-              </p>
-              <p className="text-xs text-white/65 mt-1">
-                Focused speaking &amp; study timer
-              </p>
-            </div>
-
-            <div className="relative z-10 flex items-center justify-center gap-3">
-              <motion.button
-                type="button"
-                whileHover={{ scale: 1.07 }}
-                whileTap={{ scale: 0.94 }}
-                onClick={() => setTimerRunning((prev) => !prev)}
-                aria-label={timerRunning ? 'Pause timer' : 'Start timer'}
-                className="w-11 h-11 rounded-full bg-white text-slate-900 hover:bg-white/90 flex items-center justify-center shadow-sm transition-colors cursor-pointer"
-              >
-                <AnimatePresence mode="wait" initial={false}>
-                  <motion.span
-                    key={timerRunning ? 'pause' : 'play'}
-                    initial={{ scale: 0.6, opacity: 0 }}
-                    animate={{ scale: 1, opacity: 1 }}
-                    exit={{ scale: 0.6, opacity: 0 }}
-                    transition={{ type: 'spring', bounce: 0, duration: 0.35 }}
-                  >
-                    {timerRunning ? (
-                      <Pause className="w-4 h-4 fill-current" />
-                    ) : (
-                      <Play className="w-4 h-4 fill-current ml-0.5" />
-                    )}
-                  </motion.span>
-                </AnimatePresence>
-              </motion.button>
-              <motion.button
-                type="button"
-                whileHover={{ scale: 1.07 }}
-                whileTap={{ scale: 0.94 }}
-                onClick={() => {
-                  setTimerRunning(false);
-                  setElapsedSeconds(0);
-                }}
-                aria-label="Reset timer"
-                className="w-11 h-11 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center transition-colors cursor-pointer"
-              >
-                <RotateCcw className="w-4 h-4" />
-              </motion.button>
-            </div>
-          </div>
-            );
-          } else if (widgetId === 'google-business') {
-            content = hasGoogleBusinessWidget ? <GoogleBusinessCard variant="full" /> : null;
-          }
-
-          if (!content) return null;
-
-          return (
-            <motion.div
-              key={widgetId}
-              layout
-              transition={{ type: 'spring', stiffness: 360, damping: 32 }}
-              className={`${spanClass} min-w-0`}
-            >
-              <div
-                draggable={isCustomizing}
-                onDragStart={
-                  isCustomizing
-                    ? (e) => {
-                        e.dataTransfer.effectAllowed = 'move';
-                        e.dataTransfer.setData('text/plain', widgetId);
-                        setDraggedId(widgetId);
-                      }
-                    : undefined
-                }
-                onDragOver={
-                  isCustomizing
-                    ? (e) => {
-                        e.preventDefault();
-                        if (dragOverId !== widgetId) setDragOverId(widgetId);
-                      }
-                    : undefined
-                }
-                onDragLeave={
-                  isCustomizing
-                    ? () => {
-                        if (dragOverId === widgetId) setDragOverId(null);
-                      }
-                    : undefined
-                }
-                onDrop={
-                  isCustomizing
-                    ? (e) => {
-                        e.preventDefault();
-                        handleDropWidget(widgetId);
-                      }
-                    : undefined
-                }
-                onDragEnd={
-                  isCustomizing
-                    ? () => {
-                        setDraggedId(null);
-                        setDragOverId(null);
-                      }
-                    : undefined
-                }
-                className={`h-full flex flex-col gap-2 min-w-0 rounded-3xl transition-all ${
-                  isCustomizing
-                    ? `p-1.5 border border-dashed ${
-                        isDragOver
-                          ? 'border-[var(--accent,#0F5132)] ring-2 ring-[var(--accent,#0F5132)] bg-[var(--fernly-accent-soft,#ECFDF5)]/40'
-                          : 'border-slate-300 dark:border-white/20 bg-slate-50/40 dark:bg-white/[0.02]'
-                      } ${isDragging ? 'opacity-50 scale-[0.98]' : ''}`
-                    : ''
-                }`}
-              >
-                {isCustomizing && (
-                  <div className="flex items-center justify-between gap-2 px-2 py-1 rounded-xl bg-white dark:bg-[#141A18] border border-slate-200/80 dark:border-white/10 text-xs select-none cursor-grab active:cursor-grabbing">
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      <GripVertical className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                      <span className="font-semibold text-slate-700 dark:text-slate-200 truncate">
-                        {meta.label}
-                      </span>
-                    </div>
-
-                    <div className="flex items-center gap-1 shrink-0">
-                      {meta.resizable && (
-                        <button
-                          type="button"
-                          onClick={() => handleCycleSize(widgetId)}
-                          title="Resize widget width"
-                          aria-label={`Resize ${meta.label} width`}
-                          className="hidden lg:inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-slate-200 dark:border-white/15 text-[10px] font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer"
-                        >
-                          <Maximize2 className="w-2.5 h-2.5" />
-                          <span>{WIDGET_SIZE_LABELS[size]}</span>
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        disabled={isFirst}
-                        onClick={() => handleNudgeWidget(widgetId, -1)}
-                        title="Move earlier"
-                        aria-label={`Move ${meta.label} up`}
-                        className="p-1 rounded-md hover:bg-slate-100 dark:hover:bg-white/10 text-slate-600 dark:text-slate-300 disabled:opacity-30 cursor-pointer"
-                      >
-                        <ChevronUp className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        disabled={isLast}
-                        onClick={() => handleNudgeWidget(widgetId, 1)}
-                        title="Move later"
-                        aria-label={`Move ${meta.label} down`}
-                        className="p-1 rounded-md hover:bg-slate-100 dark:hover:bg-white/10 text-slate-600 dark:text-slate-300 disabled:opacity-30 cursor-pointer"
-                      >
-                        <ChevronDown className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleToggleHideWidget(widgetId)}
-                        title="Hide widget"
-                        aria-label={`Hide ${meta.label}`}
-                        className="p-1 rounded-md hover:bg-rose-50 dark:hover:bg-rose-500/15 text-slate-500 hover:text-rose-600 dark:hover:text-rose-400 cursor-pointer"
-                      >
-                        <EyeOff className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                <div className={`flex-1 min-h-0 ${isCustomizing ? 'pointer-events-none opacity-95' : ''}`}>
-                  {content}
                 </div>
-              </div>
-            </motion.div>
-          );
-        })}
-      </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* Google Business Card (only when configured for active center) */}
+      {hasGoogleBusinessWidget && <GoogleBusinessCard variant="full" />}
 
       <ShareAchievementModal
         isOpen={shareCardOpen}

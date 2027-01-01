@@ -20,12 +20,20 @@ import AdminFeesTab from '@/components/admin/AdminFeesTab';
 import AdminExpensesTab from '@/components/admin/AdminExpensesTab';
 import ImpersonationBanner from '@/components/admin/ImpersonationBanner';
 import {
+  BentoBarChartCard,
+  BentoBarChartRange,
+  BentoCommunityCard,
+  BentoKpiCard,
+  BentoRadialGaugeCard,
+  BentoTaskListCard,
+  BentoTaskListItem,
+} from '@/components/ui/BentoDashboardWidgets';
+import {
   LayoutDashboard,
   ShieldCheck,
   Users,
   GraduationCap,
   BookOpen,
-  HeartHandshake,
   CheckCircle,
   XCircle,
   Clock,
@@ -46,7 +54,6 @@ import {
   X,
   IndianRupee,
   AlertCircle,
-  CalendarCheck,
   Layers,
   Briefcase,
   KeyRound,
@@ -732,8 +739,6 @@ export default function AdminDashboardPage() {
   const activeTeachers = syncedAccounts.filter(
     (a) => a.role === 'teacher' && a.status === 'active'
   );
-  const parentAccounts = syncedAccounts.filter((a) => a.role === 'parent');
-  const studentAccounts = syncedAccounts.filter((a) => a.role === 'student');
 
   const findStudentActivity = (std?: (typeof students)[number], u?: UserAccount) => {
     const targetId = std?.id || u?.id;
@@ -846,6 +851,145 @@ export default function AdminDashboardPage() {
     };
   }, [students, batches]);
 
+  const feeTrendRanges: BentoBarChartRange[] = useMemo(() => {
+    const parsePaymentAmount = (raw?: string): number => {
+      const numeric = Number(String(raw || '').replace(/[^\d.]/g, ''));
+      return Number.isFinite(numeric) && numeric > 0 ? numeric : 0;
+    };
+
+    const parsePaymentDate = (raw?: string): Date | null => {
+      if (!raw) return null;
+      const trimmed = raw.trim();
+      if (!trimmed) return null;
+      const parsed = new Date(trimmed);
+      if (!Number.isNaN(parsed.getTime())) return parsed;
+      // Handle DD/MM/YYYY or DD-MM-YYYY fallback
+      const match = trimmed.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
+      if (match) {
+        const day = Number(match[1]);
+        const month = Number(match[2]) - 1;
+        const year = Number(match[3]);
+        const fallback = new Date(year, month, day);
+        if (!Number.isNaN(fallback.getTime())) return fallback;
+      }
+      return null;
+    };
+
+    const paidEntries = students.flatMap((s) =>
+      (s.feeHistory || [])
+        .filter((f) => f.status === 'Paid')
+        .map((f) => ({
+          date: parsePaymentDate(f.date),
+          amount: parsePaymentAmount(f.amount),
+        }))
+        .filter((entry): entry is { date: Date; amount: number } => Boolean(entry.date) && entry.amount > 0)
+    );
+
+    const today = new Date();
+    const startOfToday = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+    const dayKey = (d: Date) =>
+      `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+    const dailyMap = new Map<string, number>();
+    for (const entry of paidEntries) {
+      const k = dayKey(entry.date);
+      dailyMap.set(k, (dailyMap.get(k) || 0) + entry.amount);
+    }
+
+    const dailyData = Array.from({ length: 7 }, (_, i) => {
+      const d = new Date(startOfToday);
+      d.setDate(startOfToday.getDate() - (6 - i));
+      const amount = dailyMap.get(dayKey(d)) || 0;
+      return {
+        label: d.toLocaleDateString('en-IN', { weekday: 'short' }),
+        value: amount,
+        displayValue: `₹${Math.round(amount).toLocaleString('en-IN')}`,
+      };
+    });
+
+    const weeklyData = Array.from({ length: 4 }, (_, i) => {
+      const endOffset = (3 - i) * 7;
+      const start = new Date(startOfToday);
+      start.setDate(startOfToday.getDate() - endOffset - 6);
+      const end = new Date(startOfToday);
+      end.setDate(startOfToday.getDate() - endOffset);
+      end.setHours(23, 59, 59, 999);
+
+      const amount = paidEntries.reduce((sum, entry) => {
+        const ts = entry.date.getTime();
+        return ts >= start.getTime() && ts <= end.getTime() ? sum + entry.amount : sum;
+      }, 0);
+
+      return {
+        label: i === 3 ? 'This Wk' : `W-${3 - i}`,
+        value: amount,
+        displayValue: `₹${Math.round(amount).toLocaleString('en-IN')}`,
+      };
+    });
+
+    const monthKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    const monthlyMap = new Map<string, number>();
+    for (const entry of paidEntries) {
+      const k = monthKey(entry.date);
+      monthlyMap.set(k, (monthlyMap.get(k) || 0) + entry.amount);
+    }
+
+    const monthlyData = Array.from({ length: 6 }, (_, i) => {
+      const d = new Date(today.getFullYear(), today.getMonth() - (5 - i), 1);
+      const amount = monthlyMap.get(monthKey(d)) || 0;
+      return {
+        label: d.toLocaleDateString('en-IN', { month: 'short' }),
+        value: amount,
+        displayValue: `₹${Math.round(amount).toLocaleString('en-IN')}`,
+      };
+    });
+
+    return [
+      { id: 'daily', label: 'Daily', data: dailyData },
+      { id: 'weekly', label: 'Weekly', data: weeklyData },
+      { id: 'monthly', label: 'Monthly', data: monthlyData },
+    ];
+  }, [students]);
+
+  const recentStudentTaskItems: BentoTaskListItem[] = useMemo(() => {
+    const targetTab: AdminSection = brand.features.feeCollection ? 'fees' : 'users';
+    const sorted = [...students].sort((a, b) => {
+      const tsA = Date.parse(a.enrolledAt || a.createdDate || '') || 0;
+      const tsB = Date.parse(b.enrolledAt || b.createdDate || '') || 0;
+      if (tsA !== tsB) return tsB - tsA;
+      return 0;
+    });
+
+    return sorted.slice(0, 6).map((s) => {
+      const pendingAmount = getPendingFeeAmount(s.feeHistory);
+      const att = Math.min(100, Math.max(0, Math.round(Number(s.attendance) || 0)));
+      const status: BentoTaskListItem['status'] =
+        s.feeStatus === 'Paid'
+          ? 'complete'
+          : s.feeStatus === 'Partial'
+          ? 'in_progress'
+          : 'pending';
+      const statusLabel =
+        s.feeStatus === 'Paid'
+          ? 'Paid'
+          : s.feeStatus === 'Partial'
+          ? 'Partial'
+          : 'Unpaid';
+
+      return {
+        id: s.id,
+        title: s.name,
+        subtitle: `${s.batch || 'General'} • ${att}% att.${
+          status !== 'complete' && pendingAmount ? ` • ₹${pendingAmount.toLocaleString('en-IN')} due` : ''
+        }`,
+        status,
+        statusLabel,
+        icon: <GraduationCap className="w-4 h-4" />,
+        onClick: () => setActiveTab(targetTab),
+      };
+    });
+  }, [students, brand.features.feeCollection]);
+
   const handleCreateBatch = async (e: React.FormEvent) => {
     e.preventDefault();
     setBatchError('');
@@ -914,10 +1058,22 @@ export default function AdminDashboardPage() {
           ? pendingTeachers.length + pendingParentLinks.length
           : undefined,
     },
-    { id: 'users', label: 'Users & Roles', icon: Users, pill: syncedAccounts.length },
+    {
+      id: 'users',
+      label: 'Users & Roles',
+      icon: Users,
+      pill: students.length > 0 ? students.length : undefined,
+    },
     { id: 'lms', label: 'LMS & Content', icon: SlidersHorizontal },
     ...(brand.features.feeCollection
-      ? [{ id: 'fees', label: 'Fees & Receipts', icon: IndianRupee }]
+      ? [
+          {
+            id: 'fees',
+            label: 'Fees & Receipts',
+            icon: IndianRupee,
+            pill: pendingFeeStudents.length > 0 ? pendingFeeStudents.length : undefined,
+          },
+        ]
       : []),
     { id: 'expenses', label: 'Expense & Profit', icon: TrendingUp },
     ...(FEATURE_FLAGS.ONLINE_CLASSES_ENABLED
@@ -1107,409 +1263,294 @@ export default function AdminDashboardPage() {
       <div className="w-full space-y-6">
         <ImpersonationBanner />
         <QuotaAndBroadcastBanner />
-        {/* Control Room Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2">
-              <span
-                className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider"
+        {/* Control Room Header (non-overview tabs) */}
+        {activeTab !== 'overview' && (
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                <span
+                  className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider"
+                  style={{
+                    backgroundColor: 'var(--fernly-accent-soft)',
+                    color: 'var(--fernly-accent-text)',
+                  }}
+                >
+                  <Activity className="w-3 h-3" />
+                  Live Control Room
+                </span>
+                {lastSyncedAt && (
+                  <span className="text-[11px]" style={{ color: 'var(--fernly-text-muted)' }}>
+                    Synced {lastSyncedAt}
+                  </span>
+                )}
+              </div>
+              <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
+                {activeTab === 'teachers' && 'Faculty & Approvals'}
+                {activeTab === 'users' && 'Users & Role Control'}
+                {activeTab === 'lms' && 'LMS & Curriculum Control'}
+                {activeTab === 'fees' && 'Online Fee Collection & Auto-Receipts'}
+                {activeTab === 'expenses' && 'Expense & Profit Tracker'}
+                {activeTab === 'online-classes' && 'Online Classes Master Control'}
+                {activeTab === 'recorded-lectures' && 'Recorded Lectures'}
+                {activeTab === 'notifications' && 'Notifications & Announcements'}
+                {activeTab === 'audit' && 'Security & Audit Trail'}
+              </h1>
+              <p className="text-xs sm:text-sm" style={{ color: 'var(--fernly-text-muted)' }}>
+                Centralized oversight of accounts, faculty approvals, curriculum, and Supabase security.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <Link
+                href="/crm/dashboard"
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full border text-xs sm:text-sm font-semibold transition-colors hover:opacity-90"
                 style={{
-                  backgroundColor: 'var(--fernly-accent-soft)',
-                  color: 'var(--fernly-accent-text)',
+                  backgroundColor: 'var(--fernly-surface)',
+                  borderColor: 'var(--fernly-border)',
+                  color: 'var(--fernly-text)',
                 }}
               >
-                <Activity className="w-3 h-3" />
-                Live Control Room
-              </span>
-              {lastSyncedAt && (
-                <span className="text-[11px]" style={{ color: 'var(--fernly-text-muted)' }}>
-                  Synced {lastSyncedAt}
-                </span>
-              )}
+                <Briefcase className="w-3.5 h-3.5" />
+                <span>AI CRM Portal</span>
+              </Link>
+              <button
+                type="button"
+                onClick={syncAllUsers}
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full border text-xs sm:text-sm font-semibold transition-colors cursor-pointer"
+                style={{
+                  backgroundColor: 'var(--fernly-surface)',
+                  borderColor: 'var(--fernly-border)',
+                }}
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
+                <span>{isSyncing ? 'Syncing...' : 'Refresh'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowCreateModal(true)}
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full text-white text-xs sm:text-sm font-semibold shadow-xs hover:opacity-95 transition-opacity cursor-pointer"
+                style={{ backgroundColor: 'var(--fernly-accent)' }}
+              >
+                <UserPlus className="w-4 h-4" />
+                <span>Add Account</span>
+              </button>
             </div>
-            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
-              {activeTab === 'overview' && 'Command Center'}
-              {activeTab === 'teachers' && 'Faculty & Approvals'}
-              {activeTab === 'users' && 'Users & Role Control'}
-              {activeTab === 'lms' && 'LMS & Curriculum Control'}
-              {activeTab === 'fees' && 'Online Fee Collection & Auto-Receipts'}
-              {activeTab === 'expenses' && 'Expense & Profit Tracker'}
-              {activeTab === 'online-classes' && 'Online Classes Master Control'}
-              {activeTab === 'recorded-lectures' && 'Recorded Lectures'}
-              {activeTab === 'notifications' && 'Notifications & Announcements'}
-              {activeTab === 'audit' && 'Security & Audit Trail'}
-            </h1>
-            <p className="text-xs sm:text-sm" style={{ color: 'var(--fernly-text-muted)' }}>
-              Centralized oversight of accounts, faculty approvals, curriculum, and Supabase security.
-            </p>
           </div>
-
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <Link
-              href="/crm/dashboard"
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full border text-xs sm:text-sm font-semibold transition-colors hover:opacity-90"
-              style={{
-                backgroundColor: 'var(--fernly-surface)',
-                borderColor: 'var(--fernly-border)',
-                color: 'var(--fernly-text)',
-              }}
-            >
-              <Briefcase className="w-3.5 h-3.5" />
-              <span>AI CRM Portal</span>
-            </Link>
-            <button
-              type="button"
-              onClick={syncAllUsers}
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full border text-xs sm:text-sm font-semibold transition-colors cursor-pointer"
-              style={{
-                backgroundColor: 'var(--fernly-surface)',
-                borderColor: 'var(--fernly-border)',
-              }}
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
-              <span>{isSyncing ? 'Syncing...' : 'Refresh'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowCreateModal(true)}
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full text-white text-xs sm:text-sm font-semibold shadow-xs hover:opacity-95 transition-opacity cursor-pointer"
-              style={{ backgroundColor: 'var(--fernly-accent)' }}
-            >
-              <UserPlus className="w-4 h-4" />
-              <span>Add Account</span>
-            </button>
-          </div>
-        </div>
+        )}
 
         {/* SECTION 1: COMMAND OVERVIEW */}
         {activeTab === 'overview' && (
           <div className="space-y-6">
-            {/* 4 Bento KPI Cards */}
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-              <div
-                className="rounded-2xl sm:rounded-3xl p-4 sm:p-6 text-white flex flex-col justify-between gap-3 relative overflow-hidden shadow-sm"
-                style={{
-                  background:
-                    'linear-gradient(135deg, var(--accent, #0F5132) 0%, var(--accent-dark, #082F1E) 100%)',
-                }}
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <span className="text-xs sm:text-sm font-medium text-white/90">Total Accounts</span>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('users')}
-                    className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center cursor-pointer"
-                    aria-label="Open Users"
-                  >
-                    <ArrowUpRight className="w-4 h-4" />
-                  </button>
-                </div>
-                <div>
-                  <p className="text-3xl sm:text-4xl font-semibold tabular-nums">
-                    {syncedAccounts.length}
-                  </p>
-                  <p className="text-[11px] sm:text-xs text-white/80 mt-0.5">
-                    Synced with Supabase SQL
-                  </p>
-                </div>
-              </div>
-
-              <div
-                className="rounded-2xl sm:rounded-3xl border p-4 sm:p-6 flex flex-col justify-between gap-3 shadow-2xs"
-                style={{
-                  backgroundColor: 'var(--fernly-surface)',
-                  borderColor: 'var(--fernly-border)',
-                }}
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <span className="text-xs sm:text-sm font-medium" style={{ color: 'var(--fernly-text-muted)' }}>
-                    Students
-                  </span>
-                  <div
-                    className="w-8 h-8 rounded-full flex items-center justify-center"
+            {/* Crisp Overview Header */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="min-w-0 space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span
+                    className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider"
                     style={{
                       backgroundColor: 'var(--fernly-accent-soft)',
                       color: 'var(--fernly-accent-text)',
                     }}
                   >
-                    <GraduationCap className="w-4 h-4" />
-                  </div>
+                    <Activity className="w-3 h-3" />
+                    Command Center
+                  </span>
+                  {lastSyncedAt && (
+                    <span className="text-[11px]" style={{ color: 'var(--fernly-text-muted)' }}>
+                      Synced {lastSyncedAt}
+                    </span>
+                  )}
                 </div>
-                <div>
-                  <p className="text-3xl sm:text-4xl font-semibold tabular-nums">
-                    {studentAccounts.length}
-                  </p>
-                  <p className="text-[11px] sm:text-xs mt-0.5" style={{ color: 'var(--fernly-text-muted)' }}>
-                    Active enrolled learners
-                  </p>
-                </div>
+                <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight truncate">
+                  {brand.name} Overview
+                </h1>
+                <p className="text-xs sm:text-sm" style={{ color: 'var(--fernly-text-muted)' }}>
+                  Track enrolled students, faculty capacity, fee collections, and daily center activity.
+                </p>
               </div>
 
-              <div
-                className="rounded-2xl sm:rounded-3xl border p-4 sm:p-6 flex flex-col justify-between gap-3 shadow-2xs"
-                style={{
-                  backgroundColor: 'var(--fernly-surface)',
-                  borderColor: 'var(--fernly-border)',
-                }}
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <span className="text-xs sm:text-sm font-medium" style={{ color: 'var(--fernly-text-muted)' }}>
-                    Faculty Trainers
-                  </span>
-                  <div
-                    className="w-8 h-8 rounded-full flex items-center justify-center"
-                    style={{
-                      backgroundColor: 'var(--fernly-accent-soft)',
-                      color: 'var(--fernly-accent-text)',
-                    }}
-                  >
-                    <BookOpen className="w-4 h-4" />
-                  </div>
-                </div>
-                <div>
-                  <p className="text-3xl sm:text-4xl font-semibold tabular-nums">
-                    {activeTeachers.length}
-                  </p>
-                  <p className="text-[11px] sm:text-xs text-amber-500 font-semibold mt-0.5">
-                    {pendingTeachers.length} Pending Approval
-                  </p>
-                </div>
-              </div>
-
-              <div
-                className="rounded-2xl sm:rounded-3xl border p-4 sm:p-6 flex flex-col justify-between gap-3 shadow-2xs"
-                style={{
-                  backgroundColor: 'var(--fernly-surface)',
-                  borderColor: 'var(--fernly-border)',
-                }}
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <span className="text-xs sm:text-sm font-medium" style={{ color: 'var(--fernly-text-muted)' }}>
-                    Parents &amp; Logs
-                  </span>
-                  <div
-                    className="w-8 h-8 rounded-full flex items-center justify-center"
-                    style={{
-                      backgroundColor: 'var(--fernly-accent-soft)',
-                      color: 'var(--fernly-accent-text)',
-                    }}
-                  >
-                    <HeartHandshake className="w-4 h-4" />
-                  </div>
-                </div>
-                <div>
-                  <p className="text-3xl sm:text-4xl font-semibold tabular-nums">
-                    {parentAccounts.length}
-                  </p>
-                  <p className="text-[11px] sm:text-xs mt-0.5" style={{ color: 'var(--fernly-text-muted)' }}>
-                    {auditLogs.length} Audit events recorded
-                  </p>
-                </div>
+              <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                <Link
+                  href="/admin/expenses"
+                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-full border text-xs sm:text-sm font-semibold transition-colors hover:opacity-90 whitespace-nowrap"
+                  style={{
+                    backgroundColor: 'var(--fernly-surface)',
+                    borderColor: 'var(--fernly-border)',
+                    color: 'var(--fernly-text)',
+                  }}
+                >
+                  <TrendingUp className="w-4 h-4 shrink-0" />
+                  <span>Expense &amp; Profit</span>
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCreateForm((prev) => ({ ...prev, role: 'student' }));
+                    setShowCreateModal(true);
+                  }}
+                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-full text-white text-xs sm:text-sm font-semibold shadow-xs hover:opacity-95 transition-opacity cursor-pointer whitespace-nowrap"
+                  style={{ backgroundColor: 'var(--fernly-accent)' }}
+                >
+                  <UserPlus className="w-4 h-4 shrink-0" />
+                  <span>+ Add Student</span>
+                </button>
               </div>
             </div>
 
-            {/* Fees & Attendance Operations */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 sm:gap-4">
-              {/* Fees Paid */}
-              <div
-                className="rounded-2xl sm:rounded-3xl border p-4 sm:p-6 flex flex-col justify-between gap-3 shadow-2xs"
-                style={{
-                  backgroundColor: 'var(--fernly-surface)',
-                  borderColor: 'var(--fernly-border)',
+            {/* 4-Column Responsive Bento KPI Strip */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+              <BentoKpiCard
+                icon={<GraduationCap className="w-5 h-5" />}
+                value={students.length}
+                label="Total Students"
+                trend={{
+                  text:
+                    students.length > 0
+                      ? `${feeAndAttendanceMetrics.avgAttendance}% avg attendance`
+                      : 'Ready for enrollments',
+                  direction:
+                    students.length === 0
+                      ? 'neutral'
+                      : feeAndAttendanceMetrics.avgAttendance >= 75
+                      ? 'up'
+                      : 'neutral',
                 }}
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <div
-                      className="w-8 h-8 rounded-full flex items-center justify-center shrink-0"
-                      style={{
-                        backgroundColor: 'var(--fernly-accent-soft)',
-                        color: 'var(--fernly-accent-text)',
-                      }}
-                    >
-                      <IndianRupee className="w-4 h-4" />
-                    </div>
-                    <span className="text-xs sm:text-sm font-medium" style={{ color: 'var(--fernly-text-muted)' }}>
-                      Fees Paid
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('lms')}
-                    className="w-8 h-8 rounded-full border flex items-center justify-center hover:opacity-80 transition-opacity cursor-pointer"
-                    style={{
-                      backgroundColor: 'var(--fernly-canvas)',
-                      borderColor: 'var(--fernly-border)',
-                      color: 'var(--fernly-text-muted)',
-                    }}
-                    aria-label="Manage Fees in LMS"
-                  >
-                    <ArrowUpRight className="w-4 h-4" />
-                  </button>
-                </div>
-                <div className="space-y-2">
-                  <div className="flex items-baseline gap-1.5">
-                    <p className="text-3xl sm:text-4xl font-semibold tabular-nums">
-                      {feeAndAttendanceMetrics.feesPaidCount}
-                    </p>
-                    <span className="text-sm font-medium tabular-nums" style={{ color: 'var(--fernly-text-muted)' }}>
-                      / {feeAndAttendanceMetrics.totalStudentsCount}
-                    </span>
-                  </div>
-                  <div
-                    className="h-1.5 w-full rounded-full overflow-hidden"
-                    style={{ backgroundColor: 'var(--fernly-canvas)' }}
-                  >
-                    <div
-                      className="h-full rounded-full transition-all duration-300"
-                      style={{
-                        width: `${feeAndAttendanceMetrics.feeCollectionRate}%`,
-                        backgroundColor: 'var(--fernly-accent)',
-                      }}
-                    />
-                  </div>
-                  <p className="text-[11px] sm:text-xs font-medium" style={{ color: 'var(--fernly-text-muted)' }}>
-                    {feeAndAttendanceMetrics.feeCollectionRate}% paid
-                    {feeAndAttendanceMetrics.totalCollectedAmount > 0
-                      ? ` • ₹${feeAndAttendanceMetrics.totalCollectedAmount.toLocaleString('en-IN')} logged`
-                      : ` • ${feeAndAttendanceMetrics.totalStudentsCount} learners`}
-                  </p>
-                </div>
-              </div>
+                onViewDetails={() => setActiveTab('users')}
+                viewDetailsLabel="View Details"
+              />
 
-              {/* Pending Fees */}
-              <div
-                className="rounded-2xl sm:rounded-3xl border p-4 sm:p-6 flex flex-col justify-between gap-3 shadow-2xs"
-                style={{
-                  backgroundColor: 'var(--fernly-surface)',
-                  borderColor: 'var(--fernly-border)',
+              <BentoKpiCard
+                icon={<BookOpen className="w-5 h-5" />}
+                value={activeTeachers.length}
+                label="Faculty & Batches"
+                accentBadge={pendingTeachers.length > 0 ? `${pendingTeachers.length} Pending` : undefined}
+                trend={{
+                  text: `${batches.length} active ${batches.length === 1 ? 'batch' : 'batches'}`,
+                  direction: activeTeachers.length > 0 ? 'up' : 'neutral',
                 }}
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <div
-                      className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${
-                        feeAndAttendanceMetrics.pendingFeesCount > 0
-                          ? 'bg-rose-500/15 text-rose-500'
-                          : 'bg-emerald-500/15 text-emerald-500'
-                      }`}
-                    >
-                      <AlertCircle className="w-4 h-4" />
-                    </div>
-                    <span className="text-xs sm:text-sm font-medium" style={{ color: 'var(--fernly-text-muted)' }}>
-                      Pending Fees
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('lms')}
-                    className="w-8 h-8 rounded-full border flex items-center justify-center hover:opacity-80 transition-opacity cursor-pointer"
-                    style={{
-                      backgroundColor: 'var(--fernly-canvas)',
-                      borderColor: 'var(--fernly-border)',
-                      color: 'var(--fernly-text-muted)',
-                    }}
-                    aria-label="Review Pending Fees"
-                  >
-                    <ArrowUpRight className="w-4 h-4" />
-                  </button>
-                </div>
-                <div className="space-y-2">
-                  <p className="text-3xl sm:text-4xl font-semibold tabular-nums">
-                    {feeAndAttendanceMetrics.pendingFeesCount}
-                  </p>
-                  <div
-                    className="h-1.5 w-full rounded-full overflow-hidden"
-                    style={{ backgroundColor: 'var(--fernly-canvas)' }}
-                  >
-                    <div
-                      className={`h-full rounded-full transition-all duration-300 ${
-                        feeAndAttendanceMetrics.pendingFeesCount > 0 ? 'bg-rose-500' : 'bg-emerald-500'
-                      }`}
-                      style={{
-                        width: `${
-                          feeAndAttendanceMetrics.totalStudentsCount > 0
-                            ? Math.round(
-                                (feeAndAttendanceMetrics.pendingFeesCount /
-                                  feeAndAttendanceMetrics.totalStudentsCount) *
-                                  100
-                              )
-                            : 0
-                        }%`,
-                      }}
-                    />
-                  </div>
-                  <p
-                    className={`text-[11px] sm:text-xs font-semibold ${
-                      feeAndAttendanceMetrics.pendingFeesCount > 0
-                        ? 'text-rose-500'
-                        : 'text-emerald-600 dark:text-emerald-400'
-                    }`}
-                  >
-                    {feeAndAttendanceMetrics.pendingFeesCount > 0
-                      ? `${feeAndAttendanceMetrics.unpaidFeesCount} Unpaid • ${feeAndAttendanceMetrics.partialFeesCount} Partial`
-                      : 'All dues cleared'}
-                  </p>
-                </div>
-              </div>
+                onViewDetails={() => setActiveTab('teachers')}
+                viewDetailsLabel="View Details"
+              />
 
-              {/* Avg Attendance Across All Batches */}
-              <div
-                className="rounded-2xl sm:rounded-3xl border p-4 sm:p-6 flex flex-col justify-between gap-3 shadow-2xs"
-                style={{
-                  backgroundColor: 'var(--fernly-surface)',
-                  borderColor: 'var(--fernly-border)',
+              <BentoKpiCard
+                icon={<IndianRupee className="w-5 h-5" />}
+                value={`₹${feeAndAttendanceMetrics.totalCollectedAmount.toLocaleString('en-IN')}`}
+                label="Fees Collected"
+                trend={{
+                  text: `${feeAndAttendanceMetrics.feesPaidCount} of ${feeAndAttendanceMetrics.totalStudentsCount} paid`,
+                  direction: feeAndAttendanceMetrics.totalCollectedAmount > 0 ? 'up' : 'neutral',
                 }}
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <div
-                      className="w-8 h-8 rounded-full flex items-center justify-center shrink-0"
-                      style={{
-                        backgroundColor: 'var(--fernly-accent-soft)',
-                        color: 'var(--fernly-accent-text)',
-                      }}
-                    >
-                      <CalendarCheck className="w-4 h-4" />
-                    </div>
-                    <span className="text-xs sm:text-sm font-medium" style={{ color: 'var(--fernly-text-muted)' }}>
-                      Avg Attendance
-                    </span>
-                  </div>
-                  <span
-                    className="px-2.5 py-1 rounded-full text-[11px] font-bold tabular-nums"
-                    style={{
-                      backgroundColor: 'var(--fernly-accent-soft)',
-                      color: 'var(--fernly-accent-text)',
-                    }}
-                  >
-                    {feeAndAttendanceMetrics.batchMetrics.length} Batches
-                  </span>
-                </div>
-                <div className="space-y-2">
-                  <p className="text-3xl sm:text-4xl font-semibold tabular-nums">
-                    {feeAndAttendanceMetrics.avgAttendance}%
-                  </p>
-                  <div
-                    className="h-1.5 w-full rounded-full overflow-hidden"
-                    style={{ backgroundColor: 'var(--fernly-canvas)' }}
-                  >
-                    <div
-                      className={`h-full rounded-full transition-all duration-300 ${
-                        feeAndAttendanceMetrics.avgAttendance >= 85
-                          ? 'bg-emerald-500'
-                          : feeAndAttendanceMetrics.avgAttendance >= 70
-                          ? 'bg-amber-500'
-                          : 'bg-rose-500'
-                      }`}
-                      style={{ width: `${Math.min(100, Math.max(0, feeAndAttendanceMetrics.avgAttendance))}%` }}
-                    />
-                  </div>
-                  <p className="text-[11px] sm:text-xs" style={{ color: 'var(--fernly-text-muted)' }}>
-                    Across {feeAndAttendanceMetrics.totalStudentsCount} learners in{' '}
-                    {feeAndAttendanceMetrics.batchMetrics.length} batches
-                  </p>
-                </div>
+                onViewDetails={
+                  brand.features.feeCollection ? () => setActiveTab('fees') : undefined
+                }
+                viewDetailsLabel="View Details"
+              />
+
+              <BentoKpiCard
+                icon={<AlertCircle className="w-5 h-5" />}
+                value={pendingFeeStudents.length}
+                label="Pending Fee Dues"
+                trend={{
+                  text:
+                    pendingFeeStudents.length > 0
+                      ? `${feeAndAttendanceMetrics.unpaidFeesCount} unpaid • ${feeAndAttendanceMetrics.partialFeesCount} partial`
+                      : 'All dues cleared',
+                  direction: pendingFeeStudents.length > 0 ? 'down' : 'up',
+                }}
+                onViewDetails={() =>
+                  setActiveTab(brand.features.feeCollection ? 'fees' : 'users')
+                }
+                viewDetailsLabel="View Details"
+              />
+            </div>
+
+            {/* Middle Bento Row (7 / 5) */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+              <div className="lg:col-span-7 min-w-0">
+                <BentoBarChartCard
+                  title="Fee Collection & Enrollment Trend"
+                  subtitle={`${students.length} enrolled • ${feeAndAttendanceMetrics.feesPaidCount} paid`}
+                  ranges={feeTrendRanges}
+                  defaultRangeId="monthly"
+                  emptyMessage="No fee payments recorded yet. Collected receipts will appear here automatically."
+                />
+              </div>
+              <div className="lg:col-span-5 min-w-0">
+                <BentoTaskListCard
+                  title="Student Fee & Admission Status"
+                  actionLabel="View All"
+                  onAction={() =>
+                    setActiveTab(brand.features.feeCollection ? 'fees' : 'users')
+                  }
+                  items={recentStudentTaskItems}
+                  emptyMessage="No students enrolled yet. Add a student to track status."
+                />
+              </div>
+            </div>
+
+            {/* Bottom Bento Row (8 / 4) */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+              <div className="lg:col-span-8 min-w-0">
+                <BentoRadialGaugeCard
+                  title="Monthly Fee Collection Breakdown"
+                  subtitle="Live fee settlement across enrolled learners"
+                  percentage={feeAndAttendanceMetrics.feeCollectionRate}
+                  centerLabel="Collection Rate"
+                  items={[
+                    {
+                      label: 'Paid',
+                      count: feeAndAttendanceMetrics.feesPaidCount,
+                      color: '#10b981',
+                    },
+                    {
+                      label: 'Partial',
+                      count: feeAndAttendanceMetrics.partialFeesCount,
+                      color: '#f59e0b',
+                    },
+                    {
+                      label: 'Unpaid',
+                      count: feeAndAttendanceMetrics.unpaidFeesCount,
+                      color: '#f43f5e',
+                    },
+                    {
+                      label: 'Total Students',
+                      count: feeAndAttendanceMetrics.totalStudentsCount,
+                      color: 'var(--fernly-accent)',
+                    },
+                  ]}
+                />
+              </div>
+              <div className="lg:col-span-4 min-w-0">
+                <BentoCommunityCard
+                  title="Quick Center Links"
+                  items={[
+                    {
+                      id: 'expenses-tracker',
+                      title: 'Expense & Profit Tracker',
+                      subtitle: 'Income, costs & net margin',
+                      href: '/admin/expenses',
+                      icon: <TrendingUp className="w-4 h-4" />,
+                    },
+                    {
+                      id: 'white-label-portal',
+                      title: 'White-Label Portal',
+                      subtitle: 'Preview public landing page',
+                      href: brand.slug ? `/c/${brand.slug}` : '/',
+                      icon: <Building2 className="w-4 h-4" />,
+                    },
+                    ...(brand.features.recordedLectures
+                      ? [
+                          {
+                            id: 'recorded-lectures-link',
+                            title: 'Recorded Lectures',
+                            subtitle: 'Manage video library',
+                            onClick: () => setActiveTab('recorded-lectures'),
+                            icon: <PlayCircle className="w-4 h-4" />,
+                          },
+                        ]
+                      : []),
+                  ]}
+                />
               </div>
             </div>
 

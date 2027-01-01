@@ -45,7 +45,27 @@ import {
   Copy,
   Video,
   PlayCircle,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Download,
+  Smartphone,
+  Share,
 } from 'lucide-react';
+
+interface SidebarBeforeInstallPromptEvent extends Event {
+  readonly platforms: string[];
+  readonly userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
+  prompt(): Promise<void>;
+}
+
+const SIDEBAR_COLLAPSE_KEY = 'sys_sidebar_collapsed';
+const PWA_DISMISS_KEY = 'fuzion_pwa_install_dismissed';
+
+function isCompactCountBadge(pill: string | number): boolean {
+  if (typeof pill === 'number') return true;
+  const trimmed = pill.trim();
+  return /^\d{1,3}$/.test(trimmed) || trimmed.length <= 2;
+}
 
 type ShellView = 'tab' | 'quizzes' | 'settings' | 'help';
 type SettingsSubTab = 'profile' | 'notifications' | 'appearance';
@@ -276,9 +296,126 @@ export default function FernlyShell({
     ctaLabel: string;
     ctaUrl?: string;
   } | null>(null);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [deferredInstallPrompt, setDeferredInstallPrompt] =
+    useState<SidebarBeforeInstallPromptEvent | null>(null);
+  const [pwaMode, setPwaMode] = useState<'native' | 'ios' | 'generic' | null>(null);
+  const [pwaInstalling, setPwaInstalling] = useState(false);
+  const [showInstallTip, setShowInstallTip] = useState(false);
 
   const searchInputRef = useRef<HTMLInputElement>(null);
   const searchBoxRef = useRef<HTMLDivElement>(null);
+
+  // Hydrate persisted desktop sidebar collapse state
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      const saved = window.localStorage.getItem(SIDEBAR_COLLAPSE_KEY);
+      if (saved === '1' || saved === 'true') {
+        setSidebarCollapsed(true);
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+  }, []);
+
+  const toggleSidebarCollapsed = useCallback(() => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(SIDEBAR_COLLAPSE_KEY, next ? '1' : '0');
+      } catch {
+        // Ignore storage access errors
+      }
+      return next;
+    });
+  }, []);
+
+  // Track installability for the compact sidebar install card (zero duplicate floating prompts)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const isCapacitorNative =
+      (window as Window & { Capacitor?: { isNativePlatform?: () => boolean } })
+        .Capacitor?.isNativePlatform?.() === true;
+    const nav = window.navigator as Navigator & { standalone?: boolean };
+    const isStandalone =
+      nav.standalone === true ||
+      (typeof window.matchMedia === 'function' &&
+        window.matchMedia('(display-mode: standalone)').matches);
+    let dismissed = false;
+    try {
+      dismissed = window.localStorage.getItem(PWA_DISMISS_KEY) === '1';
+    } catch {
+      dismissed = false;
+    }
+
+    if (isCapacitorNative || isStandalone || dismissed) {
+      setPwaMode(null);
+      return;
+    }
+
+    const ua = window.navigator.userAgent || '';
+    const isIosDevice =
+      /iPad|iPhone|iPod/i.test(ua) ||
+      (window.navigator.platform === 'MacIntel' && window.navigator.maxTouchPoints > 1);
+    const isIosSafari =
+      isIosDevice && /Safari/i.test(ua) && !/CriOS|FxiOS|EdgiOS|OPiOS/i.test(ua);
+
+    setPwaMode(isIosSafari ? 'ios' : 'generic');
+
+    const handleBeforeInstall = (event: Event) => {
+      event.preventDefault();
+      setDeferredInstallPrompt(event as SidebarBeforeInstallPromptEvent);
+      setPwaMode('native');
+    };
+
+    const handleAppInstalled = () => {
+      setDeferredInstallPrompt(null);
+      setPwaMode(null);
+      setShowInstallTip(false);
+    };
+
+    window.addEventListener('beforeinstallprompt', handleBeforeInstall);
+    window.addEventListener('appinstalled', handleAppInstalled);
+
+    return () => {
+      window.removeEventListener('beforeinstallprompt', handleBeforeInstall);
+      window.removeEventListener('appinstalled', handleAppInstalled);
+    };
+  }, []);
+
+  const handleSidebarInstallClick = useCallback(async () => {
+    if (pwaMode === 'native' && deferredInstallPrompt) {
+      if (pwaInstalling) return;
+      setPwaInstalling(true);
+      try {
+        await deferredInstallPrompt.prompt();
+        const { outcome } = await deferredInstallPrompt.userChoice;
+        if (outcome === 'accepted') {
+          setDeferredInstallPrompt(null);
+          setPwaMode(null);
+          setShowInstallTip(false);
+        }
+      } catch {
+        // Ignore user cancellation
+      } finally {
+        setPwaInstalling(false);
+      }
+      return;
+    }
+    setShowInstallTip((prev) => !prev);
+  }, [pwaMode, deferredInstallPrompt, pwaInstalling]);
+
+  const handleSidebarInstallDismiss = useCallback(() => {
+    try {
+      window.localStorage.setItem(PWA_DISMISS_KEY, '1');
+    } catch {
+      // Ignore storage errors
+    }
+    setDeferredInstallPrompt(null);
+    setPwaMode(null);
+    setShowInstallTip(false);
+  }, []);
 
   const handleThemeSwitch = (
     nextTheme: 'light' | 'dark',
@@ -980,84 +1117,152 @@ export default function FernlyShell({
   const displayXp = currentUser?.xp ?? studentXp;
   const displayStreak = currentUser?.streak ?? studentStreak;
 
+  const activePromo = promoCard ?? dynamicPromoCard;
+  const hasActivePromo = Boolean(activePromo && activePromo.badge && activePromo.ctaLabel);
+  const showSidebarInstallCard = !sidebarCollapsed && !hasActivePromo && Boolean(pwaMode);
+
+  const renderBadge = (pill: string | number, isActive: boolean) => {
+    const isCircle = isCompactCountBadge(pill);
+    return (
+      <span
+        className={`inline-flex shrink-0 items-center justify-center rounded-full text-[10px] font-bold leading-none tabular-nums ${
+          isCircle ? 'h-5 min-w-[20px] px-1' : 'h-5 px-2'
+        }`}
+        style={
+          isActive
+            ? {
+                backgroundColor: 'var(--fernly-accent)',
+                color: 'var(--fernly-accent-contrast)',
+              }
+            : {
+                backgroundColor: 'var(--fernly-surface-muted)',
+                color: 'var(--fernly-accent-text)',
+              }
+        }
+      >
+        {pill}
+      </span>
+    );
+  };
+
   return (
     <MotionConfig reducedMotion="user">
     <div
       className="min-h-screen w-full flex flex-col lg:flex-row lg:p-3.5 transition-colors bg-[#EAEAE6] dark:bg-[#060A08]"
       style={{ color: 'var(--fernly-text)' }}
     >
-      {/* DESKTOP FIXED CURVED LEFT SIDEBAR (220px) */}
+      {/* DESKTOP FIXED CURVED LEFT SIDEBAR (collapsible w-64 <-> w-[76px]) */}
       <motion.aside
         initial={{ opacity: 0, x: -24 }}
         animate={{ opacity: 1, x: 0 }}
         transition={{ duration: 0.65, ease: [0.22, 1, 0.36, 1] }}
-        className="liquid-glass-surface hidden lg:flex fixed top-3.5 bottom-3.5 left-3.5 z-30 w-[220px] flex-col justify-between rounded-3xl border px-3.5 py-4 shadow-xs transition-colors no-print"
+        className={`liquid-glass-surface hidden lg:flex fixed top-3.5 bottom-3.5 left-3.5 z-30 flex-col justify-between rounded-3xl border py-4 shadow-xs transition-[width,padding,background-color,border-color] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] no-print ${
+          sidebarCollapsed ? 'w-[76px] px-2.5' : 'w-64 px-3.5'
+        }`}
         style={{
           backgroundColor: 'var(--fernly-surface)',
           borderColor: 'var(--fernly-border)',
         }}
       >
-        <div className="space-y-5 overflow-y-auto pr-0.5">
-          {/* Brand */}
-          <button
-            type="button"
-            onClick={() => navigateToTab('dashboard')}
-            className="w-full flex items-center gap-2.5 px-1.5 py-1 text-left group"
+        <div className="space-y-5 overflow-y-auto overflow-x-hidden pr-0.5">
+          {/* Brand Header + Desktop Collapse Toggle */}
+          <div
+            className={`flex ${
+              sidebarCollapsed ? 'flex-col items-center gap-2.5' : 'items-center justify-between gap-2'
+            }`}
           >
-            <div
-              className="w-9 h-9 rounded-xl border p-1 flex items-center justify-center shrink-0 overflow-hidden shadow-sm group-hover:scale-105 transition-transform font-extrabold text-xs"
-              style={{
-                backgroundColor: shellLogoUrl ? 'var(--fernly-surface-muted)' : brand.primaryHex,
-                borderColor: 'var(--fernly-border)',
-                color: shellLogoUrl ? undefined : '#FFFFFF',
-              }}
+            <button
+              type="button"
+              onClick={() => navigateToTab('dashboard')}
+              title={sidebarCollapsed ? shellBrandName : undefined}
+              className={`flex items-center gap-2.5 py-1 text-left group cursor-pointer ${
+                sidebarCollapsed ? 'justify-center px-0' : 'min-w-0 flex-1 px-1.5'
+              }`}
             >
-              {shellLogoUrl ? (
-                shellNoLogoFilter ? (
-                  <>
+              <div
+                className="w-9 h-9 rounded-xl border p-1 flex items-center justify-center shrink-0 overflow-hidden shadow-sm group-hover:scale-105 transition-transform font-extrabold text-xs"
+                style={{
+                  backgroundColor: shellLogoUrl ? 'var(--fernly-surface-muted)' : brand.primaryHex,
+                  borderColor: 'var(--fernly-border)',
+                  color: shellLogoUrl ? undefined : '#FFFFFF',
+                }}
+              >
+                {shellLogoUrl ? (
+                  shellNoLogoFilter ? (
+                    <>
+                      <img
+                        src={shellLogoUrl}
+                        alt={shellBrandName}
+                        className="w-full h-full object-contain dark:hidden"
+                      />
+                      <img
+                        src={shellDarkLogoUrl}
+                        alt={shellBrandName}
+                        className="w-full h-full object-contain hidden dark:block"
+                      />
+                    </>
+                  ) : (
                     <img
                       src={shellLogoUrl}
                       alt={shellBrandName}
-                      className="w-full h-full object-contain dark:hidden"
+                      className="w-full h-full object-contain mix-blend-multiply dark:invert dark:mix-blend-screen"
                     />
-                    <img
-                      src={shellDarkLogoUrl}
-                      alt={shellBrandName}
-                      className="w-full h-full object-contain hidden dark:block"
-                    />
-                  </>
+                  )
                 ) : (
-                  <img
-                    src={shellLogoUrl}
-                    alt={shellBrandName}
-                    className="w-full h-full object-contain mix-blend-multiply dark:invert dark:mix-blend-screen"
-                  />
-                )
-              ) : (
-                getAcademyInitials(shellBrandName)
+                  getAcademyInitials(shellBrandName)
+                )}
+              </div>
+              {!sidebarCollapsed && (
+                <div className="min-w-0">
+                  <p className="text-[15px] font-semibold tracking-tight truncate">
+                    {shellBrandName}
+                  </p>
+                  <p
+                    className="text-[10px] font-semibold truncate"
+                    style={{ color: 'var(--fernly-accent-text)' }}
+                  >
+                    {brandSubtitle}
+                  </p>
+                </div>
               )}
-            </div>
-            <div className="min-w-0">
-              <p className="text-[15px] font-semibold tracking-tight truncate">
-                {shellBrandName}
-              </p>
-              <p
-                className="text-[10px] font-semibold truncate"
-                style={{ color: 'var(--fernly-accent-text)' }}
-              >
-                {brandSubtitle}
-              </p>
-            </div>
-          </button>
+            </button>
+
+            <button
+              type="button"
+              onClick={toggleSidebarCollapsed}
+              title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              aria-expanded={!sidebarCollapsed}
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border transition-colors hover:opacity-85 cursor-pointer"
+              style={{
+                backgroundColor: 'var(--fernly-canvas)',
+                borderColor: 'var(--fernly-border)',
+                color: 'var(--fernly-text-muted)',
+              }}
+            >
+              {sidebarCollapsed ? (
+                <PanelLeftOpen className="w-4 h-4" />
+              ) : (
+                <PanelLeftClose className="w-4 h-4" />
+              )}
+            </button>
+          </div>
 
           {/* MENU */}
           <div className="space-y-1.5">
-            <p
-              className="px-2.5 text-[11px] font-semibold uppercase tracking-wider"
-              style={{ color: 'var(--fernly-text-muted)' }}
-            >
-              {menuLabel}
-            </p>
+            {!sidebarCollapsed ? (
+              <p
+                className="px-2.5 text-[11px] font-semibold uppercase tracking-wider"
+                style={{ color: 'var(--fernly-text-muted)' }}
+              >
+                {menuLabel}
+              </p>
+            ) : (
+              <div
+                className="mx-2 border-t"
+                style={{ borderColor: 'var(--fernly-border)' }}
+              />
+            )}
             <nav className="space-y-1" aria-label="Main Menu">
               {(customNavItems || menuItems).map((item) => {
                 const Icon = item.icon;
@@ -1068,6 +1273,8 @@ export default function FernlyShell({
                   <button
                     key={item.id}
                     type="button"
+                    title={sidebarCollapsed ? item.label : undefined}
+                    aria-label={item.label}
                     onClick={() => {
                       if (customNavItems && onCustomNavSelect) {
                         setShellView('tab');
@@ -1078,7 +1285,11 @@ export default function FernlyShell({
                         navigateToTab(item.id as any);
                       }
                     }}
-                    className="relative w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-sm font-medium transition-all text-left"
+                    className={`relative w-full flex items-center rounded-xl text-sm font-medium transition-all cursor-pointer ${
+                      sidebarCollapsed
+                        ? 'justify-center px-0 py-2.5'
+                        : 'justify-between gap-2 px-2.5 py-2 text-left'
+                    }`}
                     style={
                       isActive
                         ? {
@@ -1100,28 +1311,12 @@ export default function FernlyShell({
                         transition={{ type: 'spring', bounce: 0, duration: 0.45 }}
                       />
                     )}
-                    <span className="flex items-center gap-2.5 min-w-0">
+                    <span className={`flex items-center min-w-0 ${sidebarCollapsed ? 'justify-center' : 'gap-2.5'}`}>
                       <Icon className="w-4 h-4 shrink-0" />
-                      <span className="truncate">{item.label}</span>
+                      {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
                     </span>
-                    {item.pill && (
-                      <span
-                        className="text-[10px] font-bold px-1.5 py-0.5 rounded-full shrink-0"
-                        style={
-                          isActive
-                            ? {
-                                backgroundColor: 'var(--fernly-accent)',
-                                color: 'var(--fernly-accent-contrast)',
-                              }
-                            : {
-                                backgroundColor: 'var(--fernly-surface-muted)',
-                                color: 'var(--fernly-accent-text)',
-                              }
-                        }
-                      >
-                        {item.pill}
-                      </span>
-                    )}
+                    {!sidebarCollapsed && item.pill !== undefined && item.pill !== '' &&
+                      renderBadge(item.pill, isActive)}
                   </button>
                 );
               })}
@@ -1130,61 +1325,64 @@ export default function FernlyShell({
               {!hideQuizzesItem && (
                 <button
                   type="button"
+                  title={sidebarCollapsed ? 'Quizzes' : undefined}
+                  aria-label="Quizzes"
                   onClick={() => openShellView('quizzes')}
-                className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-sm font-medium transition-all text-left"
-                style={
-                  shellView === 'quizzes'
-                    ? {
-                        backgroundColor: 'var(--fernly-accent-soft)',
-                        color: 'var(--fernly-accent-text)',
-                        fontWeight: 700,
-                      }
-                    : {
-                        color: 'var(--fernly-text-muted)',
-                        fontWeight: 500,
-                      }
-                }
-              >
-                <span className="flex items-center gap-2.5 min-w-0">
-                  <ClipboardCheck className="w-4 h-4 shrink-0" />
-                  <span className="truncate">Quizzes</span>
-                </span>
-                {liveQuizzes.length > 0 && (
-                  <span
-                    className="text-[10px] font-bold px-1.5 py-0.5 rounded-full shrink-0"
-                    style={
-                      shellView === 'quizzes'
-                        ? {
-                            backgroundColor: 'var(--fernly-accent)',
-                            color: 'var(--fernly-accent-contrast)',
-                          }
-                        : {
-                            backgroundColor: 'var(--fernly-surface-muted)',
-                            color: 'var(--fernly-accent-text)',
-                          }
-                    }
-                  >
-                    {liveQuizzes.length}
+                  className={`relative w-full flex items-center rounded-xl text-sm font-medium transition-all cursor-pointer ${
+                    sidebarCollapsed
+                      ? 'justify-center px-0 py-2.5'
+                      : 'justify-between gap-2 px-2.5 py-2 text-left'
+                  }`}
+                  style={
+                    shellView === 'quizzes'
+                      ? {
+                          backgroundColor: 'var(--fernly-accent-soft)',
+                          color: 'var(--fernly-accent-text)',
+                          fontWeight: 700,
+                        }
+                      : {
+                          color: 'var(--fernly-text-muted)',
+                          fontWeight: 500,
+                        }
+                  }
+                >
+                  <span className={`flex items-center min-w-0 ${sidebarCollapsed ? 'justify-center' : 'gap-2.5'}`}>
+                    <ClipboardCheck className="w-4 h-4 shrink-0" />
+                    {!sidebarCollapsed && <span className="truncate">Quizzes</span>}
                   </span>
-                )}
-              </button>
+                  {!sidebarCollapsed && liveQuizzes.length > 0 &&
+                    renderBadge(liveQuizzes.length, shellView === 'quizzes')}
+                </button>
               )}
             </nav>
           </div>
 
           {/* GENERAL */}
           <div className="space-y-1.5">
-            <p
-              className="px-2.5 text-[11px] font-semibold uppercase tracking-wider"
-              style={{ color: 'var(--fernly-text-muted)' }}
-            >
-              General
-            </p>
+            {!sidebarCollapsed ? (
+              <p
+                className="px-2.5 text-[11px] font-semibold uppercase tracking-wider"
+                style={{ color: 'var(--fernly-text-muted)' }}
+              >
+                General
+              </p>
+            ) : (
+              <div
+                className="mx-2 border-t"
+                style={{ borderColor: 'var(--fernly-border)' }}
+              />
+            )}
             <nav className="space-y-1" aria-label="General">
               <button
                 type="button"
+                title={sidebarCollapsed ? 'Settings' : undefined}
+                aria-label="Settings"
                 onClick={() => openShellView('settings')}
-                className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-sm font-medium transition-all text-left"
+                className={`w-full flex items-center rounded-xl text-sm font-medium transition-all cursor-pointer ${
+                  sidebarCollapsed
+                    ? 'justify-center px-0 py-2.5'
+                    : 'gap-2.5 px-2.5 py-2 text-left'
+                }`}
                 style={
                   shellView === 'settings'
                     ? {
@@ -1199,12 +1397,18 @@ export default function FernlyShell({
                 }
               >
                 <Settings className="w-4 h-4 shrink-0" />
-                <span>Settings</span>
+                {!sidebarCollapsed && <span>Settings</span>}
               </button>
               <button
                 type="button"
+                title={sidebarCollapsed ? 'Help' : undefined}
+                aria-label="Help"
                 onClick={() => openShellView('help')}
-                className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-sm font-medium transition-all text-left"
+                className={`w-full flex items-center rounded-xl text-sm font-medium transition-all cursor-pointer ${
+                  sidebarCollapsed
+                    ? 'justify-center px-0 py-2.5'
+                    : 'gap-2.5 px-2.5 py-2 text-left'
+                }`}
                 style={
                   shellView === 'help'
                     ? {
@@ -1219,84 +1423,168 @@ export default function FernlyShell({
                 }
               >
                 <HelpCircle className="w-4 h-4 shrink-0" />
-                <span>Help</span>
+                {!sidebarCollapsed && <span>Help</span>}
               </button>
             </nav>
           </div>
         </div>
 
-        {/* Bottom Dark Textured Promo Card (explicit prop OR academy-configured dynamic card) */}
-        {(() => {
-          const activePromo = promoCard ?? dynamicPromoCard;
-          if (!activePromo || !activePromo.badge || !activePromo.ctaLabel) return null;
-          const promoUrl = 'ctaUrl' in activePromo ? activePromo.ctaUrl : undefined;
-          const isExternalUrl = Boolean(promoUrl && /^https?:\/\//i.test(promoUrl));
+        {/* Bottom Card: Promo Card (when active) OR Compact PWA App Install Card */}
+        {!sidebarCollapsed && (() => {
+          if (hasActivePromo && activePromo) {
+            const promoUrl = 'ctaUrl' in activePromo ? activePromo.ctaUrl : undefined;
+            const isExternalUrl = Boolean(promoUrl && /^https?:\/\//i.test(promoUrl));
+            return (
+              <div className="pt-3">
+                <div className="relative overflow-hidden rounded-2xl bg-[#111614] text-white p-3.5 border border-white/10 shadow-sm">
+                  <div
+                    className="absolute inset-0 opacity-30 pointer-events-none"
+                    style={{
+                      backgroundImage:
+                        'repeating-linear-gradient(-45deg, rgba(255,255,255,0.08), rgba(255,255,255,0.08) 6px, transparent 6px, transparent 12px)',
+                    }}
+                  />
+                  <div
+                    className="absolute -right-6 -top-6 w-20 h-20 rounded-full opacity-35 blur-xl pointer-events-none"
+                    style={{ backgroundColor: 'var(--fernly-accent)' }}
+                  />
+                  <div className="relative z-10 space-y-2">
+                    <div
+                      className="inline-flex items-center gap-1.5 text-[11px] font-extrabold"
+                      style={{ color: 'var(--fernly-accent-text)' }}
+                    >
+                      <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                      <span className="text-white">{activePromo.badge}</span>
+                    </div>
+                    {activePromo.description && (
+                      <p className="text-[11px] text-zinc-300 leading-snug">
+                        {activePromo.description}
+                      </p>
+                    )}
+                    {'onCtaClick' in activePromo && activePromo.onCtaClick ? (
+                      <button
+                        type="button"
+                        onClick={activePromo.onCtaClick}
+                        className="w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-sm font-medium text-white transition-opacity hover:opacity-95 cursor-pointer"
+                        style={{ backgroundColor: 'var(--fernly-accent)' }}
+                      >
+                        <span>{activePromo.ctaLabel}</span>
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </button>
+                    ) : promoUrl ? (
+                      <a
+                        href={promoUrl}
+                        target={isExternalUrl ? '_blank' : undefined}
+                        rel={isExternalUrl ? 'noopener noreferrer' : undefined}
+                        className="w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-sm font-medium text-white transition-opacity hover:opacity-95 cursor-pointer"
+                        style={{ backgroundColor: 'var(--fernly-accent)' }}
+                      >
+                        <span>{activePromo.ctaLabel}</span>
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </a>
+                    ) : (
+                      <div
+                        className="w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-sm font-medium text-white"
+                        style={{ backgroundColor: 'var(--fernly-accent)' }}
+                      >
+                        <span>{activePromo.ctaLabel}</span>
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            );
+          }
+
+          if (!pwaMode) return null;
+
           return (
             <div className="pt-3">
-              <div className="relative overflow-hidden rounded-2xl bg-[#111614] text-white p-3.5 border border-white/10 shadow-sm">
-                <div
-                  className="absolute inset-0 opacity-30 pointer-events-none"
-                  style={{
-                    backgroundImage:
-                      'repeating-linear-gradient(-45deg, rgba(255,255,255,0.08), rgba(255,255,255,0.08) 6px, transparent 6px, transparent 12px)',
-                  }}
-                />
-                <div
-                  className="absolute -right-6 -top-6 w-20 h-20 rounded-full opacity-35 blur-xl pointer-events-none"
-                  style={{ backgroundColor: 'var(--fernly-accent)' }}
-                />
-                <div className="relative z-10 space-y-2">
-                  <div
-                    className="inline-flex items-center gap-1.5 text-[11px] font-extrabold"
-                    style={{ color: 'var(--fernly-accent-text)' }}
-                  >
-                    <Sparkles className="w-3.5 h-3.5 shrink-0" />
-                    <span className="text-white">{activePromo.badge}</span>
-                  </div>
-                  {activePromo.description && (
-                    <p className="text-[11px] text-zinc-300 leading-snug">
-                      {activePromo.description}
-                    </p>
-                  )}
-                  {'onCtaClick' in activePromo && activePromo.onCtaClick ? (
-                    <button
-                      type="button"
-                      onClick={activePromo.onCtaClick}
-                      className="w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-sm font-medium text-white transition-opacity hover:opacity-95 cursor-pointer"
-                      style={{ backgroundColor: 'var(--fernly-accent)' }}
-                    >
-                      <span>{activePromo.ctaLabel}</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </button>
-                  ) : promoUrl ? (
-                    <a
-                      href={promoUrl}
-                      target={isExternalUrl ? '_blank' : undefined}
-                      rel={isExternalUrl ? 'noopener noreferrer' : undefined}
-                      className="w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-sm font-medium text-white transition-opacity hover:opacity-95 cursor-pointer"
-                      style={{ backgroundColor: 'var(--fernly-accent)' }}
-                    >
-                      <span>{activePromo.ctaLabel}</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </a>
-                  ) : (
+              <div
+                className="relative overflow-hidden rounded-2xl border p-3.5 space-y-2.5 transition-colors"
+                style={{
+                  backgroundColor: 'var(--fernly-canvas)',
+                  borderColor: 'var(--fernly-border)',
+                  color: 'var(--fernly-text)',
+                }}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
                     <div
-                      className="w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-sm font-medium text-white"
-                      style={{ backgroundColor: 'var(--fernly-accent)' }}
+                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border"
+                      style={{
+                        backgroundColor: 'var(--fernly-accent-soft)',
+                        borderColor: 'var(--fernly-accent-border)',
+                        color: 'var(--fernly-accent-text)',
+                      }}
                     >
-                      <span>{activePromo.ctaLabel}</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
+                      <Smartphone className="h-4 w-4" aria-hidden="true" />
                     </div>
-                  )}
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold truncate">Get the App</p>
+                      <p
+                        className="text-[10px] leading-snug truncate"
+                        style={{ color: 'var(--fernly-text-muted)' }}
+                      >
+                        One-tap home screen access
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleSidebarInstallDismiss}
+                    aria-label="Dismiss install app card"
+                    className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg transition-opacity hover:opacity-75 cursor-pointer"
+                    style={{ color: 'var(--fernly-text-muted)' }}
+                  >
+                    <X className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
                 </div>
+
+                {showInstallTip && pwaMode !== 'native' && (
+                  <div
+                    className="flex items-start gap-1.5 rounded-xl border px-2.5 py-2 text-[10px] leading-snug"
+                    style={{
+                      backgroundColor: 'var(--fernly-surface)',
+                      borderColor: 'var(--fernly-border)',
+                      color: 'var(--fernly-text-muted)',
+                    }}
+                  >
+                    <Share className="h-3 w-3 shrink-0 mt-0.5" style={{ color: 'var(--fernly-accent-text)' }} />
+                    <span>
+                      {pwaMode === 'ios'
+                        ? 'Tap Share in Safari, then choose Add to Home Screen.'
+                        : 'Open your browser menu and select Install App or Add to Home Screen.'}
+                    </span>
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  onClick={handleSidebarInstallClick}
+                  disabled={pwaInstalling}
+                  className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition-opacity hover:opacity-90 disabled:opacity-60 cursor-pointer"
+                  style={{
+                    backgroundColor: 'var(--fernly-accent)',
+                    color: 'var(--fernly-accent-contrast)',
+                  }}
+                >
+                  <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>{pwaInstalling ? 'Installing...' : 'Install App'}</span>
+                </button>
               </div>
             </div>
           );
         })()}
       </motion.aside>
 
-      {/* MAIN WORKSPACE COLUMN (offset 234px on desktop for floating 220px sidebar + gap) */}
-      <div className="flex-1 min-w-0 flex flex-col lg:pl-[234px] gap-3.5 sm:gap-4 p-2 sm:p-3 lg:p-0 pb-24 lg:pb-0">
+      {/* MAIN WORKSPACE COLUMN (matches expanded w-64 or collapsed w-[76px] sidebar + gap) */}
+      <div
+        className={`flex-1 min-w-0 flex flex-col gap-3.5 sm:gap-4 p-2 sm:p-3 lg:p-0 pb-24 lg:pb-0 transition-[padding] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          sidebarCollapsed ? 'lg:pl-[90px]' : 'lg:pl-[270px]'
+        }`}
+      >
         {/* FLOATING CURVED TOP UTILITY BAR */}
         <motion.header
           initial={{ opacity: 0, y: -14 }}
@@ -2682,7 +2970,9 @@ export default function FernlyShell({
           </button>
         </nav>
       </div>
-      <PwaInstallPrompt />
+      <div className={showSidebarInstallCard ? 'lg:hidden' : undefined}>
+        <PwaInstallPrompt />
+      </div>
     </div>
     </MotionConfig>
   );
