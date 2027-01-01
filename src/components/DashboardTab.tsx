@@ -11,14 +11,24 @@ import ShareAchievementModal from '@/components/ShareAchievementModal';
 import {
   BentoBarChartCard,
   BentoCommunityCard,
-  BentoKpiCard,
-  BentoRadialGaugeCard,
   BentoTaskListCard,
   type BentoBarChartDatum,
   type BentoBarChartRange,
   type BentoCommunityItem,
   type BentoTaskListItem,
 } from '@/components/ui/BentoDashboardWidgets';
+import {
+  CalmlyGoalCard,
+  CalmlyHeroBanner,
+  CalmlyProgressRingCard,
+  CalmlyQuickActionsCard,
+  CalmlyRecommendedCard,
+  CalmlyUpcomingQuoteCard,
+  type CalmlyQuickActionItem,
+  type CalmlyUpcomingItem,
+} from '@/components/ui/CalmlyStudentWidgets';
+import { GAMES_CATALOG } from '@/lib/gamesData';
+import { STUDY_MATERIALS } from '@/lib/materialsData';
 import { devWarn } from '@/lib/devLog';
 import {
   ArrowUpRight,
@@ -26,7 +36,6 @@ import {
   BookOpen,
   CalendarCheck,
   CheckCircle2,
-  Clock,
   FileText,
   Gamepad2,
   MessageCircle,
@@ -35,12 +44,34 @@ import {
   PlayCircle,
   Receipt,
   Share2,
+  SlidersHorizontal,
   Sparkles,
   Star,
+  Sun,
   Trophy,
   Video,
   X,
 } from 'lucide-react';
+
+const DAILY_GOALS_STORAGE_KEY = 'sys_student_daily_goals';
+
+const FLUENCY_QUOTES: readonly string[] = [
+  'Fluency comes from daily practice, not perfection.',
+  'Speak a little every day — confidence follows consistency.',
+  'Every sentence you try today makes tomorrow easier.',
+  'Progress beats hesitation. Start with one short drill.',
+  'Small daily habits build strong English speaking skills.',
+];
+
+interface DailyGoalsConfig {
+  speakingMinutes: number;
+  gamesTarget: number;
+}
+
+const DEFAULT_DAILY_GOALS: DailyGoalsConfig = {
+  speakingMinutes: 15,
+  gamesTarget: 5,
+};
 
 interface LiveQuizItem {
   id: string;
@@ -102,16 +133,6 @@ interface FeeReminderItem {
   feeStatus: 'Unpaid' | 'Partial';
   sentBy: string;
   sentAt: string;
-}
-
-function formatDuration(totalSeconds: number): string {
-  const s = Math.max(0, Math.round(totalSeconds || 0));
-  if (s === 0) return '0m';
-  if (s < 60) return `${s}s`;
-  const hrs = Math.floor(s / 3600);
-  const mins = Math.floor((s % 3600) / 60);
-  if (hrs === 0) return `${mins}m`;
-  return `${hrs}h ${mins}m`;
 }
 
 function parseFlexibleDate(iso?: string, label?: string, now = new Date()): Date | null {
@@ -207,6 +228,65 @@ export default function DashboardTab() {
   });
 
   const [shareCardOpen, setShareCardOpen] = useState(false);
+  const [greeting, setGreeting] = useState('Welcome back');
+  const [dailyQuote, setDailyQuote] = useState(FLUENCY_QUOTES[0]);
+  const [dailyGoals, setDailyGoals] = useState<DailyGoalsConfig>(DEFAULT_DAILY_GOALS);
+  const [goalsModalOpen, setGoalsModalOpen] = useState(false);
+  const [goalDraft, setGoalDraft] = useState<DailyGoalsConfig>(DEFAULT_DAILY_GOALS);
+
+  useEffect(() => {
+    const now = new Date();
+    const hour = now.getHours();
+    setGreeting(hour < 12 ? 'Good Morning' : hour < 17 ? 'Good Afternoon' : 'Good Evening');
+    const startOfYear = new Date(now.getFullYear(), 0, 0).getTime();
+    const dayOfYear = Math.max(0, Math.floor((now.getTime() - startOfYear) / 86_400_000));
+    setDailyQuote(FLUENCY_QUOTES[dayOfYear % FLUENCY_QUOTES.length]);
+
+    try {
+      const saved = window.localStorage.getItem(DAILY_GOALS_STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved) as Partial<DailyGoalsConfig>;
+        const speakingMinutes = Math.min(
+          120,
+          Math.max(5, Number(parsed.speakingMinutes) || DEFAULT_DAILY_GOALS.speakingMinutes)
+        );
+        const gamesTarget = Math.min(
+          20,
+          Math.max(1, Number(parsed.gamesTarget) || DEFAULT_DAILY_GOALS.gamesTarget)
+        );
+        setDailyGoals({ speakingMinutes, gamesTarget });
+        setGoalDraft({ speakingMinutes, gamesTarget });
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  const handleSaveGoals = (e: React.FormEvent) => {
+    e.preventDefault();
+    const next: DailyGoalsConfig = {
+      speakingMinutes: Math.min(120, Math.max(5, Math.round(Number(goalDraft.speakingMinutes) || 15))),
+      gamesTarget: Math.min(20, Math.max(1, Math.round(Number(goalDraft.gamesTarget) || 5))),
+    };
+    setDailyGoals(next);
+    setGoalDraft(next);
+    setGoalsModalOpen(false);
+    try {
+      window.localStorage.setItem(DAILY_GOALS_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // ignore storage errors
+    }
+  };
+
+  const scrollToHomeworkSection = () => {
+    const el = document.getElementById('student-homework-section');
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } else {
+      setActiveTab('materials');
+    }
+  };
+
   const [feeReminder, setFeeReminder] = useState<FeeReminderItem | null>(null);
   const [dismissedReminderIds, setDismissedReminderIds] = useState<string[]>(() => {
     if (typeof window === 'undefined') return [];
@@ -457,7 +537,6 @@ export default function DashboardTab() {
       }));
 
   const completedHomeworkCount = displayedHomeworks.filter((h) => Boolean(h.completed)).length;
-  const pendingHomeworkCount = displayedHomeworks.length - completedHomeworkCount;
 
   const handleToggleHomework = async (hw: LiveHomeworkItem) => {
     if (!hwLoaded) {
@@ -570,13 +649,6 @@ export default function DashboardTab() {
     return set;
   }, [studentActivity]);
 
-  const solvedAssignedQuizCount = useMemo(() => {
-    return liveQuizzes.filter((q) => {
-      const title = (q.title || '').trim().toLowerCase();
-      return title.length > 0 && attemptedQuizTitles.has(title);
-    }).length;
-  }, [liveQuizzes, attemptedQuizTitles]);
-
   const taskItems: BentoTaskListItem[] = useMemo(() => {
     const hwItems: BentoTaskListItem[] = displayedHomeworks.slice(0, 4).map((hw) => {
       const isComplete = Boolean(hw.completed);
@@ -619,19 +691,193 @@ export default function DashboardTab() {
   }, [displayedHomeworks, liveQuizzes, attemptedQuizTitles, hwLoaded, studentIdentityKey]);
 
   // Real radial breakdown counts & completion percentage
-  const totalAssignedTasks = displayedHomeworks.length + liveQuizzes.length;
-  const completedAssignedTasks = Math.min(
-    totalAssignedTasks,
-    completedHomeworkCount + solvedAssignedQuizCount
+  const gamesPlayedCount = studentActivity?.gamesPlayedCount || 0;
+  const todayMinutes = Math.max(0, Math.round((studentActivity?.todayTimeSeconds || 0) / 60));
+
+  const speakingGoalPct = Math.min(
+    100,
+    Math.round((todayMinutes / Math.max(1, dailyGoals.speakingMinutes)) * 100)
   );
-  const completionPct =
-    totalAssignedTasks > 0
-      ? Math.round((completedAssignedTasks / totalAssignedTasks) * 100)
+  const gamesGoalPct = Math.min(
+    100,
+    Math.round((gamesPlayedCount / Math.max(1, dailyGoals.gamesTarget)) * 100)
+  );
+  const homeworkGoalPct =
+    displayedHomeworks.length > 0
+      ? Math.min(100, Math.round((completedHomeworkCount / displayedHomeworks.length) * 100))
       : 0;
 
-  const gamesPlayedCount = studentActivity?.gamesPlayedCount || 0;
-  const quizzesSolvedCount = studentActivity?.quizzesSolvedCount || 0;
-  const combinedGamesAndQuizzes = gamesPlayedCount + liveQuizzes.length;
+  const activeGoalValues = [
+    speakingGoalPct,
+    gamesGoalPct,
+    clampedAttendance,
+    ...(displayedHomeworks.length > 0 ? [homeworkGoalPct] : []),
+  ];
+  const todayProgressPct =
+    activeGoalValues.length > 0
+      ? Math.round(activeGoalValues.reduce((sum, v) => sum + v, 0) / activeGoalValues.length)
+      : 0;
+
+  const progressStatus = useMemo(() => {
+    if (todayProgressPct >= 80) {
+      return {
+        title: 'Goal almost complete!',
+        subtitle: `Great momentum at Level ${displayLevel} • ${displayStreak}d streak.`,
+      };
+    }
+    if (todayProgressPct >= 40) {
+      return {
+        title: "You're on track!",
+        subtitle: `Keep going to hit your ${dailyGoals.speakingMinutes} min daily study target.`,
+      };
+    }
+    return {
+      title: 'Ready to start today?',
+      subtitle: 'Complete 1 quick speaking drill or game to build momentum.',
+    };
+  }, [todayProgressPct, displayLevel, displayStreak, dailyGoals.speakingMinutes]);
+
+  const recommendedGame = useMemo(() => {
+    const levelPrefix = (displayCefr || '').trim().slice(0, 2).toUpperCase();
+    return (
+      GAMES_CATALOG.find(
+        (g) => levelPrefix && g.cefrLevel.toUpperCase().startsWith(levelPrefix)
+      ) || GAMES_CATALOG[0]
+    );
+  }, [displayCefr]);
+
+  const recommendedMaterial = useMemo(() => {
+    const levelPrefix = (displayCefr || '').trim().slice(0, 2).toUpperCase();
+    return (
+      STUDY_MATERIALS.find(
+        (m) => levelPrefix && m.level.toUpperCase().includes(levelPrefix)
+      ) || STUDY_MATERIALS[0]
+    );
+  }, [displayCefr]);
+
+  const quickActions: CalmlyQuickActionItem[] = useMemo(() => {
+    const items: CalmlyQuickActionItem[] = [];
+
+    if (canOpenSpeaking) {
+      items.push({
+        id: 'qa-speaking',
+        label: 'Speaking Lab',
+        tone: 'sage',
+        icon: <Mic className="h-4 w-4" />,
+        onClick: () => setActiveTab('speaking'),
+      });
+    } else {
+      items.push({
+        id: 'qa-leaderboard',
+        label: 'Leaderboard',
+        tone: 'sage',
+        icon: <Trophy className="h-4 w-4" />,
+        onClick: () => setActiveTab('leaderboard'),
+      });
+    }
+
+    if (canOpenGames) {
+      items.push({
+        id: 'qa-games',
+        label: '200+ Games',
+        tone: 'peach',
+        icon: <Gamepad2 className="h-4 w-4" />,
+        onClick: () => setActiveTab('games'),
+      });
+    } else if (canOpenOnlineClasses) {
+      items.push({
+        id: 'qa-live',
+        label: 'Live Classes',
+        tone: 'peach',
+        icon: <Video className="h-4 w-4" />,
+        onClick: () => setActiveTab('online-classes'),
+      });
+    }
+
+    if (brand.features.recordedLectures) {
+      items.push({
+        id: 'qa-recorded',
+        label: 'Recorded Classes',
+        tone: 'sky',
+        icon: <PlayCircle className="h-4 w-4" />,
+        onClick: () => setActiveTab('recorded-classes'),
+      });
+    } else if (canOpenOnlineClasses) {
+      items.push({
+        id: 'qa-live-alt',
+        label: 'Live Classes',
+        tone: 'sky',
+        icon: <Video className="h-4 w-4" />,
+        onClick: () => setActiveTab('online-classes'),
+      });
+    } else {
+      items.push({
+        id: 'qa-leaderboard-alt',
+        label: 'Leaderboard',
+        tone: 'sky',
+        icon: <Trophy className="h-4 w-4" />,
+        onClick: () => setActiveTab('leaderboard'),
+      });
+    }
+
+    items.push({
+      id: 'qa-library',
+      label: 'Study Library',
+      tone: 'lavender',
+      icon: <BookOpen className="h-4 w-4" />,
+      onClick: () => setActiveTab('materials'),
+    });
+
+    return items.slice(0, 4);
+  }, [canOpenSpeaking, canOpenGames, canOpenOnlineClasses, brand.features.recordedLectures, setActiveTab]);
+
+  const upcomingTimelineItems: CalmlyUpcomingItem[] = useMemo(() => {
+    const items: CalmlyUpcomingItem[] = [];
+
+    for (const cls of upcomingClasses.slice(0, 2)) {
+      const startDate = new Date(cls.startTime);
+      const timeLabel = Number.isNaN(startDate.getTime())
+        ? cls.status === 'live'
+          ? 'LIVE NOW'
+          : 'Scheduled'
+        : startDate.toLocaleTimeString('en-IN', {
+            hour: 'numeric',
+            minute: '2-digit',
+          });
+      items.push({
+        id: `up-cls-${cls.id}`,
+        time: timeLabel,
+        title: cls.title,
+        dotColor: cls.status === 'live' ? '#ef4444' : '#10b981',
+        onClick: () => setActiveTab('online-classes'),
+      });
+    }
+
+    for (const hw of displayedHomeworks.filter((h) => !h.completed).slice(0, 2)) {
+      items.push({
+        id: `up-hw-${hw.id}`,
+        time: hw.dueDate ? `Due ${hw.dueDate}` : 'Homework',
+        title: hw.title,
+        dotColor: '#0ea5e9',
+        onClick: scrollToHomeworkSection,
+      });
+    }
+
+    if (items.length < 4) {
+      for (const quiz of liveQuizzes.slice(0, 4 - items.length)) {
+        items.push({
+          id: `up-quiz-${quiz.id}`,
+          time: quiz.dueDate ? `Due ${quiz.dueDate}` : 'Batch Quiz',
+          title: quiz.title || 'Practice Quiz',
+          dotColor: '#f59e0b',
+          onClick: () => setActiveTab('materials'),
+        });
+      }
+    }
+
+    return items.slice(0, 4);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [upcomingClasses, displayedHomeworks, liveQuizzes, setActiveTab]);
 
   const communityItems: BentoCommunityItem[] = useMemo(() => {
     const items: BentoCommunityItem[] = [];
@@ -739,48 +985,30 @@ export default function DashboardTab() {
         </div>
       )}
 
-      {/* 1. TOP ACTION HEADER */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+      {/* 1. GREETING HEADER */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0 space-y-1">
           <h1
-            className="truncate text-2xl sm:text-3xl font-extrabold tracking-tight"
+            className="flex items-center gap-2 text-2xl sm:text-3xl font-extrabold tracking-tight"
             style={{ color: 'var(--fernly-text)' }}
           >
-            Welcome back, {firstName}
+            <span className="truncate">
+              {greeting}, {firstName}
+            </span>
+            <Sun
+              className="h-6 w-6 shrink-0 text-amber-500"
+              aria-hidden="true"
+            />
           </h1>
           <p
             className="truncate text-xs sm:text-sm font-medium"
             style={{ color: 'var(--fernly-text-muted)' }}
           >
-            {displayBatch} &bull; CEFR {displayCefr} &bull; {brand.name}
+            Keep up your daily English fluency streak &bull; {displayBatch} &bull; CEFR {displayCefr} &bull; {brand.name}
           </p>
         </div>
 
-        <div className="grid w-full grid-cols-2 items-center gap-2.5 sm:flex sm:w-auto sm:shrink-0">
-          <button
-            type="button"
-            onClick={handlePrimaryCta}
-            className="inline-flex w-full items-center justify-center gap-2 rounded-full px-4 sm:px-5 py-2.5 text-xs sm:text-sm font-semibold text-white shadow-sm transition-opacity hover:opacity-95 cursor-pointer sm:w-auto whitespace-nowrap"
-            style={{ backgroundColor: 'var(--fernly-accent)' }}
-          >
-            {canOpenSpeaking ? (
-              <>
-                <Mic className="h-4 w-4 shrink-0" />
-                <span>Start Speaking Lab</span>
-              </>
-            ) : canOpenGames ? (
-              <>
-                <Gamepad2 className="h-4 w-4 shrink-0" />
-                <span>Open Games</span>
-              </>
-            ) : (
-              <>
-                <BookOpen className="h-4 w-4 shrink-0" />
-                <span>Study Library</span>
-              </>
-            )}
-          </button>
-
+        <div className="flex w-full items-center gap-2.5 sm:w-auto sm:shrink-0">
           <button
             type="button"
             onClick={() => setShareCardOpen(true)}
@@ -868,67 +1096,210 @@ export default function DashboardTab() {
         </div>
       )}
 
-      {/* 2. 4-COLUMN RESPONSIVE KPI STRIP */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <BentoKpiCard
-          icon={<Trophy className="h-5 w-5" />}
-          value={Number(displayXp || 0).toLocaleString()}
-          label="Total XP & Level"
-          accentBadge={`CEFR ${displayCefr}`}
-          trend={{
-            text: `Level ${displayLevel} • ${displayStreak}d streak`,
-            direction: displayStreak > 0 ? 'up' : 'neutral',
-          }}
-          onViewDetails={() => setActiveTab('leaderboard')}
-        />
+      {/* 2. TOP 65 / 35 CALMLY OVERVIEW */}
+      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
+        {/* LEFT COLUMN (65%) */}
+        <div className="min-w-0 space-y-5 lg:col-span-8">
+          <CalmlyHeroBanner
+            eyebrow={canOpenSpeaking ? "TODAY'S SPEAKING GOAL" : "TODAY'S STUDY GOAL"}
+            headline={
+              canOpenSpeaking
+                ? `${dailyGoals.speakingMinutes} minutes of daily speaking builds unstoppable confidence.`
+                : `${dailyGoals.speakingMinutes} minutes of daily practice builds unstoppable confidence.`
+            }
+            ctaLabel={
+              canOpenSpeaking
+                ? 'Start Speaking Lab'
+                : canOpenGames
+                  ? 'Open 200+ Games'
+                  : 'Open Study Library'
+            }
+            accentNote={`${Number(displayXp || 0).toLocaleString()} XP • ${displayStreak}d streak`}
+            onCtaClick={handlePrimaryCta}
+          />
 
-        <BentoKpiCard
-          icon={<CalendarCheck className="h-5 w-5" />}
-          value={`${clampedAttendance}%`}
-          label="Attendance Rate"
-          trend={{
-            text:
-              clampedAttendance >= 75
-                ? 'On track this batch'
-                : clampedAttendance > 0
-                  ? 'Needs regular attendance'
-                  : 'No attendance logged yet',
-            direction: clampedAttendance >= 75 ? 'up' : clampedAttendance > 0 ? 'down' : 'neutral',
-          }}
-          onViewDetails={() =>
-            setActiveTab(canOpenOnlineClasses ? 'online-classes' : 'profile')
-          }
-        />
+          {/* Your Daily Study Goals */}
+          <section className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h2
+                className="text-base sm:text-lg font-bold tracking-tight"
+                style={{ color: 'var(--fernly-text)' }}
+              >
+                Your Daily Study Goals
+              </h2>
+              <button
+                type="button"
+                onClick={() => {
+                  setGoalDraft(dailyGoals);
+                  setGoalsModalOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 text-xs font-semibold transition-opacity hover:opacity-75 cursor-pointer whitespace-nowrap"
+                style={{ color: 'var(--fernly-text-muted)' }}
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5" />
+                <span>Edit Goals</span>
+              </button>
+            </div>
 
-        <BentoKpiCard
-          icon={<Clock className="h-5 w-5" />}
-          value={formatDuration(studentActivity?.totalTimeSeconds || 0)}
-          label="Practice Time"
-          trend={{
-            text: `Today: ${formatDuration(studentActivity?.todayTimeSeconds || 0)} active`,
-            direction: (studentActivity?.todayTimeSeconds || 0) > 0 ? 'up' : 'neutral',
-          }}
-          onViewDetails={() =>
-            setActiveTab(canOpenSpeaking ? 'speaking' : canOpenGames ? 'games' : 'materials')
-          }
-        />
+            <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+              <CalmlyGoalCard
+                tone="sage"
+                icon={<Mic className="h-4 w-4" />}
+                value={`${todayMinutes} min`}
+                label="Speaking"
+                percentage={speakingGoalPct}
+                onClick={() =>
+                  setActiveTab(canOpenSpeaking ? 'speaking' : 'materials')
+                }
+              />
+              <CalmlyGoalCard
+                tone="sky"
+                icon={<Gamepad2 className="h-4 w-4" />}
+                value={`${gamesPlayedCount} / ${dailyGoals.gamesTarget}`}
+                label="Games Played"
+                percentage={gamesGoalPct}
+                onClick={() =>
+                  setActiveTab(canOpenGames ? 'games' : 'materials')
+                }
+              />
+              <CalmlyGoalCard
+                tone="peach"
+                icon={<CalendarCheck className="h-4 w-4" />}
+                value={`${clampedAttendance}%`}
+                label="Attendance"
+                percentage={clampedAttendance}
+                onClick={() =>
+                  setActiveTab(canOpenOnlineClasses ? 'online-classes' : 'profile')
+                }
+              />
+              <CalmlyGoalCard
+                tone="lavender"
+                icon={<FileText className="h-4 w-4" />}
+                value={`${completedHomeworkCount} / ${displayedHomeworks.length}`}
+                label="Homework"
+                percentage={homeworkGoalPct}
+                onClick={scrollToHomeworkSection}
+              />
+            </div>
+          </section>
 
-        <BentoKpiCard
-          icon={<Gamepad2 className="h-5 w-5" />}
-          value={combinedGamesAndQuizzes.toLocaleString()}
-          label="Games & Quizzes"
-          trend={{
-            text:
-              quizzesSolvedCount > 0
-                ? `${gamesPlayedCount} games • ${quizzesSolvedCount} quizzes solved`
-                : `${gamesPlayedCount} games • ${liveQuizzes.length} batch quizzes`,
-            direction: gamesPlayedCount + quizzesSolvedCount > 0 ? 'up' : 'neutral',
-          }}
-          onViewDetails={() => setActiveTab(canOpenGames ? 'games' : 'materials')}
-        />
+          {/* Recommended for You */}
+          <section className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h2
+                className="text-base sm:text-lg font-bold tracking-tight"
+                style={{ color: 'var(--fernly-text)' }}
+              >
+                Recommended for You
+              </h2>
+              <button
+                type="button"
+                onClick={() => setActiveTab(canOpenGames ? 'games' : 'materials')}
+                className="text-xs font-semibold transition-opacity hover:opacity-75 cursor-pointer whitespace-nowrap"
+                style={{ color: 'var(--fernly-text-muted)' }}
+              >
+                See All
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
+              {brand.features.recordedLectures ? (
+                <CalmlyRecommendedCard
+                  title="Recorded Class Catch-Up"
+                  subtitle="Rewatch past batch sessions"
+                  imageSrc="/marketing/images/module_video_live.jpg"
+                  imageAlt="Recorded video class session"
+                  actionKind="play"
+                  badge="Catch-Up"
+                  onClick={() => setActiveTab('recorded-classes')}
+                />
+              ) : canOpenOnlineClasses ? (
+                <CalmlyRecommendedCard
+                  title="Live Online Classes"
+                  subtitle="Join scheduled batch sessions"
+                  imageSrc="/marketing/images/module_video_live.jpg"
+                  imageAlt="Live online classroom session"
+                  actionKind="play"
+                  badge="Live"
+                  onClick={() => setActiveTab('online-classes')}
+                />
+              ) : (
+                <CalmlyRecommendedCard
+                  title="Daily Fluency Practice"
+                  subtitle={`${dailyGoals.speakingMinutes} min • Build confidence`}
+                  imageSrc="/marketing/images/module_video_live.jpg"
+                  imageAlt="Daily speaking fluency practice"
+                  actionKind="play"
+                  onClick={handlePrimaryCta}
+                />
+              )}
+
+              {canOpenGames && recommendedGame ? (
+                <CalmlyRecommendedCard
+                  title={recommendedGame.title}
+                  subtitle={`${recommendedGame.questionsCount} Qs • +${recommendedGame.xpReward} XP`}
+                  imageSrc="/marketing/images/room_student_portal.jpg"
+                  imageAlt={recommendedGame.title}
+                  actionKind="arrow"
+                  badge={recommendedGame.category}
+                  onClick={() => setActiveTab('games')}
+                />
+              ) : (
+                <CalmlyRecommendedCard
+                  title="Leaderboard & Streaks"
+                  subtitle={`Level ${displayLevel} • ${Number(displayXp || 0).toLocaleString()} XP`}
+                  imageSrc="/marketing/images/room_student_portal.jpg"
+                  imageAlt="Student leaderboard and streaks"
+                  actionKind="arrow"
+                  onClick={() => setActiveTab('leaderboard')}
+                />
+              )}
+
+              <CalmlyRecommendedCard
+                title={recommendedMaterial?.title || 'Study Library'}
+                subtitle={`PDF • ${recommendedMaterial?.level || displayCefr}`}
+                imageSrc="/marketing/images/step_04_student_portal.jpg"
+                imageAlt={recommendedMaterial?.title || 'Study library sheet'}
+                actionKind="arrow"
+                badge="PDF"
+                onClick={() => setActiveTab('materials')}
+              />
+            </div>
+          </section>
+        </div>
+
+        {/* RIGHT COLUMN (35%) */}
+        <div className="min-w-0 space-y-5 lg:col-span-4">
+          <CalmlyProgressRingCard
+            title="Today's Progress"
+            percentage={todayProgressPct}
+            statusTitle={progressStatus.title}
+            statusSubtitle={progressStatus.subtitle}
+            viewDetailsLabel="View Details"
+            onViewDetails={() => setActiveTab('leaderboard')}
+          />
+
+          <CalmlyQuickActionsCard
+            title="Quick Actions"
+            seeAllLabel="See All"
+            onSeeAll={() => setActiveTab(canOpenGames ? 'games' : 'materials')}
+            items={quickActions}
+          />
+
+          <CalmlyUpcomingQuoteCard
+            title="Upcoming"
+            viewAllLabel="View All"
+            onViewAll={() =>
+              setActiveTab(canOpenOnlineClasses ? 'online-classes' : 'materials')
+            }
+            items={upcomingTimelineItems}
+            emptyMessage="No classes or deadlines due right now. Try a quick practice drill!"
+            quote={dailyQuote}
+          />
+        </div>
       </div>
 
-      {/* 3. MIDDLE BENTO ROW (7 / 5) */}
+      {/* 3. HYBRID ANALYTICS & HOMEWORK SECTION (PRESERVED) */}
       <div className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-12">
         <div className="min-w-0 lg:col-span-7">
           <BentoBarChartCard
@@ -944,7 +1315,7 @@ export default function DashboardTab() {
           />
         </div>
 
-        <div className="min-w-0 lg:col-span-5">
+        <div id="student-homework-section" className="min-w-0 scroll-mt-24 lg:col-span-5">
           <BentoTaskListCard
             title="Homework & Quizzes"
             actionLabel="View All"
@@ -955,47 +1326,8 @@ export default function DashboardTab() {
         </div>
       </div>
 
-      {/* 4. BOTTOM BENTO ROW (8 / 4) */}
-      <div className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-12">
-        <div className="min-w-0 lg:col-span-8">
-          <BentoRadialGaugeCard
-            title="Learning & Assignment Breakdown"
-            subtitle={
-              totalAssignedTasks > 0
-                ? `${completedAssignedTasks} of ${totalAssignedTasks} assigned tasks completed`
-                : 'Live counts across homework, quizzes & speaking drills'
-            }
-            percentage={completionPct}
-            centerLabel="Completed"
-            items={[
-              {
-                label: 'Completed Homework',
-                count: completedHomeworkCount,
-                color: '#10b981',
-              },
-              {
-                label: 'Pending Homework',
-                count: pendingHomeworkCount,
-                color: '#f59e0b',
-              },
-              {
-                label: 'Batch Quizzes',
-                count: liveQuizzes.length,
-                color: '#0ea5e9',
-              },
-              {
-                label: 'Speaking Sessions',
-                count: speakingHistory.length,
-                color: 'var(--fernly-accent)',
-              },
-            ]}
-          />
-        </div>
-
-        <div className="min-w-0 lg:col-span-4">
-          <BentoCommunityCard title="Center & Resources" items={communityItems} />
-        </div>
-      </div>
+      {/* 4. CENTER & RESOURCES */}
+      <BentoCommunityCard title="Center & Resources" items={communityItems} />
 
       {/* Live / Upcoming Online Classes (shown only when scheduled) */}
       {canOpenOnlineClasses && upcomingClasses.length > 0 && (
@@ -1101,6 +1433,111 @@ export default function DashboardTab() {
 
       {/* Google Business Card (only when configured for active center) */}
       {hasGoogleBusinessWidget && <GoogleBusinessCard variant="full" />}
+
+      {/* Edit Daily Goals Modal */}
+      {goalsModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-[2px]"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="edit-daily-goals-title"
+          onClick={() => setGoalsModalOpen(false)}
+        >
+          <form
+            onSubmit={handleSaveGoals}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm space-y-4 rounded-3xl border p-5 shadow-xl"
+            style={{
+              backgroundColor: 'var(--fernly-surface)',
+              borderColor: 'var(--fernly-border)',
+              color: 'var(--fernly-text)',
+            }}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h2 id="edit-daily-goals-title" className="text-base font-bold">
+                Edit Daily Study Goals
+              </h2>
+              <button
+                type="button"
+                onClick={() => setGoalsModalOpen(false)}
+                aria-label="Close goal editor"
+                className="flex h-8 w-8 items-center justify-center rounded-full border cursor-pointer hover:opacity-80"
+                style={{ borderColor: 'var(--fernly-border)' }}
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              <label className="block space-y-1">
+                <span className="text-xs font-semibold" style={{ color: 'var(--fernly-text-muted)' }}>
+                  Daily Speaking / Study Target (minutes)
+                </span>
+                <input
+                  type="number"
+                  min={5}
+                  max={120}
+                  value={goalDraft.speakingMinutes}
+                  onChange={(e) =>
+                    setGoalDraft((prev) => ({
+                      ...prev,
+                      speakingMinutes: Number(e.target.value),
+                    }))
+                  }
+                  className="w-full rounded-xl border px-3 py-2 text-sm font-semibold tabular-nums"
+                  style={{
+                    backgroundColor: 'var(--fernly-canvas)',
+                    borderColor: 'var(--fernly-border)',
+                    color: 'var(--fernly-text)',
+                  }}
+                />
+              </label>
+
+              <label className="block space-y-1">
+                <span className="text-xs font-semibold" style={{ color: 'var(--fernly-text-muted)' }}>
+                  Daily Games Target
+                </span>
+                <input
+                  type="number"
+                  min={1}
+                  max={20}
+                  value={goalDraft.gamesTarget}
+                  onChange={(e) =>
+                    setGoalDraft((prev) => ({
+                      ...prev,
+                      gamesTarget: Number(e.target.value),
+                    }))
+                  }
+                  className="w-full rounded-xl border px-3 py-2 text-sm font-semibold tabular-nums"
+                  style={{
+                    backgroundColor: 'var(--fernly-canvas)',
+                    borderColor: 'var(--fernly-border)',
+                    color: 'var(--fernly-text)',
+                  }}
+                />
+              </label>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setGoalsModalOpen(false)}
+                className="rounded-full border px-4 py-2 text-xs font-semibold cursor-pointer hover:opacity-80"
+                style={{ borderColor: 'var(--fernly-border)' }}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="rounded-full px-4 py-2 text-xs font-bold text-white cursor-pointer hover:opacity-95"
+                style={{ backgroundColor: 'var(--fernly-accent)' }}
+              >
+                Save Goals
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       <ShareAchievementModal
         isOpen={shareCardOpen}
