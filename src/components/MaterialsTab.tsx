@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import { STUDY_MATERIALS, StudyMaterial } from '@/lib/materialsData';
 import { useAppStore } from '@/lib/store';
@@ -61,6 +62,16 @@ export default function MaterialsTab() {
       else if (isUploadModalOpen) setIsUploadModalOpen(false);
     }
   );
+
+  // Lock background page scroll while any PDF modal is open
+  useEffect(() => {
+    if (!viewingMaterial && !replacingMaterial && !isUploadModalOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [viewingMaterial, replacingMaterial, isUploadModalOpen]);
   const [modalFile, setModalFile] = useState<File | null>(null);
   const [modalTitle, setModalTitle] = useState('');
   const [modalLevel, setModalLevel] = useState('A1-A2');
@@ -492,150 +503,196 @@ export default function MaterialsTab() {
         ))}
       </div>
 
-      {/* 3. In-Browser PDF Preview Modal */}
-      {viewingMaterial && (
-        <div
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setViewingMaterial(null);
-          }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4 animate-fade-in"
-        >
-          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-5xl h-[90vh] flex flex-col overflow-hidden">
-            <div className="bg-[#1a2b6b] text-white p-4 flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <FileText className="w-5 h-5 text-pink-400" />
-                <span className="font-bold text-sm line-clamp-1">{viewingMaterial.title}</span>
-              </div>
-              <div className="flex items-center gap-2">
-                {isSignedIn && (
-                  <>
-                    <a
-                      href={getPdfUrl(viewingMaterial.filePath, viewingMaterial.fileName, false)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="px-3 py-1 bg-white/10 hover:bg-white/20 text-indigo-100 rounded-lg text-xs font-bold flex items-center gap-1 transition-colors"
-                      title="Open in Full Browser Tab"
-                    >
-                      <ExternalLink className="w-3.5 h-3.5" />
-                      <span>Open in Tab</span>
-                    </a>
-
-                    <a
-                      href={getPdfUrl(viewingMaterial.filePath, viewingMaterial.fileName, true)}
-                      download={viewingMaterial.fileName}
-                      className="px-3 py-1 bg-pink-600 hover:bg-pink-700 text-white rounded-lg text-xs font-bold flex items-center gap-1 shadow-sm transition-colors"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                      <span>Download</span>
-                    </a>
-                  </>
-                )}
-
-                {isStaff && (
-                  <>
-                    <button
-                      onClick={() => openReplaceModal(viewingMaterial)}
-                      className="px-3 py-1 bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 rounded-lg text-xs font-bold flex items-center gap-1 transition-colors"
-                      title="Replace this PDF"
-                    >
-                      <RefreshCw className="w-3.5 h-3.5" />
-                      <span>Replace</span>
-                    </button>
-                    <button
-                      onClick={() => handleDeleteMaterial(viewingMaterial.id, viewingMaterial.title)}
-                      disabled={deletingId === viewingMaterial.id}
-                      className="px-3 py-1 bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 rounded-lg text-xs font-bold flex items-center gap-1 transition-colors disabled:opacity-50"
-                      title="Delete this PDF"
-                    >
-                      {deletingId === viewingMaterial.id ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      ) : (
-                        <Trash2 className="w-3.5 h-3.5" />
-                      )}
-                      <span>Delete</span>
-                    </button>
-                  </>
-                )}
-
-                <button
-                  onClick={() => setViewingMaterial(null)}
-                  className="p-1 hover:bg-white/10 rounded-lg text-gray-300 ml-2"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-            </div>
-
-            <div className="flex-1 w-full bg-slate-900 relative flex flex-col">
-              {!isSignedIn ? (
-                <div className="flex-1 flex items-center justify-center p-6 sm:p-10 bg-gradient-to-br from-slate-900 via-[#0f1f18] to-slate-900">
-                  <div className="max-w-md w-full bg-white rounded-3xl p-6 sm:p-8 text-center shadow-2xl border border-slate-200 space-y-5">
-                    <div className="w-14 h-14 rounded-2xl bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center justify-center mx-auto">
-                      <Lock className="w-7 h-7" />
-                    </div>
-
-                    <div className="space-y-2">
-                      <h3 className="text-lg sm:text-xl font-extrabold text-slate-900">
-                        Sign in to preview &amp; download this PDF
-                      </h3>
-                      <div className="inline-flex flex-wrap items-center justify-center gap-1.5 px-3 py-1 rounded-full bg-slate-100 text-slate-700 text-xs font-semibold">
-                        <span className="max-w-[200px] truncate">{viewingMaterial.title}</span>
-                        <span>&bull;</span>
-                        <span>{viewingMaterial.level}</span>
-                        <span>&bull;</span>
-                        <span>{viewingMaterial.category}</span>
-                      </div>
-                      <p className="text-xs sm:text-sm text-slate-600 leading-relaxed pt-1">
-                        Study Library PDFs and worksheets are exclusively available to signed-in {brand.name} students, teachers, and parents.
-                      </p>
-                    </div>
-
-                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-2.5 pt-1">
-                      <Link
-                        href="/auth/student/login"
-                        className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white text-xs sm:text-sm font-bold shadow-sm transition-colors"
-                      >
-                        <LogIn className="w-4 h-4" />
-                        <span>Student Login</span>
-                      </Link>
-                      <Link
-                        href="/auth"
-                        className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs sm:text-sm font-bold transition-colors"
-                      >
-                        <span>All Portals (Teacher / Parent / Admin)</span>
-                      </Link>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => setViewingMaterial(null)}
-                      className="text-xs font-semibold text-slate-500 hover:text-slate-700 transition-colors"
-                    >
-                      Maybe Later
-                    </button>
-                  </div>
+      {/* 3. In-Browser PDF Preview Modal (portaled above shell header & sidebar) */}
+      {typeof document !== 'undefined' &&
+        viewingMaterial &&
+        createPortal(
+          <div
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setViewingMaterial(null);
+            }}
+            className="fixed inset-0 z-[120] flex items-center justify-center bg-black/75 backdrop-blur-sm p-3 sm:p-6 animate-fade-in"
+            role="dialog"
+            aria-modal="true"
+            aria-label={viewingMaterial.title.replace(/_/g, ' ')}
+          >
+            <div
+              className="rounded-2xl shadow-2xl border w-full max-w-6xl h-[92vh] flex flex-col overflow-hidden"
+              style={{
+                backgroundColor: 'var(--fernly-surface)',
+                borderColor: 'var(--fernly-border)',
+              }}
+            >
+              <div
+                className="px-4 py-3 border-b flex items-center justify-between gap-3"
+                style={{
+                  backgroundColor: 'var(--fernly-surface)',
+                  borderColor: 'var(--fernly-border)',
+                  color: 'var(--fernly-text)',
+                }}
+              >
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <span
+                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl"
+                    style={{
+                      backgroundColor: 'var(--fernly-accent-soft)',
+                      color: 'var(--fernly-accent-text)',
+                    }}
+                  >
+                    <FileText className="w-4 h-4" />
+                  </span>
+                  <span className="font-bold text-sm truncate">
+                    {viewingMaterial.title.replace(/_/g, ' ')}
+                  </span>
                 </div>
-              ) : (
-                <iframe
-                  src={getPdfUrl(viewingMaterial.filePath, viewingMaterial.fileName, false)}
-                  title={viewingMaterial.title}
-                  referrerPolicy="no-referrer"
-                  className="w-full h-full border-0 flex-1"
-                />
-              )}
+                <div className="flex shrink-0 items-center gap-2">
+                  {isSignedIn && (
+                    <>
+                      <a
+                        href={getPdfUrl(viewingMaterial.filePath, viewingMaterial.fileName, false)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-3 py-1.5 rounded-lg border text-xs font-bold flex items-center gap-1 transition-opacity hover:opacity-80 whitespace-nowrap"
+                        style={{
+                          backgroundColor: 'var(--fernly-canvas)',
+                          borderColor: 'var(--fernly-border)',
+                          color: 'var(--fernly-text)',
+                        }}
+                        title="Open in Full Browser Tab"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        <span className="hidden sm:inline">Open in Tab</span>
+                      </a>
+
+                      <a
+                        href={getPdfUrl(viewingMaterial.filePath, viewingMaterial.fileName, true)}
+                        download={viewingMaterial.fileName}
+                        className="px-3 py-1.5 text-white rounded-lg text-xs font-bold flex items-center gap-1 shadow-sm transition-opacity hover:opacity-95 whitespace-nowrap"
+                        style={{ backgroundColor: 'var(--fernly-accent)' }}
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span className="hidden sm:inline">Download</span>
+                      </a>
+                    </>
+                  )}
+
+                  {isStaff && (
+                    <>
+                      <button
+                        onClick={() => openReplaceModal(viewingMaterial)}
+                        className="px-3 py-1.5 bg-amber-500/15 hover:bg-amber-500/25 text-amber-700 dark:text-amber-300 rounded-lg text-xs font-bold flex items-center gap-1 transition-colors cursor-pointer"
+                        title="Replace this PDF"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" />
+                        <span className="hidden sm:inline">Replace</span>
+                      </button>
+                      <button
+                        onClick={() => handleDeleteMaterial(viewingMaterial.id, viewingMaterial.title)}
+                        disabled={deletingId === viewingMaterial.id}
+                        className="px-3 py-1.5 bg-rose-500/15 hover:bg-rose-500/25 text-rose-700 dark:text-rose-300 rounded-lg text-xs font-bold flex items-center gap-1 transition-colors disabled:opacity-50 cursor-pointer"
+                        title="Delete this PDF"
+                      >
+                        {deletingId === viewingMaterial.id ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Trash2 className="w-3.5 h-3.5" />
+                        )}
+                        <span className="hidden sm:inline">Delete</span>
+                      </button>
+                    </>
+                  )}
+
+                  <button
+                    onClick={() => setViewingMaterial(null)}
+                    aria-label="Close PDF preview"
+                    className="p-1.5 rounded-lg border transition-opacity hover:opacity-80 cursor-pointer ml-1"
+                    style={{
+                      borderColor: 'var(--fernly-border)',
+                      color: 'var(--fernly-text-muted)',
+                    }}
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex-1 w-full bg-slate-900 relative flex flex-col min-h-0">
+                {!isSignedIn ? (
+                  <div className="flex-1 flex items-center justify-center p-6 sm:p-10 bg-gradient-to-br from-slate-900 via-[#0f1f18] to-slate-900">
+                    <div className="max-w-md w-full bg-white rounded-3xl p-6 sm:p-8 text-center shadow-2xl border border-slate-200 space-y-5">
+                      <div className="w-14 h-14 rounded-2xl bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center justify-center mx-auto">
+                        <Lock className="w-7 h-7" />
+                      </div>
+
+                      <div className="space-y-2">
+                        <h3 className="text-lg sm:text-xl font-extrabold text-slate-900">
+                          Sign in to preview &amp; download this PDF
+                        </h3>
+                        <div className="inline-flex flex-wrap items-center justify-center gap-1.5 px-3 py-1 rounded-full bg-slate-100 text-slate-700 text-xs font-semibold">
+                          <span className="max-w-[200px] truncate">{viewingMaterial.title.replace(/_/g, ' ')}</span>
+                          <span>&bull;</span>
+                          <span>{viewingMaterial.level}</span>
+                          <span>&bull;</span>
+                          <span>{viewingMaterial.category}</span>
+                        </div>
+                        <p className="text-xs sm:text-sm text-slate-600 leading-relaxed pt-1">
+                          Study Library PDFs and worksheets are exclusively available to signed-in {brand.name} students, teachers, and parents.
+                        </p>
+                      </div>
+
+                      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-2.5 pt-1">
+                        <Link
+                          href="/auth/student/login"
+                          className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white text-xs sm:text-sm font-bold shadow-sm transition-colors"
+                        >
+                          <LogIn className="w-4 h-4" />
+                          <span>Student Login</span>
+                        </Link>
+                        <Link
+                          href="/auth"
+                          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs sm:text-sm font-bold transition-colors"
+                        >
+                          <span>All Portals (Teacher / Parent / Admin)</span>
+                        </Link>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => setViewingMaterial(null)}
+                        className="text-xs font-semibold text-slate-500 hover:text-slate-700 transition-colors"
+                      >
+                        Maybe Later
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <iframe
+                    src={(() => {
+                      const base = getPdfUrl(viewingMaterial.filePath, viewingMaterial.fileName, false);
+                      return base.includes('#') ? base : `${base}#view=FitH&navpanes=0`;
+                    })()}
+                    title={viewingMaterial.title.replace(/_/g, ' ')}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full border-0 flex-1 bg-white"
+                  />
+                )}
+              </div>
             </div>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
 
       {/* 4. Upload PDF Modal (Faculty / Admin only) */}
-      {isStaff && isUploadModalOpen && (
-        <div
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setIsUploadModalOpen(false);
-          }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4 animate-fade-in"
-        >
+      {typeof document !== 'undefined' &&
+        isStaff &&
+        isUploadModalOpen &&
+        createPortal(
+          <div
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setIsUploadModalOpen(false);
+            }}
+            className="fixed inset-0 z-[120] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4 animate-fade-in"
+          >
           <div className="bg-white rounded-3xl shadow-2xl w-full max-w-lg p-6 sm:p-8 space-y-5">
             <div className="flex items-center justify-between border-b border-gray-100 pb-3">
               <div className="flex items-center gap-2">
@@ -772,16 +829,19 @@ export default function MaterialsTab() {
               </div>
             </form>
           </div>
-        </div>
-      )}
+        </div>,
+          document.body
+        )}
       {/* 5. Replace PDF Material Modal */}
-      {replacingMaterial && (
-        <div
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setReplacingMaterial(null);
-          }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4 animate-fade-in"
-        >
+      {typeof document !== 'undefined' &&
+        replacingMaterial &&
+        createPortal(
+          <div
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setReplacingMaterial(null);
+            }}
+            className="fixed inset-0 z-[120] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4 animate-fade-in"
+          >
           <div className="bg-white rounded-3xl shadow-2xl w-full max-w-lg p-6 sm:p-8 space-y-6">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2.5">
@@ -934,8 +994,9 @@ export default function MaterialsTab() {
               </div>
             </form>
           </div>
-        </div>
-      )}
+        </div>,
+          document.body
+        )}
     </div>
   );
 }
