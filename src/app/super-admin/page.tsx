@@ -131,6 +131,7 @@ const DEFAULT_FEATURE_FLAGS: PlanFeatureDefaults = {
   ai_crm_enabled: true,
   fee_collection_enabled: true,
   recorded_lectures_enabled: true,
+  shared_pdf_library_enabled: true,
 };
 
 const MASTER_FEATURE_ITEMS: Array<{
@@ -187,6 +188,11 @@ const MASTER_FEATURE_ITEMS: Array<{
     key: 'recorded_lectures_enabled',
     title: 'Recorded Video Lectures Library',
     desc: 'Enable YouTube Unlisted & Google Drive class recordings for absent student catch-up.',
+  },
+  {
+    key: 'shared_pdf_library_enabled',
+    title: 'Shared 120+ English PDFs',
+    desc: 'Include the 120+ preloaded English study PDFs. Turn OFF for Maths/Science/non-English centers so teachers upload only their own branded PDFs.',
   },
 ];
 
@@ -2225,7 +2231,18 @@ export default function SuperAdminPage() {
                     <button
                       type="button"
                       onClick={() =>
-                        setForm((prev) => ({ ...prev, academyCategory: 'english' }))
+                        setForm((prev) => ({
+                          ...prev,
+                          academyCategory: 'english',
+                          ...(!prev.id
+                            ? {
+                                features: {
+                                  ...prev.features,
+                                  shared_pdf_library_enabled: true,
+                                },
+                              }
+                            : {}),
+                        }))
                       }
                       className="rounded-xl border px-3.5 py-2.5 text-left transition-all cursor-pointer"
                       style={{
@@ -2248,7 +2265,18 @@ export default function SuperAdminPage() {
                     <button
                       type="button"
                       onClick={() =>
-                        setForm((prev) => ({ ...prev, academyCategory: 'general' }))
+                        setForm((prev) => ({
+                          ...prev,
+                          academyCategory: 'general',
+                          ...(!prev.id
+                            ? {
+                                features: {
+                                  ...prev.features,
+                                  shared_pdf_library_enabled: false,
+                                },
+                              }
+                            : {}),
+                        }))
                       }
                       className="rounded-xl border px-3.5 py-2.5 text-left transition-all cursor-pointer"
                       style={{
@@ -2531,7 +2559,7 @@ export default function SuperAdminPage() {
 
                 <div className="pt-2 space-y-2.5">
                   <div className="flex items-center justify-between">
-                    <span className="font-bold">Master Feature Toggles (8)</span>
+                    <span className="font-bold">Master Feature Toggles ({MASTER_FEATURE_ITEMS.length})</span>
                     {loadingFeatures && (
                       <span
                         className="inline-flex items-center gap-1 text-[10px]"

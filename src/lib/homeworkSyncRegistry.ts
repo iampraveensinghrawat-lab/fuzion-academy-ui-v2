@@ -12,6 +12,10 @@ export interface CloudHomeworkItem {
   assignedBy: string;
   createdAt: string;
   completedByCodes: string[];
+  attachmentUrl?: string;
+  attachmentTitle?: string;
+  attachmentFileName?: string;
+  materialId?: string;
 }
 
 const HOMEWORK_PATH = 'system/fuzion-homework-sync.json';

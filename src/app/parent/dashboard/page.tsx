@@ -51,6 +51,8 @@ import {
   Gamepad2,
   Trophy,
   MessageCircle,
+  FileText,
+  ExternalLink,
 } from 'lucide-react';
 
 function formatDuration(totalSeconds: number): string {
@@ -1641,6 +1643,25 @@ export default function ParentDashboardPage() {
                               </p>
                             </div>
                           </div>
+                          {typeof hw.attachmentUrl === 'string' &&
+                            (hw.attachmentUrl.startsWith('/api/pdf') ||
+                              hw.attachmentUrl.startsWith('https://')) && (
+                              <a
+                                href={hw.attachmentUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="self-start sm:self-center inline-flex shrink-0 items-center gap-1.5 rounded-full bg-sky-500/15 hover:bg-sky-500/25 px-3 py-1.5 text-xs font-bold text-sky-700 dark:text-sky-300 transition-colors whitespace-nowrap"
+                                title={
+                                  hw.attachmentTitle ||
+                                  hw.attachmentFileName ||
+                                  'Open attached homework PDF'
+                                }
+                              >
+                                <FileText className="w-3.5 h-3.5 shrink-0" />
+                                <span>Open PDF</span>
+                                <ExternalLink className="w-3 h-3 shrink-0 opacity-80" />
+                              </a>
+                            )}
                         </div>
                       ))}
                     </div>

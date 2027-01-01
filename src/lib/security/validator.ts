@@ -101,7 +101,17 @@ export const VALID_CEFR_LEVELS = [
   'C1 Advanced',
 ] as const;
 
-export const VALID_MATERIAL_LEVELS = ['A1-A2', 'B1-B2', 'C1 Advanced'] as const;
+export const VALID_MATERIAL_LEVELS = [
+  'A1-A2',
+  'B1-B2',
+  'C1 Advanced',
+  'All Levels',
+  'Foundation',
+  'Class 6-8',
+  'Class 9-10',
+  'Class 11-12',
+  'Exam Prep',
+] as const;
 
 export const VALID_MATERIAL_CATEGORIES = [
   'Speaking & Discussion',
@@ -109,6 +119,13 @@ export const VALID_MATERIAL_CATEGORIES = [
   'Debates & Discussions',
   'Pronunciation & Phonetics',
   'ESL Games & Activities',
+  'Mathematics',
+  'Science',
+  'Physics / Chemistry / Biology',
+  'Social Studies',
+  'Worksheets & Question Papers',
+  'Chapter Notes',
+  'Other',
 ] as const;
 
 /**
@@ -324,6 +341,8 @@ export function validateMaterialInput(
   level: string;
   category: string;
   description: string;
+  targetBatch: string;
+  watermarkEnabled: boolean;
 }> {
   const errors: string[] = [];
   if (!body || typeof body !== 'object') {
@@ -367,6 +386,29 @@ export function validateMaterialInput(
     errors.push('fileName must have a valid .pdf extension and alphanumeric filename');
   }
 
+  let targetBatch = 'All Batches';
+  if (body.targetBatch !== undefined && body.targetBatch !== null && body.targetBatch !== '') {
+    if (typeof body.targetBatch !== 'string') {
+      errors.push('targetBatch must be a string');
+    } else {
+      const trimmedBatch = body.targetBatch.trim();
+      if (trimmedBatch.length > 80) {
+        errors.push('targetBatch cannot exceed 80 characters');
+      } else {
+        targetBatch = trimmedBatch || 'All Batches';
+      }
+    }
+  }
+
+  let watermarkEnabled = false;
+  if (body.watermarkEnabled !== undefined && body.watermarkEnabled !== null) {
+    if (typeof body.watermarkEnabled !== 'boolean') {
+      errors.push('watermarkEnabled must be a boolean');
+    } else {
+      watermarkEnabled = body.watermarkEnabled;
+    }
+  }
+
   if (errors.length > 0) return { success: false, errors };
 
   return {
@@ -379,6 +421,8 @@ export function validateMaterialInput(
       level,
       category,
       description,
+      targetBatch,
+      watermarkEnabled,
     },
   };
 }

@@ -9,6 +9,7 @@ import { useModalEscape } from '@/lib/useModalEscape';
 import { useTenantBranding } from '@/lib/useTenantBranding';
 import { devWarn } from '@/lib/devLog';
 import { GAMES_CATALOG, GAME_CATEGORIES } from '@/lib/gamesData';
+import { STUDY_MATERIALS, type StudyMaterial } from '@/lib/materialsData';
 import {
   Users,
   CalendarCheck,
@@ -38,6 +39,7 @@ import {
   MessageCircle,
   Lock,
   Unlock,
+  FileText,
 } from 'lucide-react';
 import {
   computeCertificateEligibility,
@@ -59,6 +61,21 @@ function formatActivityDuration(totalSeconds: number): string {
   const mins = Math.floor((s % 3600) / 60);
   if (hrs === 0) return `${mins}m`;
   return `${hrs}h ${mins}m`;
+}
+
+function resolveSafePdfUrl(filePath?: string, fileName?: string): string {
+  if (!filePath && !fileName) return '';
+  if (filePath && filePath.startsWith('/api/pdf')) return filePath;
+  const resolvedName =
+    fileName?.trim() ||
+    (filePath && (filePath.startsWith('http://') || filePath.startsWith('https://'))
+      ? filePath.split('/').pop()?.split('?')[0] || ''
+      : filePath || '');
+  if (resolvedName && resolvedName.toLowerCase().endsWith('.pdf')) {
+    return `/api/pdf?file=${encodeURIComponent(resolvedName)}`;
+  }
+  if (filePath && filePath.startsWith('https://')) return filePath;
+  return '';
 }
 
 export default function FacultyPortalTab() {
@@ -289,6 +306,8 @@ export default function FacultyPortalTab() {
     const d = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000);
     return d.toISOString().slice(0, 10);
   });
+  const [hwSelectedMaterialId, setHwSelectedMaterialId] = useState('');
+  const [academyMaterials, setAcademyMaterials] = useState<StudyMaterial[]>([]);
   const [hwAssigning, setHwAssigning] = useState(false);
   const [hwFeedback, setHwFeedback] = useState<{ text: string; ok: boolean } | null>(null);
   const [cloudHomeworks, setCloudHomeworks] = useState<any[]>([]);
@@ -336,6 +355,7 @@ export default function FacultyPortalTab() {
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (data?.materials && Array.isArray(data.materials)) {
+          setAcademyMaterials(data.materials as StudyMaterial[]);
           data.materials.forEach((m: any) => addMaterial(m));
         }
       })
@@ -446,6 +466,16 @@ export default function FacultyPortalTab() {
           })
         : 'Next Session';
 
+      const availableStaticMaterials =
+        brand.features.sharedPdfLibrary !== false ? STUDY_MATERIALS : [];
+      const selectedMaterial = hwSelectedMaterialId
+        ? academyMaterials.find((m) => m.id === hwSelectedMaterialId) ||
+          availableStaticMaterials.find((m) => m.id === hwSelectedMaterialId)
+        : undefined;
+      const safeAttachmentUrl = selectedMaterial
+        ? resolveSafePdfUrl(selectedMaterial.filePath, selectedMaterial.fileName)
+        : '';
+
       const res = await fetch('/api/homework', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -457,6 +487,14 @@ export default function FacultyPortalTab() {
           studentCode: targetStudent?.studentCode || hwStudentTarget,
           studentName: targetStudent?.name,
           dueDate: formattedDue,
+          ...(selectedMaterial && safeAttachmentUrl
+            ? {
+                attachmentUrl: safeAttachmentUrl,
+                attachmentTitle: selectedMaterial.title.replace(/_/g, ' '),
+                attachmentFileName: selectedMaterial.fileName,
+                materialId: selectedMaterial.id,
+              }
+            : {}),
         }),
       });
 
@@ -476,6 +514,7 @@ export default function FacultyPortalTab() {
         setHwTitle('');
         setHwDescription('');
         setHwStudentTarget('ALL');
+        setHwSelectedMaterialId('');
         setHwFeedback({
           text: targetStudent
             ? `Homework assigned to ${targetStudent.name} (${targetStudent.studentCode || 'Student'}) — live on Student & Parent dashboards!`
@@ -3023,6 +3062,45 @@ export default function FacultyPortalTab() {
               </div>
             </div>
 
+            <div>
+              <label
+                className="block text-[11px] font-bold mb-1"
+                style={{ color: 'var(--fernly-text-muted, #646D67)' }}
+              >
+                Attach Study Material PDF (Optional)
+              </label>
+              <select
+                value={hwSelectedMaterialId}
+                onChange={(e) => setHwSelectedMaterialId(e.target.value)}
+                className="w-full p-2.5 rounded-xl border text-xs font-semibold focus:outline-none cursor-pointer"
+                style={{
+                  backgroundColor: 'var(--fernly-surface, #FFFFFF)',
+                  borderColor: 'var(--fernly-border, #E3E7E4)',
+                  color: 'var(--fernly-text, #131A15)',
+                }}
+              >
+                <option value="">No PDF attachment</option>
+                {academyMaterials.length > 0 && (
+                  <optgroup label="Academy Uploaded PDFs">
+                    {academyMaterials.map((mat) => (
+                      <option key={mat.id} value={mat.id}>
+                        {mat.title.replace(/_/g, ' ')} {mat.level ? `(${mat.level})` : ''}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                {brand.features.sharedPdfLibrary !== false && (
+                  <optgroup label="Shared English Library PDFs">
+                    {STUDY_MATERIALS.map((mat) => (
+                      <option key={mat.id} value={mat.id}>
+                        {mat.title.replace(/_/g, ' ')} ({mat.level})
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+              </select>
+            </div>
+
             <div className="flex justify-end">
               <button
                 type="submit"
@@ -3093,6 +3171,22 @@ export default function FacultyPortalTab() {
                         <span className="px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400 text-[10px] font-bold">
                           Due: {hw.dueDate}
                         </span>
+                        {typeof hw.attachmentUrl === 'string' &&
+                          (hw.attachmentUrl.startsWith('/api/pdf') ||
+                            hw.attachmentUrl.startsWith('https://')) && (
+                            <a
+                              href={hw.attachmentUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-sky-500/15 hover:bg-sky-500/25 text-sky-700 dark:text-sky-300 text-[10px] font-bold transition-colors"
+                              title={hw.attachmentFileName || hw.attachmentTitle || 'Open attached PDF'}
+                            >
+                              <FileText className="w-3 h-3 shrink-0" />
+                              <span className="max-w-[180px] truncate">
+                                PDF: {(hw.attachmentTitle || hw.attachmentFileName || 'Worksheet').replace(/_/g, ' ')}
+                              </span>
+                            </a>
+                          )}
                       </div>
                       {hw.description && (
                         <p className="text-xs" style={{ color: 'var(--fernly-text-muted, #646D67)' }}>

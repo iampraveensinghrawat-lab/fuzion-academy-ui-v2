@@ -138,6 +138,7 @@ interface EdgeAcademyFeatures {
   ai_crm_enabled: boolean;
   fee_collection_enabled: boolean;
   recorded_lectures_enabled: boolean;
+  shared_pdf_library_enabled: boolean;
 }
 
 type EdgeAcademyAccessResult =
@@ -304,10 +305,16 @@ async function fetchAcademyAccessEdge(lookup: {
   const resolvedSlug = String(academyRow.slug || cleanSlug || '');
 
   let features: EdgeAcademyFeatures | undefined;
-  const flagsRes = await fetchSupabaseEdgeJson<Array<Record<string, unknown>>>(
-    `${supabaseUrl}/rest/v1/academy_feature_flags?academy_id=eq.${encodeURIComponent(resolvedId)}&select=portal_access_enabled,ai_speaking_coach_enabled,games_library_enabled,parent_portal_enabled,online_classes_enabled,admissions_test_enabled,whatsapp_alerts_enabled,ai_crm_enabled,fee_collection_enabled,recorded_lectures_enabled&limit=1`,
+  let flagsRes = await fetchSupabaseEdgeJson<Array<Record<string, unknown>>>(
+    `${supabaseUrl}/rest/v1/academy_feature_flags?academy_id=eq.${encodeURIComponent(resolvedId)}&select=portal_access_enabled,ai_speaking_coach_enabled,games_library_enabled,parent_portal_enabled,online_classes_enabled,admissions_test_enabled,whatsapp_alerts_enabled,ai_crm_enabled,fee_collection_enabled,recorded_lectures_enabled,shared_pdf_library_enabled&limit=1`,
     serviceRoleKey
   );
+  if (!flagsRes.ok) {
+    flagsRes = await fetchSupabaseEdgeJson<Array<Record<string, unknown>>>(
+      `${supabaseUrl}/rest/v1/academy_feature_flags?academy_id=eq.${encodeURIComponent(resolvedId)}&select=portal_access_enabled,ai_speaking_coach_enabled,games_library_enabled,parent_portal_enabled,online_classes_enabled,admissions_test_enabled,whatsapp_alerts_enabled,ai_crm_enabled,fee_collection_enabled,recorded_lectures_enabled&limit=1`,
+      serviceRoleKey
+    );
+  }
 
   if (flagsRes.ok && Array.isArray(flagsRes.data) && flagsRes.data.length > 0) {
     const flagRow = flagsRes.data[0];
@@ -322,6 +329,7 @@ async function fetchAcademyAccessEdge(lookup: {
       ai_crm_enabled: flagRow.ai_crm_enabled !== false,
       fee_collection_enabled: flagRow.fee_collection_enabled !== false,
       recorded_lectures_enabled: flagRow.recorded_lectures_enabled === true,
+      shared_pdf_library_enabled: flagRow.shared_pdf_library_enabled !== false,
     };
   }
 

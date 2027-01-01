@@ -1,10 +1,12 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import { useAppStore } from '@/lib/store';
 import { useAuthStore } from '@/lib/authStore';
 import { useTenantBranding } from '@/lib/useTenantBranding';
+import { useModalEscape } from '@/lib/useModalEscape';
 import { FEATURE_FLAGS } from '@/lib/featureFlags';
 import GoogleBusinessCard from '@/components/GoogleBusinessCard';
 import ShareAchievementModal from '@/components/ShareAchievementModal';
@@ -30,7 +32,7 @@ import {
   type CalmlyWeekDayStatus,
 } from '@/components/ui/CalmlyStudentWidgets';
 import { GAMES_CATALOG } from '@/lib/gamesData';
-import { STUDY_MATERIALS } from '@/lib/materialsData';
+import { STUDY_MATERIALS, type StudyMaterial } from '@/lib/materialsData';
 import { devWarn } from '@/lib/devLog';
 import {
   ArrowRight,
@@ -39,6 +41,7 @@ import {
   BookOpen,
   CalendarCheck,
   CheckCircle2,
+  ExternalLink,
   FileText,
   Gamepad2,
   MessageCircle,
@@ -119,6 +122,26 @@ interface LiveHomeworkItem {
   dueDate?: string;
   completed?: boolean;
   status?: string;
+  attachmentUrl?: string;
+  attachmentTitle?: string;
+  attachmentFileName?: string;
+  materialId?: string;
+}
+
+function getSafePdfEmbedUrl(url?: string): string {
+  if (!url) return '';
+  if (url.startsWith('/api/pdf') || url.startsWith('https://')) {
+    return url.includes('#') ? url : `${url}#view=FitH&navpanes=0`;
+  }
+  return '';
+}
+
+function getSafePdfOpenUrl(url?: string): string {
+  if (!url) return '';
+  if (url.startsWith('/api/pdf') || url.startsWith('https://')) {
+    return url;
+  }
+  return '';
 }
 
 interface StudentActivitySnapshot {
@@ -239,6 +262,32 @@ export default function DashboardTab() {
   const [liveQuizzes, setLiveQuizzes] = useState<LiveQuizItem[]>([]);
   const [liveHomeworks, setLiveHomeworks] = useState<LiveHomeworkItem[]>([]);
   const [hwLoaded, setHwLoaded] = useState(false);
+  const [cloudMaterials, setCloudMaterials] = useState<StudyMaterial[]>([]);
+  const [viewingHomeworkPdf, setViewingHomeworkPdf] = useState<LiveHomeworkItem | null>(null);
+
+  useModalEscape(Boolean(viewingHomeworkPdf), () => setViewingHomeworkPdf(null));
+
+  useEffect(() => {
+    if (!viewingHomeworkPdf) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [viewingHomeworkPdf]);
+
+  const handleOpenHomeworkPdf = (hw: LiveHomeworkItem) => {
+    if (!getSafePdfOpenUrl(hw.attachmentUrl)) return;
+    setViewingHomeworkPdf(hw);
+    if (currentUser?.role === 'student' && hw.materialId) {
+      fetch('/api/materials/read-logs', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ materialId: hw.materialId }),
+      }).catch(() => {});
+    }
+  };
 
   const [studentActivity, setStudentActivity] = useState<StudentActivitySnapshot | null>(() => {
     if (typeof window === 'undefined' || !currentUser || currentUser.role !== 'student') {
@@ -368,6 +417,30 @@ export default function DashboardTab() {
   const [upcomingClasses, setUpcomingClasses] = useState<UpcomingOnlineClass[]>([]);
 
   const studentIdentityKey = currentUser?.studentCode || currentUser?.email || '';
+
+  useEffect(() => {
+    if (!currentUser || currentUser.role !== 'student') {
+      setCloudMaterials([]);
+      return;
+    }
+    let active = true;
+    fetch('/api/materials', { cache: 'no-store', credentials: 'include' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!active) return;
+        if (data?.materials && Array.isArray(data.materials)) {
+          setCloudMaterials(data.materials as StudyMaterial[]);
+        } else {
+          setCloudMaterials([]);
+        }
+      })
+      .catch(() => {
+        if (active) setCloudMaterials([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [currentUser]);
 
   useEffect(() => {
     if (!currentUser) {
@@ -884,13 +957,19 @@ export default function DashboardTab() {
   }, [displayCefr]);
 
   const recommendedMaterial = useMemo(() => {
+    if (brand.features.sharedPdfLibrary === false) {
+      return cloudMaterials[0] || null;
+    }
+    if (cloudMaterials.length > 0) {
+      return cloudMaterials[0];
+    }
     const levelPrefix = (displayCefr || '').trim().slice(0, 2).toUpperCase();
     return (
       STUDY_MATERIALS.find(
         (m) => levelPrefix && m.level.toUpperCase().includes(levelPrefix)
       ) || STUDY_MATERIALS[0]
     );
-  }, [displayCefr]);
+  }, [brand.features.sharedPdfLibrary, cloudMaterials, displayCefr]);
 
   const quickActions: CalmlyQuickActionItem[] = useMemo(() => {
     const items: CalmlyQuickActionItem[] = [];
@@ -1472,7 +1551,11 @@ export default function DashboardTab() {
                     ? recommendedMaterial.title.replace(/_/g, ' ')
                     : 'Study Library'
                 }
-                subtitle={`PDF • ${recommendedMaterial?.level || displayCefr}`}
+                subtitle={
+                  recommendedMaterial
+                    ? `PDF • ${recommendedMaterial.level || displayCefr}`
+                    : "Browse your center's notes"
+                }
                 imageSrc="/student-dashboard/rec-study-notes.jpg"
                 imageAlt={
                   recommendedMaterial?.title
@@ -1480,7 +1563,7 @@ export default function DashboardTab() {
                     : 'Open study guide and tablet on sunlit desk'
                 }
                 actionKind="arrow"
-                badge="PDF"
+                badge={recommendedMaterial ? 'PDF' : 'Notes'}
                 onClick={() => setActiveTab('materials')}
               />
             </div>
@@ -1548,41 +1631,92 @@ export default function DashboardTab() {
             items={taskItems}
             emptyMessage="No active homework or quizzes assigned right now."
             footer={
-              <div
-                className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-3.5"
-                style={{
-                  backgroundColor: 'color-mix(in srgb, #10B981 10%, var(--fernly-surface))',
-                  borderColor: 'color-mix(in srgb, #10B981 26%, var(--fernly-border))',
-                }}
-              >
-                <div className="flex min-w-0 items-center gap-2.5">
-                  <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                  <div className="min-w-0">
+              <div className="space-y-2.5">
+                {displayedHomeworks.some((hw) => Boolean(getSafePdfOpenUrl(hw.attachmentUrl))) && (
+                  <div
+                    className="rounded-2xl border p-3 space-y-2"
+                    style={{
+                      backgroundColor: 'var(--fernly-canvas)',
+                      borderColor: 'var(--fernly-border)',
+                    }}
+                  >
                     <p
-                      className="truncate text-xs font-bold"
-                      style={{ color: 'var(--fernly-text)' }}
-                    >
-                      {pendingHomeworkCount} pending homework
-                    </p>
-                    <p
-                      className="truncate text-[10px] font-medium"
+                      className="text-[10px] font-bold uppercase tracking-wider"
                       style={{ color: 'var(--fernly-text-muted)' }}
                     >
-                      {pendingHomeworkCount === 0
-                        ? 'All caught up! Try a quick quiz.'
-                        : 'Tap any task above to mark complete.'}
+                      Attached Homework PDFs
                     </p>
+                    <div className="space-y-1.5">
+                      {displayedHomeworks
+                        .filter((hw) => Boolean(getSafePdfOpenUrl(hw.attachmentUrl)))
+                        .slice(0, 4)
+                        .map((hw) => (
+                          <div
+                            key={`pdf-${hw.id}`}
+                            className="flex items-center justify-between gap-2 rounded-xl border px-2.5 py-1.5"
+                            style={{
+                              backgroundColor: 'var(--fernly-surface)',
+                              borderColor: 'var(--fernly-border)',
+                            }}
+                          >
+                            <div className="min-w-0 flex items-center gap-2">
+                              <FileText className="h-3.5 w-3.5 shrink-0 text-sky-600 dark:text-sky-400" />
+                              <span
+                                className="truncate text-xs font-semibold"
+                                style={{ color: 'var(--fernly-text)' }}
+                              >
+                                {(hw.attachmentTitle || hw.title).replace(/_/g, ' ')}
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleOpenHomeworkPdf(hw)}
+                              className="inline-flex shrink-0 items-center gap-1 rounded-full bg-sky-500/15 hover:bg-sky-500/25 px-2.5 py-1 text-[10px] font-bold text-sky-700 dark:text-sky-300 transition-colors cursor-pointer whitespace-nowrap"
+                            >
+                              <span>Open PDF</span>
+                            </button>
+                          </div>
+                        ))}
+                    </div>
                   </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab(canOpenGames ? 'games' : 'materials')}
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-bold text-white transition-opacity hover:opacity-95 cursor-pointer whitespace-nowrap"
-                  style={{ backgroundColor: 'var(--fernly-accent)' }}
+                )}
+
+                <div
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-3.5"
+                  style={{
+                    backgroundColor: 'color-mix(in srgb, #10B981 10%, var(--fernly-surface))',
+                    borderColor: 'color-mix(in srgb, #10B981 26%, var(--fernly-border))',
+                  }}
                 >
-                  <span>Explore Quizzes</span>
-                  <ArrowRight className="h-3.5 w-3.5" />
-                </button>
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                    <div className="min-w-0">
+                      <p
+                        className="truncate text-xs font-bold"
+                        style={{ color: 'var(--fernly-text)' }}
+                      >
+                        {pendingHomeworkCount} pending homework
+                      </p>
+                      <p
+                        className="truncate text-[10px] font-medium"
+                        style={{ color: 'var(--fernly-text-muted)' }}
+                      >
+                        {pendingHomeworkCount === 0
+                          ? 'All caught up! Try a quick quiz.'
+                          : 'Tap any task above to mark complete.'}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab(canOpenGames ? 'games' : 'materials')}
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-bold text-white transition-opacity hover:opacity-95 cursor-pointer whitespace-nowrap"
+                    style={{ backgroundColor: 'var(--fernly-accent)' }}
+                  >
+                    <span>Explore Quizzes</span>
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </button>
+                </div>
               </div>
             }
           />
@@ -1817,6 +1951,90 @@ export default function DashboardTab() {
         streak={displayStreak}
         batch={displayBatch}
       />
+
+      {typeof document !== 'undefined' &&
+        viewingHomeworkPdf &&
+        getSafePdfEmbedUrl(viewingHomeworkPdf.attachmentUrl) &&
+        createPortal(
+          <div
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setViewingHomeworkPdf(null);
+            }}
+            className="fixed inset-0 z-[120] flex items-center justify-center bg-black/75 backdrop-blur-sm p-2 sm:p-5 animate-fade-in"
+          >
+            <div
+              className="flex flex-col w-full max-w-6xl h-[92vh] rounded-3xl overflow-hidden shadow-2xl border"
+              style={{
+                backgroundColor: 'var(--fernly-surface)',
+                borderColor: 'var(--fernly-border)',
+              }}
+            >
+              <div
+                className="flex items-center justify-between gap-3 px-4 sm:px-6 py-3.5 border-b"
+                style={{ borderColor: 'var(--fernly-border)' }}
+              >
+                <div className="min-w-0 flex items-center gap-2.5">
+                  <div className="w-9 h-9 rounded-xl bg-sky-500/15 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0">
+                    <FileText className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <h3
+                      className="truncate text-sm font-bold"
+                      style={{ color: 'var(--fernly-text)' }}
+                    >
+                      {(viewingHomeworkPdf.attachmentTitle || viewingHomeworkPdf.title).replace(/_/g, ' ')}
+                    </h3>
+                    <p
+                      className="truncate text-[11px]"
+                      style={{ color: 'var(--fernly-text-muted)' }}
+                    >
+                      Homework PDF • {viewingHomeworkPdf.title}
+                      {viewingHomeworkPdf.dueDate ? ` • Due ${viewingHomeworkPdf.dueDate}` : ''}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  <a
+                    href={getSafePdfOpenUrl(viewingHomeworkPdf.attachmentUrl)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-opacity hover:opacity-80"
+                    style={{
+                      borderColor: 'var(--fernly-border)',
+                      color: 'var(--fernly-text)',
+                    }}
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">Open Tab</span>
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => setViewingHomeworkPdf(null)}
+                    aria-label="Close homework PDF preview"
+                    className="p-1.5 rounded-lg border transition-opacity hover:opacity-80 cursor-pointer"
+                    style={{
+                      borderColor: 'var(--fernly-border)',
+                      color: 'var(--fernly-text-muted)',
+                    }}
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex-1 w-full bg-slate-900 flex flex-col min-h-0">
+                <iframe
+                  src={getSafePdfEmbedUrl(viewingHomeworkPdf.attachmentUrl)}
+                  title={(viewingHomeworkPdf.attachmentTitle || viewingHomeworkPdf.title).replace(/_/g, ' ')}
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full border-0 flex-1 bg-white"
+                />
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 }

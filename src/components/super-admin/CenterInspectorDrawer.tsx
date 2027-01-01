@@ -66,6 +66,9 @@ const FEATURE_LABELS: Array<{ key: keyof PlanFeatureDefaults; label: string }> =
   { key: 'admissions_test_enabled', label: 'Admissions Test' },
   { key: 'whatsapp_alerts_enabled', label: 'WhatsApp Alerts' },
   { key: 'ai_crm_enabled', label: 'AI CRM' },
+  { key: 'fee_collection_enabled', label: 'Fee Collection' },
+  { key: 'recorded_lectures_enabled', label: 'Recorded Lectures' },
+  { key: 'shared_pdf_library_enabled', label: 'Shared 120+ PDFs' },
 ];
 
 export default function CenterInspectorDrawer({

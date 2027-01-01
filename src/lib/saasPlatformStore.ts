@@ -13,6 +13,7 @@ export interface PlanFeatureDefaults {
   ai_crm_enabled: boolean;
   fee_collection_enabled: boolean;
   recorded_lectures_enabled: boolean;
+  shared_pdf_library_enabled: boolean;
 }
 
 export interface SubscriptionPlanRecord {
@@ -79,6 +80,7 @@ export const DEFAULT_FEATURES: PlanFeatureDefaults = {
   ai_crm_enabled: true,
   fee_collection_enabled: true,
   recorded_lectures_enabled: true,
+  shared_pdf_library_enabled: true,
 };
 
 const PLANS_JSON_PATH = 'system/saas-plans.json';
@@ -747,6 +749,7 @@ function mapFeatureFlagsRow(row: Record<string, unknown>): PlanFeatureDefaults {
     ai_crm_enabled: row.ai_crm_enabled !== false,
     fee_collection_enabled: row.fee_collection_enabled !== false,
     recorded_lectures_enabled: row.recorded_lectures_enabled === true,
+    shared_pdf_library_enabled: row.shared_pdf_library_enabled !== false,
   };
 }
 
@@ -764,7 +767,21 @@ export async function getAcademyFeatureFlags(
       .maybeSingle();
 
     if (!error && data) {
-      return mapFeatureFlagsRow(data as Record<string, unknown>);
+      const row = data as Record<string, unknown>;
+      const mapped = mapFeatureFlagsRow(row);
+      if (!('shared_pdf_library_enabled' in row)) {
+        const res = await readPrivateJson<Record<string, Partial<PlanFeatureDefaults>>>(
+          FEATURE_FLAGS_JSON_PATH
+        );
+        if (
+          res.ok &&
+          res.data &&
+          typeof res.data[cleanId]?.shared_pdf_library_enabled === 'boolean'
+        ) {
+          mapped.shared_pdf_library_enabled = res.data[cleanId].shared_pdf_library_enabled;
+        }
+      }
+      return mapped;
     }
 
     if (!error && !data) {
@@ -844,6 +861,10 @@ export async function upsertAcademyFeatureFlags(
       typeof patch.recorded_lectures_enabled === 'boolean'
         ? patch.recorded_lectures_enabled
         : current.recorded_lectures_enabled,
+    shared_pdf_library_enabled:
+      typeof patch.shared_pdf_library_enabled === 'boolean'
+        ? patch.shared_pdf_library_enabled
+        : current.shared_pdf_library_enabled,
   };
 
   if (isSupabaseServerConfigured) {
@@ -851,6 +872,26 @@ export async function upsertAcademyFeatureFlags(
       academy_id: cleanId,
       ...next,
     });
+
+    const errorCode = (error?.code || '').toUpperCase();
+    const errorMsg = (error?.message || '').toLowerCase();
+    const isMissingSharedPdfColumn =
+      Boolean(error) &&
+      (errorCode === '42703' ||
+        errorCode === 'PGRST204' ||
+        errorMsg.includes('shared_pdf_library_enabled'));
+
+    if (isMissingSharedPdfColumn) {
+      const { shared_pdf_library_enabled: _omitSharedPdf, ...legacyFlags } = next;
+      void _omitSharedPdf;
+      const retry = await supabaseServer.from('academy_feature_flags').upsert({
+        academy_id: cleanId,
+        ...legacyFlags,
+      });
+      if (retry.error && !isMissingRelation(retry.error)) {
+        console.error('[saasPlatformStore] upsertAcademyFeatureFlags retry error:', retry.error.message);
+      }
+    }
 
     await supabaseServer
       .from('academies')
@@ -861,7 +902,7 @@ export async function upsertAcademyFeatureFlags(
       .eq('id', cleanId);
 
     if (!error) return next;
-    if (!isMissingRelation(error)) {
+    if (!isMissingSharedPdfColumn && !isMissingRelation(error)) {
       console.error('[saasPlatformStore] upsertAcademyFeatureFlags error:', error.message);
     }
   }

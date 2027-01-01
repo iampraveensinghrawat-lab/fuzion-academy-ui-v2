@@ -17,11 +17,70 @@ import {
   isSameAcademy,
   resolveSessionAcademyId,
 } from '@/lib/tenantContext';
+import { getCloudRegistry } from '@/lib/serverSyncRegistry';
 
 export const dynamic = 'force-dynamic';
 
 function isMissingAcademyIdColumn(error: { message?: string } | null | undefined): boolean {
   return Boolean(error?.message?.toLowerCase().includes('academy_id'));
+}
+
+function isMissingMaterialMetaColumn(
+  error: { code?: string; message?: string } | null | undefined
+): boolean {
+  if (!error) return false;
+  const code = (error.code || '').toUpperCase();
+  const msg = (error.message || '').toLowerCase();
+  return (
+    msg.includes('target_batch') ||
+    msg.includes('watermark_enabled') ||
+    code === '42703' ||
+    code === 'PGRST204'
+  );
+}
+
+function matchesTargetBatch(
+  materialTargetBatch: string | null | undefined,
+  studentBatch: string
+): boolean {
+  const target = (materialTargetBatch || '').trim();
+  if (!target || target.toLowerCase() === 'all batches') return true;
+  if (!studentBatch.trim()) return false;
+  return target.toLowerCase() === studentBatch.trim().toLowerCase();
+}
+
+async function insertMaterialWithFallback(
+  row: Record<string, unknown>,
+  isDefaultAcademy: boolean
+): Promise<{ error: { code?: string; message?: string } | null; blockedForLegacyTenant?: boolean }> {
+  let payload: Record<string, unknown> = { ...row };
+  let { error } = await supabaseServer.from('study_materials').insert([payload]);
+
+  if (error && isMissingMaterialMetaColumn(error)) {
+    const withoutMeta = { ...payload };
+    delete withoutMeta.target_batch;
+    delete withoutMeta.watermark_enabled;
+    payload = withoutMeta;
+    const retryMeta = await supabaseServer.from('study_materials').insert([payload]);
+    error = retryMeta.error;
+  }
+
+  if (error && isMissingAcademyIdColumn(error)) {
+    if (!isDefaultAcademy) {
+      return { error, blockedForLegacyTenant: true };
+    }
+    const withoutAcademy = { ...payload };
+    delete withoutAcademy.academy_id;
+    let retryLegacy = await supabaseServer.from('study_materials').insert([withoutAcademy]);
+    if (retryLegacy.error && isMissingMaterialMetaColumn(retryLegacy.error)) {
+      delete withoutAcademy.target_batch;
+      delete withoutAcademy.watermark_enabled;
+      retryLegacy = await supabaseServer.from('study_materials').insert([withoutAcademy]);
+    }
+    error = retryLegacy.error;
+  }
+
+  return { error };
 }
 
 function isAllowedMaterialUrl(rawUrl: string): boolean {
@@ -106,10 +165,78 @@ export async function GET(req: NextRequest) {
         level: m.cefr_level || 'A1-A2',
         category: m.category || 'Speaking & Discussion',
         description: m.description,
+        targetBatch: m.target_batch || 'All Batches',
+        watermarkEnabled: Boolean(m.watermark_enabled),
         isCustom: true,
       }));
 
-    return NextResponse.json({ materials: mapped }, { headers: { 'Cache-Control': 'no-store, max-age=0' } });
+    if (session.role === 'teacher' || session.role === 'admin') {
+      return NextResponse.json(
+        { materials: mapped },
+        { headers: { 'Cache-Control': 'no-store, max-age=0' } }
+      );
+    }
+
+    const cloud = await getCloudRegistry();
+
+    if (session.role === 'student') {
+      const studentRecord = cloud.users.find(
+        (u) =>
+          u.role === 'student' &&
+          isSameAcademy(u.academyId, sessionAcademyId) &&
+          (u.email.toLowerCase() === session.email.toLowerCase() || u.id === session.userId)
+      );
+      const studentBatch = studentRecord?.batch || '';
+      const visible = mapped.filter((m) => matchesTargetBatch(m.targetBatch, studentBatch));
+      return NextResponse.json(
+        { materials: visible },
+        { headers: { 'Cache-Control': 'no-store, max-age=0' } }
+      );
+    }
+
+    if (session.role === 'parent') {
+      const requestedStudentCode = req.nextUrl.searchParams
+        .get('studentCode')
+        ?.trim()
+        .toUpperCase();
+      const parentAccount = cloud.users.find(
+        (u) =>
+          u.role === 'parent' &&
+          isSameAcademy(u.academyId, sessionAcademyId) &&
+          u.email.toLowerCase() === session.email.toLowerCase()
+      );
+      const linkedCodes = (parentAccount?.linkedStudentCodes || [])
+        .map((c) => c.trim().toUpperCase())
+        .filter(Boolean);
+
+      if (requestedStudentCode && !linkedCodes.includes(requestedStudentCode)) {
+        return NextResponse.json(
+          { error: 'Forbidden: student is not linked to your parent account' },
+          { status: 403 }
+        );
+      }
+
+      const targetCode = requestedStudentCode || linkedCodes[0] || '';
+      const linkedStudent = targetCode
+        ? cloud.users.find(
+            (u) =>
+              u.role === 'student' &&
+              isSameAcademy(u.academyId, sessionAcademyId) &&
+              u.studentCode?.trim().toUpperCase() === targetCode
+          )
+        : undefined;
+      const targetBatch = linkedStudent?.batch || '';
+      const visible = mapped.filter((m) => matchesTargetBatch(m.targetBatch, targetBatch));
+      return NextResponse.json(
+        { materials: visible },
+        { headers: { 'Cache-Control': 'no-store, max-age=0' } }
+      );
+    }
+
+    return NextResponse.json(
+      { materials: mapped.filter((m) => matchesTargetBatch(m.targetBatch, '')) },
+      { headers: { 'Cache-Control': 'no-store, max-age=0' } }
+    );
   } catch (err: any) {
     return safeErrorResponse(err, 'Failed to fetch study materials', 500);
   }
@@ -141,7 +268,16 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      const { title, fileName, fileUrl, level, category, description } = validation.data;
+      const {
+        title,
+        fileName,
+        fileUrl,
+        level,
+        category,
+        description,
+        targetBatch,
+        watermarkEnabled,
+      } = validation.data;
       if (!isAllowedMaterialUrl(fileUrl)) {
         return NextResponse.json(
           { error: 'fileUrl origin is not an authorized storage or app domain' },
@@ -151,8 +287,10 @@ export async function POST(req: NextRequest) {
       const sessionAcademyId = resolveSessionAcademyId(session);
       const timestamp = Date.now();
       const materialId = `mat-upload-${timestamp}`;
+      const finalDescription =
+        description || `Uploaded by faculty on ${new Date().toLocaleDateString()}`;
 
-      let { error: dbError } = await supabaseServer.from('study_materials').insert([
+      const { error: dbError, blockedForLegacyTenant } = await insertMaterialWithFallback(
         {
           id: materialId,
           academy_id: sessionAcademyId,
@@ -161,30 +299,18 @@ export async function POST(req: NextRequest) {
           file_url: fileUrl,
           category,
           cefr_level: level,
-          description: description || `Uploaded by faculty on ${new Date().toLocaleDateString()}`,
+          description: finalDescription,
+          target_batch: targetBatch,
+          watermark_enabled: watermarkEnabled,
         },
-      ]);
+        sessionAcademyId === DEFAULT_ACADEMY_ID
+      );
 
-      if (isMissingAcademyIdColumn(dbError)) {
-        if (sessionAcademyId === DEFAULT_ACADEMY_ID) {
-          const legacy = await supabaseServer.from('study_materials').insert([
-            {
-              id: materialId,
-              title,
-              file_name: fileName,
-              file_url: fileUrl,
-              category,
-              cefr_level: level,
-              description: description || `Uploaded by faculty on ${new Date().toLocaleDateString()}`,
-            },
-          ]);
-          dbError = legacy.error;
-        } else {
-          return NextResponse.json(
-            { error: 'Multi-tenant study materials schema migration is pending.' },
-            { status: 503 }
-          );
-        }
+      if (blockedForLegacyTenant) {
+        return NextResponse.json(
+          { error: 'Multi-tenant study materials schema migration is pending.' },
+          { status: 503 }
+        );
       }
 
       if (dbError) {
@@ -198,7 +324,9 @@ export async function POST(req: NextRequest) {
         filePath: fileUrl,
         level,
         category,
-        description: description || `Uploaded by faculty on ${new Date().toLocaleDateString()}`,
+        description: finalDescription,
+        targetBatch,
+        watermarkEnabled,
         isCustom: true,
       };
 
@@ -232,6 +360,14 @@ export async function POST(req: NextRequest) {
       ? rawCategory
       : 'Speaking & Discussion';
     const description = typeof formData.get('description') === 'string' ? (formData.get('description') as string).trim().slice(0, 600) : '';
+    const rawTargetBatch =
+      typeof formData.get('targetBatch') === 'string'
+        ? (formData.get('targetBatch') as string).trim().slice(0, 80)
+        : '';
+    const targetBatch = rawTargetBatch || 'All Batches';
+    const rawWatermark = formData.get('watermarkEnabled');
+    const watermarkEnabled =
+      rawWatermark === 'true' || rawWatermark === '1' || rawWatermark === 'on';
 
     if (!file) {
       return NextResponse.json({ error: 'No PDF file provided' }, { status: 400 });
@@ -282,7 +418,9 @@ export async function POST(req: NextRequest) {
     const sessionAcademyId = resolveSessionAcademyId(session);
 
     // 3. Save to Supabase 'study_materials' table
-    let { error: dbError } = await supabaseServer.from('study_materials').insert([
+    const finalDescription =
+      description.trim() || `Uploaded by faculty on ${new Date().toLocaleDateString()}`;
+    const { error: dbError, blockedForLegacyTenant } = await insertMaterialWithFallback(
       {
         id: materialId,
         academy_id: sessionAcademyId,
@@ -291,30 +429,18 @@ export async function POST(req: NextRequest) {
         file_url: publicUrl,
         category,
         cefr_level: level,
-        description: description.trim() || `Uploaded by faculty on ${new Date().toLocaleDateString()}`,
+        description: finalDescription,
+        target_batch: targetBatch,
+        watermark_enabled: watermarkEnabled,
       },
-    ]);
+      sessionAcademyId === DEFAULT_ACADEMY_ID
+    );
 
-    if (isMissingAcademyIdColumn(dbError)) {
-      if (sessionAcademyId === DEFAULT_ACADEMY_ID) {
-        const legacy = await supabaseServer.from('study_materials').insert([
-          {
-            id: materialId,
-            title: cleanTitle,
-            file_name: cleanName,
-            file_url: publicUrl,
-            category,
-            cefr_level: level,
-            description: description.trim() || `Uploaded by faculty on ${new Date().toLocaleDateString()}`,
-          },
-        ]);
-        dbError = legacy.error;
-      } else {
-        return NextResponse.json(
-          { error: 'Multi-tenant study materials schema migration is pending.' },
-          { status: 503 }
-        );
-      }
+    if (blockedForLegacyTenant) {
+      return NextResponse.json(
+        { error: 'Multi-tenant study materials schema migration is pending.' },
+        { status: 503 }
+      );
     }
 
     if (dbError) {
@@ -328,7 +454,9 @@ export async function POST(req: NextRequest) {
       filePath: publicUrl,
       level,
       category,
-      description: description.trim() || `Uploaded by faculty on ${new Date().toLocaleDateString()}`,
+      description: finalDescription,
+      targetBatch,
+      watermarkEnabled,
       isCustom: true,
     };
 
@@ -364,7 +492,17 @@ export async function PUT(req: NextRequest) {
       );
     }
 
-    const { id, title, fileName, fileUrl, level, category, description } = validation.data;
+    const {
+      id,
+      title,
+      fileName,
+      fileUrl,
+      level,
+      category,
+      description,
+      targetBatch,
+      watermarkEnabled,
+    } = validation.data;
     if (!isAllowedMaterialUrl(fileUrl)) {
       return NextResponse.json(
         { error: 'fileUrl origin is not an authorized storage or app domain' },
@@ -403,25 +541,33 @@ export async function PUT(req: NextRequest) {
       }
     }
 
-    const updates: any = {
+    const updates: Record<string, unknown> = {
       title,
       file_name: fileName,
       file_url: fileUrl,
       cefr_level: level,
       category,
       description,
+      target_batch: targetBatch,
+      watermark_enabled: watermarkEnabled,
     };
 
-    const updateQuery = supabaseServer
-      .from('study_materials')
-      .update(updates)
-      .eq('id', id!);
-    const { data, error } = await (legacySchema
-      ? updateQuery
-      : updateQuery.eq('academy_id', sessionAcademyId)
-    )
-      .select()
-      .maybeSingle();
+    const runUpdate = (patch: Record<string, unknown>) => {
+      const updateQuery = supabaseServer.from('study_materials').update(patch).eq('id', id!);
+      return (legacySchema ? updateQuery : updateQuery.eq('academy_id', sessionAcademyId))
+        .select()
+        .maybeSingle();
+    };
+
+    let { data, error } = await runUpdate(updates);
+    if (error && isMissingMaterialMetaColumn(error)) {
+      const fallbackPatch = { ...updates };
+      delete fallbackPatch.target_batch;
+      delete fallbackPatch.watermark_enabled;
+      const retry = await runUpdate(fallbackPatch);
+      data = retry.data;
+      error = retry.error;
+    }
 
     if (error) {
       console.warn('Supabase study_materials update notice:', error.message);
@@ -435,6 +581,9 @@ export async function PUT(req: NextRequest) {
       level: level || data?.cefr_level || 'A1-A2',
       category: category || data?.category || 'Speaking & Discussion',
       description: description !== undefined ? description : data?.description,
+      targetBatch: targetBatch || data?.target_batch || 'All Batches',
+      watermarkEnabled:
+        body.watermarkEnabled !== undefined ? watermarkEnabled : Boolean(data?.watermark_enabled),
       isCustom: true,
     };
 

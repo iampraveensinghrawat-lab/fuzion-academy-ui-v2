@@ -7,6 +7,8 @@ export interface StudyMaterial {
   category: string;
   description: string;
   fileSize?: string;
+  targetBatch?: string;
+  watermarkEnabled?: boolean;
 }
 
 // Generated from 100% verified PDF files in public/materials

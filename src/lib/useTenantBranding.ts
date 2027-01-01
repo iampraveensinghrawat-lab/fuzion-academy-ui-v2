@@ -36,6 +36,7 @@ export interface TenantFeatures {
   aiCrm: boolean;
   feeCollection: boolean;
   recordedLectures: boolean;
+  sharedPdfLibrary: boolean;
 }
 
 export const DEFAULT_TENANT_FEATURES: TenantFeatures = {
@@ -49,6 +50,7 @@ export const DEFAULT_TENANT_FEATURES: TenantFeatures = {
   aiCrm: true,
   feeCollection: true,
   recordedLectures: true,
+  sharedPdfLibrary: true,
 };
 
 export type TenantSuspensionReason =
@@ -197,6 +199,7 @@ function mapFeatures(
     aiCrm: rawFeatures?.ai_crm_enabled !== false,
     feeCollection: rawFeatures?.fee_collection_enabled !== false,
     recordedLectures: rawFeatures?.recorded_lectures_enabled === true,
+    sharedPdfLibrary: rawFeatures?.shared_pdf_library_enabled !== false,
   };
 }
 

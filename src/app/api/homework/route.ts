@@ -13,6 +13,70 @@ import { isSameAcademy, resolveSessionAcademyId } from '@/lib/tenantContext';
 
 export const dynamic = 'force-dynamic';
 
+function sanitizeAttachmentUrl(
+  raw: unknown
+): { ok: true; url?: string } | { ok: false; error: string } {
+  if (raw === undefined || raw === null || raw === '') {
+    return { ok: true, url: undefined };
+  }
+  if (typeof raw !== 'string') {
+    return { ok: false, error: 'attachmentUrl must be a string' };
+  }
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return { ok: true, url: undefined };
+  }
+  if (trimmed.length > 500 || trimmed.includes('\\') || trimmed.includes('..')) {
+    return { ok: false, error: 'Invalid attachmentUrl' };
+  }
+  if (trimmed.startsWith('/api/pdf?file=')) {
+    const filePart = trimmed.slice('/api/pdf?file='.length);
+    let decoded = filePart;
+    try {
+      decoded = decodeURIComponent(filePart);
+    } catch {
+      return { ok: false, error: 'Invalid attachmentUrl encoding' };
+    }
+    if (!decoded || decoded.includes('..') || decoded.includes('\\')) {
+      return { ok: false, error: 'Invalid attachmentUrl path' };
+    }
+    return { ok: true, url: trimmed };
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:') {
+      return { ok: false, error: 'attachmentUrl must use https:// or /api/pdf?file=...' };
+    }
+    return { ok: true, url: trimmed };
+  } catch {
+    return { ok: false, error: 'attachmentUrl must be a valid https:// URL or /api/pdf?file=...' };
+  }
+}
+
+function sanitizeAttachmentText(raw: unknown, maxLen: number): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim().slice(0, maxLen);
+  return trimmed || undefined;
+}
+
+function sanitizeAttachmentFileName(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim().slice(0, 180);
+  if (!trimmed || trimmed.includes('..') || trimmed.includes('\\') || trimmed.includes('/')) {
+    return undefined;
+  }
+  return trimmed;
+}
+
+function sanitizeMaterialId(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim().slice(0, 100);
+  if (!trimmed || trimmed.includes('..') || trimmed.includes('\\')) {
+    return undefined;
+  }
+  return trimmed;
+}
+
 function matchesTarget(
   hw: CloudHomeworkItem,
   batch?: string,
@@ -183,6 +247,19 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const attachmentCheck = sanitizeAttachmentUrl(body.attachmentUrl);
+    if (!attachmentCheck.ok) {
+      return NextResponse.json({ error: attachmentCheck.error }, { status: 400 });
+    }
+    const attachmentUrl = attachmentCheck.url;
+    const attachmentTitle = attachmentUrl
+      ? sanitizeAttachmentText(body.attachmentTitle, 180)
+      : undefined;
+    const attachmentFileName = attachmentUrl
+      ? sanitizeAttachmentFileName(body.attachmentFileName)
+      : undefined;
+    const materialId = attachmentUrl ? sanitizeMaterialId(body.materialId) : undefined;
+
     const sessionAcademyId = resolveSessionAcademyId(session);
     const newItem: CloudHomeworkItem = {
       id: `hw-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -200,6 +277,10 @@ export async function POST(req: NextRequest) {
         year: 'numeric',
       }),
       completedByCodes: [],
+      ...(attachmentUrl ? { attachmentUrl } : {}),
+      ...(attachmentTitle ? { attachmentTitle } : {}),
+      ...(attachmentFileName ? { attachmentFileName } : {}),
+      ...(materialId ? { materialId } : {}),
     };
 
     const { homeworks } = await createCloudHomework(newItem);
