@@ -1256,10 +1256,18 @@ export default function DashboardTab() {
               )}
 
               <CalmlyRecommendedCard
-                title={recommendedMaterial?.title || 'Study Library'}
+                title={
+                  recommendedMaterial?.title
+                    ? recommendedMaterial.title.replace(/_/g, ' ')
+                    : 'Study Library'
+                }
                 subtitle={`PDF • ${recommendedMaterial?.level || displayCefr}`}
                 imageSrc="/marketing/images/step_04_student_portal.jpg"
-                imageAlt={recommendedMaterial?.title || 'Study library sheet'}
+                imageAlt={
+                  recommendedMaterial?.title
+                    ? recommendedMaterial.title.replace(/_/g, ' ')
+                    : 'Study library sheet'
+                }
                 actionKind="arrow"
                 badge="PDF"
                 onClick={() => setActiveTab('materials')}

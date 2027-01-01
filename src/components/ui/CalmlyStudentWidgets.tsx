@@ -5,48 +5,11 @@ import { ArrowRight, Play, Quote } from 'lucide-react';
 
 export type CalmlyPastelTone = 'sage' | 'sky' | 'peach' | 'lavender';
 
-const TONE_CLASSES: Record<
-  CalmlyPastelTone,
-  {
-    card: string;
-    iconWrap: string;
-    barFill: string;
-    barTrack: string;
-    tile: string;
-  }
-> = {
-  sage: {
-    card: 'bg-[#EEF6EF] border-[#D6E8D8] dark:bg-emerald-500/12 dark:border-emerald-500/25',
-    iconWrap:
-      'bg-white/90 text-[#2F7D57] border-[#D6E8D8] dark:bg-emerald-500/20 dark:text-emerald-300 dark:border-emerald-500/30',
-    barFill: 'bg-[#2F7D57] dark:bg-emerald-400',
-    barTrack: 'bg-[#D6E8D8] dark:bg-emerald-500/20',
-    tile: 'bg-[#EEF6EF] hover:bg-[#E4F0E6] border-[#D6E8D8] text-[#1E3A2B] dark:bg-emerald-500/12 dark:hover:bg-emerald-500/20 dark:border-emerald-500/25 dark:text-emerald-100',
-  },
-  sky: {
-    card: 'bg-[#EAF3FC] border-[#CFE2F5] dark:bg-sky-500/12 dark:border-sky-500/25',
-    iconWrap:
-      'bg-white/90 text-[#2563EB] border-[#CFE2F5] dark:bg-sky-500/20 dark:text-sky-300 dark:border-sky-500/30',
-    barFill: 'bg-[#2563EB] dark:bg-sky-400',
-    barTrack: 'bg-[#CFE2F5] dark:bg-sky-500/20',
-    tile: 'bg-[#EAF3FC] hover:bg-[#DEECFA] border-[#CFE2F5] text-[#1E3A5F] dark:bg-sky-500/12 dark:hover:bg-sky-500/20 dark:border-sky-500/25 dark:text-sky-100',
-  },
-  peach: {
-    card: 'bg-[#FEF1E6] border-[#F6DEC8] dark:bg-amber-500/12 dark:border-amber-500/25',
-    iconWrap:
-      'bg-white/90 text-[#EA580C] border-[#F6DEC8] dark:bg-amber-500/20 dark:text-amber-300 dark:border-amber-500/30',
-    barFill: 'bg-[#EA580C] dark:bg-amber-400',
-    barTrack: 'bg-[#F6DEC8] dark:bg-amber-500/20',
-    tile: 'bg-[#FEF1E6] hover:bg-[#FCE6D4] border-[#F6DEC8] text-[#5C2D12] dark:bg-amber-500/12 dark:hover:bg-amber-500/20 dark:border-amber-500/25 dark:text-amber-100',
-  },
-  lavender: {
-    card: 'bg-[#F1EFFD] border-[#DDD8F8] dark:bg-indigo-500/12 dark:border-indigo-500/25',
-    iconWrap:
-      'bg-white/90 text-[#6366F1] border-[#DDD8F8] dark:bg-indigo-500/20 dark:text-indigo-300 dark:border-indigo-500/30',
-    barFill: 'bg-[#6366F1] dark:bg-indigo-400',
-    barTrack: 'bg-[#DDD8F8] dark:bg-indigo-500/20',
-    tile: 'bg-[#F1EFFD] hover:bg-[#E7E3FA] border-[#DDD8F8] text-[#2E2A5C] dark:bg-indigo-500/12 dark:hover:bg-indigo-500/20 dark:border-indigo-500/25 dark:text-indigo-100',
-  },
+const TONE_HEX: Record<CalmlyPastelTone, string> = {
+  sage: '#10B981',
+  sky: '#38BDF8',
+  peach: '#F59E0B',
+  lavender: '#818CF8',
 };
 
 export interface CalmlyHeroBannerProps {
@@ -85,21 +48,29 @@ export function CalmlyHeroBanner({
       />
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#eef5ee] via-[#f5f7ef]/95 to-[#f5f7ef]/25 dark:from-slate-900 dark:via-slate-900/92 dark:to-slate-900/35"
+        className="pointer-events-none absolute inset-0"
+        style={{
+          background:
+            'linear-gradient(90deg, var(--fernly-surface) 0%, color-mix(in srgb, var(--fernly-surface) 93%, transparent) 46%, color-mix(in srgb, var(--fernly-surface) 22%, transparent) 100%)',
+        }}
       />
 
       <div className="relative z-10 flex w-full max-w-[460px] flex-col items-start gap-3.5 p-5 sm:p-7">
         <span
           className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-[0.14em]"
           style={{
-            backgroundColor: 'rgba(255,255,255,0.75)',
+            backgroundColor: 'var(--fernly-accent-soft)',
+            border: '1px solid color-mix(in srgb, var(--fernly-accent) 30%, transparent)',
             color: 'var(--fernly-accent-text)',
           }}
         >
           {eyebrow}
         </span>
 
-        <h2 className="text-xl sm:text-[26px] font-extrabold leading-[1.2] tracking-tight text-slate-900 dark:text-slate-100">
+        <h2
+          className="text-xl sm:text-[26px] font-extrabold leading-[1.2] tracking-tight"
+          style={{ color: 'var(--fernly-text)' }}
+        >
           {headline}
         </h2>
 
@@ -107,16 +78,17 @@ export function CalmlyHeroBanner({
           <button
             type="button"
             onClick={onCtaClick}
-            className="inline-flex items-center gap-2 rounded-full bg-white px-4 py-2.5 text-xs sm:text-sm font-bold text-slate-900 shadow-sm ring-1 ring-slate-900/10 transition-transform hover:scale-[1.02] hover:shadow cursor-pointer dark:bg-white dark:text-slate-900"
+            className="inline-flex items-center gap-2 rounded-full px-4 py-2.5 text-xs sm:text-sm font-bold text-white shadow-sm transition-transform hover:scale-[1.02] hover:opacity-95 cursor-pointer"
+            style={{ backgroundColor: 'var(--fernly-accent)', color: '#FFFFFF' }}
           >
-            <Play
-              className="h-3.5 w-3.5 fill-current shrink-0"
-              style={{ color: 'var(--fernly-accent)' }}
-            />
+            <Play className="h-3.5 w-3.5 fill-current shrink-0 text-white" />
             <span>{ctaLabel}</span>
           </button>
           {accentNote && (
-            <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+            <span
+              className="text-[11px] font-semibold"
+              style={{ color: 'var(--fernly-text-muted)' }}
+            >
               {accentNote}
             </span>
           )}
@@ -143,34 +115,56 @@ export function CalmlyGoalCard({
   percentage,
   onClick,
 }: CalmlyGoalCardProps) {
-  const styles = TONE_CLASSES[tone];
+  const toneHex = TONE_HEX[tone];
   const clamped = Math.min(100, Math.max(0, Math.round(Number(percentage) || 0)));
+
+  const cardStyle: React.CSSProperties = {
+    backgroundColor: `color-mix(in srgb, ${toneHex} 11%, var(--fernly-surface))`,
+    borderColor: `color-mix(in srgb, ${toneHex} 26%, var(--fernly-border))`,
+  };
 
   const content = (
     <>
       <div
-        className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border ${styles.iconWrap}`}
+        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border"
+        style={{
+          backgroundColor: `color-mix(in srgb, ${toneHex} 16%, var(--fernly-surface))`,
+          borderColor: `color-mix(in srgb, ${toneHex} 30%, var(--fernly-border))`,
+          color: toneHex,
+        }}
       >
         {icon}
       </div>
 
       <div className="mt-3 min-w-0">
-        <p className="truncate text-lg sm:text-xl font-extrabold leading-tight tracking-tight tabular-nums text-slate-900 dark:text-slate-100">
+        <p
+          className="truncate text-lg sm:text-xl font-extrabold leading-tight tracking-tight tabular-nums"
+          style={{ color: 'var(--fernly-text)' }}
+        >
           {value}
         </p>
-        <p className="mt-0.5 truncate text-xs font-medium text-slate-600 dark:text-slate-300">
+        <p
+          className="mt-0.5 truncate text-xs font-medium"
+          style={{ color: 'var(--fernly-text-muted)' }}
+        >
           {label}
         </p>
       </div>
 
       <div className="mt-3 flex items-center gap-2">
-        <div className={`h-1.5 flex-1 overflow-hidden rounded-full ${styles.barTrack}`}>
+        <div
+          className="h-1.5 flex-1 overflow-hidden rounded-full"
+          style={{ backgroundColor: `color-mix(in srgb, ${toneHex} 22%, var(--fernly-border))` }}
+        >
           <div
-            className={`h-full rounded-full transition-all duration-500 ${styles.barFill}`}
-            style={{ width: `${clamped}%` }}
+            className="h-full rounded-full transition-all duration-500"
+            style={{ width: `${clamped}%`, backgroundColor: toneHex }}
           />
         </div>
-        <span className="shrink-0 text-[10px] font-bold tabular-nums text-slate-600 dark:text-slate-300">
+        <span
+          className="shrink-0 text-[10px] font-bold tabular-nums"
+          style={{ color: 'var(--fernly-text-muted)' }}
+        >
           {clamped}%
         </span>
       </div>
@@ -182,7 +176,8 @@ export function CalmlyGoalCard({
       <button
         type="button"
         onClick={onClick}
-        className={`flex h-full w-full min-w-0 flex-col rounded-2xl border p-3.5 sm:p-4 text-left transition-transform hover:-translate-y-0.5 cursor-pointer ${styles.card}`}
+        className="flex h-full w-full min-w-0 flex-col rounded-2xl border p-3.5 sm:p-4 text-left transition-transform hover:-translate-y-0.5 cursor-pointer"
+        style={cardStyle}
       >
         {content}
       </button>
@@ -190,7 +185,10 @@ export function CalmlyGoalCard({
   }
 
   return (
-    <div className={`flex h-full w-full min-w-0 flex-col rounded-2xl border p-3.5 sm:p-4 ${styles.card}`}>
+    <div
+      className="flex h-full w-full min-w-0 flex-col rounded-2xl border p-3.5 sm:p-4"
+      style={cardStyle}
+    >
       {content}
     </div>
   );
@@ -236,7 +234,14 @@ export function CalmlyRecommendedCard({
           className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
         />
         {badge && (
-          <span className="absolute left-2.5 top-2.5 rounded-full bg-white/92 px-2 py-0.5 text-[10px] font-bold text-slate-800 shadow-sm dark:bg-slate-900/85 dark:text-slate-100">
+          <span
+            className="absolute left-2.5 top-2.5 rounded-full border px-2 py-0.5 text-[10px] font-bold shadow-sm backdrop-blur-sm"
+            style={{
+              backgroundColor: 'color-mix(in srgb, var(--fernly-surface) 90%, transparent)',
+              color: 'var(--fernly-text)',
+              borderColor: 'var(--fernly-border)',
+            }}
+          >
             {badge}
           </span>
         )}
@@ -432,16 +437,26 @@ export function CalmlyQuickActionsCard({
 
       <div className="mt-3.5 grid grid-cols-2 gap-2.5">
         {items.map((item) => {
-          const styles = TONE_CLASSES[item.tone];
+          const toneHex = TONE_HEX[item.tone];
           return (
             <button
               key={item.id}
               type="button"
               onClick={item.onClick}
-              className={`flex min-h-[56px] w-full min-w-0 items-center gap-2.5 rounded-2xl border px-3 py-2.5 text-left transition-transform hover:-translate-y-0.5 cursor-pointer ${styles.tile}`}
+              className="flex min-h-[56px] w-full min-w-0 items-center gap-2.5 rounded-2xl border px-3 py-2.5 text-left transition-all hover:-translate-y-0.5 hover:brightness-95 cursor-pointer"
+              style={{
+                backgroundColor: `color-mix(in srgb, ${toneHex} 11%, var(--fernly-surface))`,
+                borderColor: `color-mix(in srgb, ${toneHex} 26%, var(--fernly-border))`,
+                color: 'var(--fernly-text)',
+              }}
             >
               <span
-                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border ${styles.iconWrap}`}
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border"
+                style={{
+                  backgroundColor: `color-mix(in srgb, ${toneHex} 16%, var(--fernly-surface))`,
+                  borderColor: `color-mix(in srgb, ${toneHex} 30%, var(--fernly-border))`,
+                  color: toneHex,
+                }}
               >
                 {item.icon}
               </span>
