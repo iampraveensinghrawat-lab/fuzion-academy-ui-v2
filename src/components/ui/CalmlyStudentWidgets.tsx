@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { ArrowRight, Play, Quote } from 'lucide-react';
+import { ArrowRight, Flame, Play, Quote, Trophy } from 'lucide-react';
 
 export type CalmlyPastelTone = 'sage' | 'sky' | 'peach' | 'lavender';
 
@@ -610,6 +610,191 @@ export function CalmlyUpcomingQuoteCard({
           >
             {quote}
           </p>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+export interface CalmlyWeekDayStatus {
+  key: string;
+  label: string;
+  active: boolean;
+  isToday?: boolean;
+}
+
+export interface CalmlyXpStreakCardProps {
+  xp: number;
+  level: number;
+  xpToNextLevel: number;
+  levelProgressPct: number;
+  streakDays: number;
+  weekDays: CalmlyWeekDayStatus[];
+  onOpenLeaderboard?: () => void;
+}
+
+export function CalmlyXpStreakCard({
+  xp,
+  level,
+  xpToNextLevel,
+  levelProgressPct,
+  streakDays,
+  weekDays,
+  onOpenLeaderboard,
+}: CalmlyXpStreakCardProps) {
+  const clampedPct = Math.min(100, Math.max(0, Math.round(Number(levelProgressPct) || 0)));
+  const sageHex = TONE_HEX.sage;
+  const amberHex = TONE_HEX.peach;
+
+  return (
+    <section
+      className="rounded-3xl border p-5"
+      style={{
+        backgroundColor: 'var(--fernly-surface)',
+        borderColor: 'var(--fernly-border)',
+      }}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <h2
+          className="text-sm sm:text-base font-bold"
+          style={{ color: 'var(--fernly-text)' }}
+        >
+          XP &amp; Streak
+        </h2>
+        {onOpenLeaderboard && (
+          <button
+            type="button"
+            onClick={onOpenLeaderboard}
+            className="inline-flex items-center gap-1 text-xs font-semibold transition-opacity hover:opacity-75 cursor-pointer whitespace-nowrap"
+            style={{ color: 'var(--fernly-accent-text)' }}
+          >
+            <span>Leaderboard</span>
+            <ArrowRight className="h-3.5 w-3.5" />
+          </button>
+        )}
+      </div>
+
+      <div className="mt-3.5 grid grid-cols-1 gap-3 sm:grid-cols-2">
+        {/* XP & Level tile */}
+        <div
+          className="flex min-w-0 flex-col justify-between gap-2.5 rounded-2xl border p-3.5"
+          style={{
+            backgroundColor: `color-mix(in srgb, ${sageHex} 11%, var(--fernly-surface))`,
+            borderColor: `color-mix(in srgb, ${sageHex} 26%, var(--fernly-border))`,
+          }}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border"
+              style={{
+                backgroundColor: `color-mix(in srgb, ${sageHex} 16%, var(--fernly-surface))`,
+                borderColor: `color-mix(in srgb, ${sageHex} 30%, var(--fernly-border))`,
+                color: sageHex,
+              }}
+            >
+              <Trophy className="h-4 w-4" />
+            </span>
+            <span
+              className="rounded-full border px-2 py-0.5 text-[10px] font-bold tabular-nums whitespace-nowrap"
+              style={{
+                backgroundColor: `color-mix(in srgb, ${sageHex} 16%, var(--fernly-surface))`,
+                borderColor: `color-mix(in srgb, ${sageHex} 28%, var(--fernly-border))`,
+                color: 'var(--fernly-text)',
+              }}
+            >
+              Level {level}
+            </span>
+          </div>
+
+          <div className="min-w-0">
+            <p
+              className="truncate text-lg sm:text-xl font-extrabold leading-tight tracking-tight tabular-nums"
+              style={{ color: 'var(--fernly-text)' }}
+            >
+              {xp.toLocaleString()} XP
+            </p>
+            <div
+              className="mt-2 h-1.5 w-full overflow-hidden rounded-full"
+              style={{ backgroundColor: `color-mix(in srgb, ${sageHex} 22%, var(--fernly-border))` }}
+            >
+              <div
+                className="h-full rounded-full transition-all duration-500"
+                style={{ width: `${clampedPct}%`, backgroundColor: sageHex }}
+              />
+            </div>
+            <p
+              className="mt-1.5 truncate text-[10px] font-semibold tabular-nums"
+              style={{ color: 'var(--fernly-text-muted)' }}
+            >
+              {xpToNextLevel.toLocaleString()} XP to Level {level + 1}
+            </p>
+          </div>
+        </div>
+
+        {/* Active Streak tile */}
+        <div
+          className="flex min-w-0 flex-col justify-between gap-2.5 rounded-2xl border p-3.5"
+          style={{
+            backgroundColor: `color-mix(in srgb, ${amberHex} 11%, var(--fernly-surface))`,
+            borderColor: `color-mix(in srgb, ${amberHex} 26%, var(--fernly-border))`,
+          }}
+        >
+          <span
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border"
+            style={{
+              backgroundColor: `color-mix(in srgb, ${amberHex} 16%, var(--fernly-surface))`,
+              borderColor: `color-mix(in srgb, ${amberHex} 30%, var(--fernly-border))`,
+              color: amberHex,
+            }}
+          >
+            <Flame className="h-4 w-4" />
+          </span>
+
+          <div className="min-w-0">
+            <p
+              className="truncate text-lg sm:text-xl font-extrabold leading-tight tracking-tight tabular-nums"
+              style={{ color: 'var(--fernly-text)' }}
+            >
+              {streakDays} {streakDays === 1 ? 'Day' : 'Days'}
+            </p>
+            <p
+              className="mt-0.5 truncate text-[11px] font-medium"
+              style={{ color: 'var(--fernly-text-muted)' }}
+            >
+              Active Streak
+            </p>
+
+            <div className="mt-2.5 flex items-center justify-between gap-1" aria-label="Weekly visit streak">
+              {weekDays.map((day) => (
+                <span
+                  key={day.key}
+                  title={`${day.label}${day.active ? ' — Active' : day.isToday ? ' — Today' : ''}`}
+                  className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-[9px] font-bold"
+                  style={
+                    day.active
+                      ? {
+                          backgroundColor: amberHex,
+                          borderColor: amberHex,
+                          color: '#FFFFFF',
+                        }
+                      : day.isToday
+                        ? {
+                            backgroundColor: 'var(--fernly-surface)',
+                            borderColor: amberHex,
+                            color: amberHex,
+                          }
+                        : {
+                            backgroundColor: 'transparent',
+                            borderColor: `color-mix(in srgb, ${amberHex} 28%, var(--fernly-border))`,
+                            color: 'var(--fernly-text-muted)',
+                          }
+                  }
+                >
+                  {day.label}
+                </span>
+              ))}
+            </div>
+          </div>
         </div>
       </div>
     </section>

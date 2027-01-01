@@ -24,8 +24,10 @@ import {
   CalmlyQuickActionsCard,
   CalmlyRecommendedCard,
   CalmlyUpcomingQuoteCard,
+  CalmlyXpStreakCard,
   type CalmlyQuickActionItem,
   type CalmlyUpcomingItem,
+  type CalmlyWeekDayStatus,
 } from '@/components/ui/CalmlyStudentWidgets';
 import { GAMES_CATALOG } from '@/lib/gamesData';
 import { STUDY_MATERIALS } from '@/lib/materialsData';
@@ -769,6 +771,59 @@ export default function DashboardTab() {
   const todaySecondsLive = Math.max(0, (studentActivity?.todayTimeSeconds || 0) + unsentStudySeconds);
   const todayMinutes = Math.max(0, Math.floor(todaySecondsLive / 60));
 
+  // Real XP & Level progress matching xpEngine.ts (150 XP per level)
+  const numericXp = Math.max(0, Math.round(Number(displayXp) || 0));
+  const computedLevel = Math.max(1, Math.floor(numericXp / 150) + 1);
+  const xpIntoLevel = numericXp % 150;
+  const xpToNextLevel = 150 - xpIntoLevel;
+  const levelProgressPct = Math.round((xpIntoLevel / 150) * 100);
+
+  // Real Mon–Sun weekly streak dots strictly from logged activity dates + today's live time
+  const weeklyStreakDays: CalmlyWeekDayStatus[] = useMemo(() => {
+    const now = new Date();
+    const todayIstKey = getIstDateKey(now);
+    const activeDayKeys = new Set<string>();
+
+    for (const rec of speakingHistory) {
+      const idMatch = typeof rec.id === 'string' ? rec.id.match(/^spk-(\d{13})$/) : null;
+      const d = idMatch
+        ? new Date(Number(idMatch[1]))
+        : parseFlexibleDate(undefined, rec.date, now);
+      if (d && !Number.isNaN(d.getTime())) activeDayKeys.add(getIstDateKey(d));
+    }
+
+    for (const game of studentActivity?.recentGames || []) {
+      const d = parseFlexibleDate(game.playedAtIso, game.playedAt, now);
+      if (d) activeDayKeys.add(getIstDateKey(d));
+    }
+
+    for (const attempt of studentActivity?.quizAttempts || []) {
+      const d = parseFlexibleDate(attempt.completedAtIso, attempt.completedAt, now);
+      if (d) activeDayKeys.add(getIstDateKey(d));
+    }
+
+    if (todaySecondsLive > 0) {
+      activeDayKeys.add(todayIstKey);
+    }
+
+    const [ty, tm, td] = todayIstKey.split('-').map(Number);
+    const todayUtc = new Date(Date.UTC(ty, (tm || 1) - 1, td || 1));
+    const utcDay = todayUtc.getUTCDay(); // 0=Sun..6=Sat
+    const mondayOffset = utcDay === 0 ? -6 : 1 - utcDay;
+    const labels = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+
+    return labels.map((label, idx) => {
+      const dayUtc = new Date(todayUtc.getTime() + (mondayOffset + idx) * 86_400_000);
+      const key = dayUtc.toISOString().slice(0, 10);
+      return {
+        key,
+        label,
+        active: activeDayKeys.has(key),
+        isToday: key === todayIstKey,
+      };
+    });
+  }, [speakingHistory, studentActivity, todaySecondsLive]);
+
   const hasMarkedAttendance = Boolean(attendanceSummary && attendanceSummary.totalDays > 0);
   const realAttendancePct =
     hasMarkedAttendance && typeof attendanceSummary?.attendanceRate === 'number'
@@ -1414,6 +1469,16 @@ export default function DashboardTab() {
             items={upcomingTimelineItems}
             emptyMessage="No classes or deadlines due right now. Try a quick practice drill!"
             quote={dailyQuote}
+          />
+
+          <CalmlyXpStreakCard
+            xp={numericXp}
+            level={computedLevel}
+            xpToNextLevel={xpToNextLevel}
+            levelProgressPct={levelProgressPct}
+            streakDays={Math.max(0, Number(displayStreak) || 0)}
+            weekDays={weeklyStreakDays}
+            onOpenLeaderboard={() => setActiveTab('leaderboard')}
           />
         </div>
       </div>
