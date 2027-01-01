@@ -86,7 +86,6 @@ export default function FacultyPortalTab() {
     updateStudent,
     deleteStudent,
     addHomework,
-    customMaterials,
     addMaterial,
     deleteMaterial,
     updateMaterial,
@@ -137,6 +136,10 @@ export default function FacultyPortalTab() {
   ]);
   const [newBatchName, setNewBatchName] = useState('');
   const brand = useTenantBranding();
+  const canViewSharedEnglishPdfs =
+    brand.academyCategory !== 'general' && brand.features.sharedPdfLibrary;
+  const canUploadPdfs = brand.features.pdfUploader;
+  const hasStudyLibrary = canViewSharedEnglishPdfs || canUploadPdfs;
   const [newBatchMode, setNewBatchMode] = useState<'hybrid' | 'online' | 'offline'>('hybrid');
   const [newBatchTiming, setNewBatchTiming] = useState('');
   const [newBatchLevel, setNewBatchLevel] = useState('');
@@ -351,16 +354,6 @@ export default function FacultyPortalTab() {
       })
       .catch((err) => devWarn('Cloud games fetch notice:', err));
 
-    fetch('/api/materials', { cache: 'no-store', credentials: 'include' })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (data?.materials && Array.isArray(data.materials)) {
-          setAcademyMaterials(data.materials as StudyMaterial[]);
-          data.materials.forEach((m: any) => addMaterial(m));
-        }
-      })
-      .catch((err) => devWarn('Cloud materials fetch notice:', err));
-
     fetch(`/api/fee-reminders?t=${Date.now()}`, {
       cache: 'no-store',
       credentials: 'include',
@@ -396,7 +389,33 @@ export default function FacultyPortalTab() {
         }
       })
       .catch(() => {});
-  }, [addMaterial, applyRemoteGameDeletions]);
+  }, [applyRemoteGameDeletions]);
+
+  useEffect(() => {
+    if (!hasStudyLibrary) {
+      setAcademyMaterials([]);
+      return;
+    }
+    let active = true;
+    fetch('/api/materials', { cache: 'no-store', credentials: 'include' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!active) return;
+        if (data?.materials && Array.isArray(data.materials)) {
+          setAcademyMaterials(data.materials as StudyMaterial[]);
+        } else {
+          setAcademyMaterials([]);
+        }
+      })
+      .catch((err) => {
+        if (!active) return;
+        devWarn('Cloud materials fetch notice:', err);
+        setAcademyMaterials([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [hasStudyLibrary, brand.slug]);
 
   const handleCreateQuiz = async () => {
     if (!quizTitle.trim()) return;
@@ -466,8 +485,7 @@ export default function FacultyPortalTab() {
           })
         : 'Next Session';
 
-      const availableStaticMaterials =
-        brand.features.sharedPdfLibrary !== false ? STUDY_MATERIALS : [];
+      const availableStaticMaterials = canViewSharedEnglishPdfs ? STUDY_MATERIALS : [];
       const selectedMaterial = hwSelectedMaterialId
         ? academyMaterials.find((m) => m.id === hwSelectedMaterialId) ||
           availableStaticMaterials.find((m) => m.id === hwSelectedMaterialId)
@@ -716,6 +734,7 @@ export default function FacultyPortalTab() {
       devWarn('Delete material notice:', e);
     }
     deleteMaterial(id);
+    setAcademyMaterials((prev) => prev.filter((m) => m.id !== id));
   };
 
   const handleModalReplaceMaterial = async (e: React.FormEvent) => {
@@ -798,6 +817,12 @@ export default function FacultyPortalTab() {
       };
 
       updateMaterial(replacingMaterial.id, updatedMat);
+      setAcademyMaterials((prev) => {
+        const exists = prev.some((m) => m.id === replacingMaterial.id);
+        return exists
+          ? prev.map((m) => (m.id === replacingMaterial.id ? updatedMat : m))
+          : [updatedMat, ...prev];
+      });
       setReplacingMaterial(null);
     } catch (err: any) {
       setReplaceMaterialError(err.message || 'Failed to replace PDF material');
@@ -935,6 +960,10 @@ export default function FacultyPortalTab() {
       };
 
       addMaterial(createdMaterial);
+      setAcademyMaterials((prev) => [
+        createdMaterial,
+        ...prev.filter((m) => m.id !== createdMaterial.id),
+      ]);
       setPdfUploadSuccess(true);
       setPdfFile(null);
       setPdfTitle('');
@@ -1436,7 +1465,9 @@ export default function FacultyPortalTab() {
           { id: 'quizzes', label: 'Tests & Quizzes', icon: FileQuestion },
           { id: 'homework', label: 'Homework', icon: BookOpen },
           { id: 'uploader', label: 'HTML Game Uploader', icon: Upload },
-          { id: 'pdf-uploader', label: 'PDF Study Uploader', icon: Upload },
+          ...(canUploadPdfs
+            ? [{ id: 'pdf-uploader', label: 'PDF Study Uploader', icon: Upload }]
+            : []),
           { id: 'reports', label: 'Reports & Export', icon: Download },
         ].map((tab) => {
           const TabIcon = tab.icon;
@@ -3089,7 +3120,7 @@ export default function FacultyPortalTab() {
                     ))}
                   </optgroup>
                 )}
-                {brand.features.sharedPdfLibrary !== false && (
+                {canViewSharedEnglishPdfs && (
                   <optgroup label="Shared English Library PDFs">
                     {STUDY_MATERIALS.map((mat) => (
                       <option key={mat.id} value={mat.id}>
@@ -3725,7 +3756,7 @@ export default function FacultyPortalTab() {
       )}
 
       {/* 7. Sub-Tab: PDF Study Material Uploader */}
-      {activeSubTab === 'pdf-uploader' && (
+      {canUploadPdfs && activeSubTab === 'pdf-uploader' && (
         <div
           className="rounded-3xl p-5 sm:p-7 border shadow-2xs space-y-6 animate-fade-in"
           style={{
@@ -3962,8 +3993,8 @@ export default function FacultyPortalTab() {
             </div>
           </form>
 
-          {/* Recently Uploaded PDF Materials Table */}
-          {customMaterials && customMaterials.length > 0 && (
+          {/* Recently Uploaded PDF Materials Table (strictly academy-scoped) */}
+          {academyMaterials.length > 0 && (
             <div
               className="pt-6 border-t space-y-3"
               style={{ borderColor: 'var(--fernly-border, #E3E7E4)' }}
@@ -3972,11 +4003,11 @@ export default function FacultyPortalTab() {
                 className="font-bold text-xs uppercase tracking-wider"
                 style={{ color: 'var(--fernly-text-muted, #646D67)' }}
               >
-                Your Recently Uploaded PDFs ({customMaterials.length})
+                Your Recently Uploaded PDFs ({academyMaterials.length})
               </h3>
 
               <div className="space-y-2">
-                {customMaterials.map((mat) => (
+                {academyMaterials.map((mat) => (
                   <div
                     key={mat.id}
                     className="p-3.5 border rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"

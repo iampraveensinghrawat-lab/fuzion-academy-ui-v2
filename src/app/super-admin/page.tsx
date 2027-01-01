@@ -132,6 +132,7 @@ const DEFAULT_FEATURE_FLAGS: PlanFeatureDefaults = {
   fee_collection_enabled: true,
   recorded_lectures_enabled: true,
   shared_pdf_library_enabled: true,
+  pdf_uploader_enabled: true,
 };
 
 const MASTER_FEATURE_ITEMS: Array<{
@@ -193,6 +194,11 @@ const MASTER_FEATURE_ITEMS: Array<{
     key: 'shared_pdf_library_enabled',
     title: 'Shared 120+ English PDFs',
     desc: 'Include the 120+ preloaded English study PDFs. Turn OFF for Maths/Science/non-English centers so teachers upload only their own branded PDFs.',
+  },
+  {
+    key: 'pdf_uploader_enabled',
+    title: 'PDF Uploader',
+    desc: 'Allow teachers & admins to upload, watermark, batch-scope, and assign their own branded PDFs.',
   },
 ];
 
@@ -691,7 +697,10 @@ export default function SuperAdminPage() {
           googleReviewUrl: trimmedGoogleReviewUrl || null,
           gamesLibraryEnabled: form.features.games_library_enabled,
           whatsappAlertsEnabled: form.features.whatsapp_alerts_enabled,
-          features: form.features,
+          features:
+            form.academyCategory === 'general'
+              ? { ...form.features, shared_pdf_library_enabled: false }
+              : form.features,
         }),
       });
       const data = await res.json();
@@ -2558,53 +2567,68 @@ export default function SuperAdminPage() {
                 </div>
 
                 <div className="pt-2 space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold">Master Feature Toggles ({MASTER_FEATURE_ITEMS.length})</span>
-                    {loadingFeatures && (
-                      <span
-                        className="inline-flex items-center gap-1 text-[10px]"
-                        style={{ color: 'var(--fernly-text-muted)' }}
-                      >
-                        <Loader2 className="w-3 h-3 animate-spin" />
-                        Loading...
-                      </span>
-                    )}
-                  </div>
-                  {MASTER_FEATURE_ITEMS.map((item) => (
-                    <label
-                      key={item.key}
-                      className="flex items-center justify-between gap-3 rounded-xl border p-3 cursor-pointer"
-                      style={{
-                        backgroundColor: 'var(--fernly-canvas)',
-                        borderColor: 'var(--fernly-border)',
-                      }}
-                    >
-                      <div>
-                        <p className="font-bold">{item.title}</p>
-                        <p className="text-[11px]" style={{ color: 'var(--fernly-text-muted)' }}>
-                          {item.desc}
-                        </p>
-                      </div>
-                      <input
-                        type="checkbox"
-                        checked={form.features[item.key]}
-                        onChange={(e) => {
-                          const checked = e.target.checked;
-                          setForm((prev) => ({
-                            ...prev,
-                            features: { ...prev.features, [item.key]: checked },
-                            ...(item.key === 'games_library_enabled'
-                              ? { gamesLibraryEnabled: checked }
-                              : {}),
-                            ...(item.key === 'whatsapp_alerts_enabled'
-                              ? { whatsappAlertsEnabled: checked }
-                              : {}),
-                          }));
-                        }}
-                        className="w-4 h-4 accent-[#0F5132] shrink-0"
-                      />
-                    </label>
-                  ))}
+                  {(() => {
+                    const visibleFeatureItems = MASTER_FEATURE_ITEMS.filter(
+                      (item) =>
+                        !(
+                          form.academyCategory === 'general' &&
+                          item.key === 'shared_pdf_library_enabled'
+                        )
+                    );
+                    return (
+                      <>
+                        <div className="flex items-center justify-between">
+                          <span className="font-bold">
+                            Master Feature Toggles ({visibleFeatureItems.length})
+                          </span>
+                          {loadingFeatures && (
+                            <span
+                              className="inline-flex items-center gap-1 text-[10px]"
+                              style={{ color: 'var(--fernly-text-muted)' }}
+                            >
+                              <Loader2 className="w-3 h-3 animate-spin" />
+                              Loading...
+                            </span>
+                          )}
+                        </div>
+                        {visibleFeatureItems.map((item) => (
+                          <label
+                            key={item.key}
+                            className="flex items-center justify-between gap-3 rounded-xl border p-3 cursor-pointer"
+                            style={{
+                              backgroundColor: 'var(--fernly-canvas)',
+                              borderColor: 'var(--fernly-border)',
+                            }}
+                          >
+                            <div>
+                              <p className="font-bold">{item.title}</p>
+                              <p className="text-[11px]" style={{ color: 'var(--fernly-text-muted)' }}>
+                                {item.desc}
+                              </p>
+                            </div>
+                            <input
+                              type="checkbox"
+                              checked={form.features[item.key]}
+                              onChange={(e) => {
+                                const checked = e.target.checked;
+                                setForm((prev) => ({
+                                  ...prev,
+                                  features: { ...prev.features, [item.key]: checked },
+                                  ...(item.key === 'games_library_enabled'
+                                    ? { gamesLibraryEnabled: checked }
+                                    : {}),
+                                  ...(item.key === 'whatsapp_alerts_enabled'
+                                    ? { whatsappAlertsEnabled: checked }
+                                    : {}),
+                                }));
+                              }}
+                              className="w-4 h-4 accent-[#0F5132] shrink-0"
+                            />
+                          </label>
+                        ))}
+                      </>
+                    );
+                  })()}
                 </div>
               </div>
 

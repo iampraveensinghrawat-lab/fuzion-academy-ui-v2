@@ -139,6 +139,7 @@ interface EdgeAcademyFeatures {
   fee_collection_enabled: boolean;
   recorded_lectures_enabled: boolean;
   shared_pdf_library_enabled: boolean;
+  pdf_uploader_enabled: boolean;
 }
 
 type EdgeAcademyAccessResult =
@@ -306,9 +307,15 @@ async function fetchAcademyAccessEdge(lookup: {
 
   let features: EdgeAcademyFeatures | undefined;
   let flagsRes = await fetchSupabaseEdgeJson<Array<Record<string, unknown>>>(
-    `${supabaseUrl}/rest/v1/academy_feature_flags?academy_id=eq.${encodeURIComponent(resolvedId)}&select=portal_access_enabled,ai_speaking_coach_enabled,games_library_enabled,parent_portal_enabled,online_classes_enabled,admissions_test_enabled,whatsapp_alerts_enabled,ai_crm_enabled,fee_collection_enabled,recorded_lectures_enabled,shared_pdf_library_enabled&limit=1`,
+    `${supabaseUrl}/rest/v1/academy_feature_flags?academy_id=eq.${encodeURIComponent(resolvedId)}&select=portal_access_enabled,ai_speaking_coach_enabled,games_library_enabled,parent_portal_enabled,online_classes_enabled,admissions_test_enabled,whatsapp_alerts_enabled,ai_crm_enabled,fee_collection_enabled,recorded_lectures_enabled,shared_pdf_library_enabled,pdf_uploader_enabled&limit=1`,
     serviceRoleKey
   );
+  if (!flagsRes.ok) {
+    flagsRes = await fetchSupabaseEdgeJson<Array<Record<string, unknown>>>(
+      `${supabaseUrl}/rest/v1/academy_feature_flags?academy_id=eq.${encodeURIComponent(resolvedId)}&select=portal_access_enabled,ai_speaking_coach_enabled,games_library_enabled,parent_portal_enabled,online_classes_enabled,admissions_test_enabled,whatsapp_alerts_enabled,ai_crm_enabled,fee_collection_enabled,recorded_lectures_enabled,shared_pdf_library_enabled&limit=1`,
+      serviceRoleKey
+    );
+  }
   if (!flagsRes.ok) {
     flagsRes = await fetchSupabaseEdgeJson<Array<Record<string, unknown>>>(
       `${supabaseUrl}/rest/v1/academy_feature_flags?academy_id=eq.${encodeURIComponent(resolvedId)}&select=portal_access_enabled,ai_speaking_coach_enabled,games_library_enabled,parent_portal_enabled,online_classes_enabled,admissions_test_enabled,whatsapp_alerts_enabled,ai_crm_enabled,fee_collection_enabled,recorded_lectures_enabled&limit=1`,
@@ -330,6 +337,7 @@ async function fetchAcademyAccessEdge(lookup: {
       fee_collection_enabled: flagRow.fee_collection_enabled !== false,
       recorded_lectures_enabled: flagRow.recorded_lectures_enabled === true,
       shared_pdf_library_enabled: flagRow.shared_pdf_library_enabled !== false,
+      pdf_uploader_enabled: flagRow.pdf_uploader_enabled !== false,
     };
   }
 

@@ -37,6 +37,7 @@ export interface TenantFeatures {
   feeCollection: boolean;
   recordedLectures: boolean;
   sharedPdfLibrary: boolean;
+  pdfUploader: boolean;
 }
 
 export const DEFAULT_TENANT_FEATURES: TenantFeatures = {
@@ -51,6 +52,7 @@ export const DEFAULT_TENANT_FEATURES: TenantFeatures = {
   feeCollection: true,
   recordedLectures: true,
   sharedPdfLibrary: true,
+  pdfUploader: true,
 };
 
 export type TenantSuspensionReason =
@@ -200,6 +202,7 @@ function mapFeatures(
     feeCollection: rawFeatures?.fee_collection_enabled !== false,
     recordedLectures: rawFeatures?.recorded_lectures_enabled === true,
     sharedPdfLibrary: rawFeatures?.shared_pdf_library_enabled !== false,
+    pdfUploader: rawFeatures?.pdf_uploader_enabled !== false,
   };
 }
 

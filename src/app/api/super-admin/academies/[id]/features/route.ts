@@ -23,6 +23,7 @@ const FLAG_KEYS: Array<keyof PlanFeatureDefaults> = [
   'fee_collection_enabled',
   'recorded_lectures_enabled',
   'shared_pdf_library_enabled',
+  'pdf_uploader_enabled',
 ];
 
 export async function GET(

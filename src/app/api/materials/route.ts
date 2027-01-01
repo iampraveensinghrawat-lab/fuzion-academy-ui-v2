@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { supabaseServer } from '@/lib/supabaseServer';
+import fs from 'fs';
+import path from 'path';
+import { isSupabaseServerConfigured, supabaseServer } from '@/lib/supabaseServer';
 import {
   VALID_MATERIAL_CATEGORIES,
   VALID_MATERIAL_LEVELS,
@@ -17,9 +19,86 @@ import {
   isSameAcademy,
   resolveSessionAcademyId,
 } from '@/lib/tenantContext';
+import {
+  checkAcademyAccessById,
+  checkAcademyServiceEnabled,
+} from '@/lib/academyAccessGuard';
+import {
+  buildCenterPdfStoragePath,
+  extractStoragePathFromUrl,
+  isPathOwnedByAcademy,
+  sanitizeAcademyStorageKey,
+} from '@/lib/studyLibraryAccess';
 import { getCloudRegistry } from '@/lib/serverSyncRegistry';
 
 export const dynamic = 'force-dynamic';
+
+async function enforcePdfUploaderEnabled(
+  sessionAcademyId: string
+): Promise<NextResponse | null> {
+  const guard = await checkAcademyServiceEnabled(sessionAcademyId, 'pdf_uploader_enabled');
+  if (!guard.allowed) {
+    const error =
+      guard.reason === 'service_disabled'
+        ? 'PDF Uploader is disabled for this coaching center.'
+        : 'Center portal unavailable.';
+    return NextResponse.json({ error }, { status: 403 });
+  }
+  return null;
+}
+
+function isStorageUrlOwnedByAcademy(fileUrl: string, sessionAcademyId: string): boolean {
+  const storagePath = extractStoragePathFromUrl(fileUrl, 'study-materials');
+  if (!storagePath) return true;
+  return isPathOwnedByAcademy(storagePath, sessionAcademyId);
+}
+
+async function removeOwnedMaterialAssets(
+  sessionAcademyId: string,
+  fileUrl?: string | null,
+  fileName?: string | null
+): Promise<void> {
+  let safeAcademyId: string;
+  try {
+    safeAcademyId = sanitizeAcademyStorageKey(sessionAcademyId);
+  } catch {
+    return;
+  }
+
+  // 1. Remove from Supabase Storage ONLY if path strictly belongs to this academy folder
+  if (isSupabaseServerConfigured && fileUrl) {
+    const storagePath = extractStoragePathFromUrl(fileUrl, 'study-materials');
+    if (storagePath && isPathOwnedByAcademy(storagePath, sessionAcademyId)) {
+      try {
+        await supabaseServer.storage.from('study-materials').remove([storagePath]);
+      } catch (err) {
+        console.warn('[materials] Failed to remove owned Supabase PDF:', err);
+      }
+    }
+  }
+
+  // 2. Remove local disk fallback file ONLY inside .uploads/materials/<safeAcademyId>/
+  if (fileName && typeof fileName === 'string') {
+    const baseName = path.basename(fileName.replace(/\\/g, '/'));
+    if (baseName && baseName.toLowerCase().endsWith('.pdf')) {
+      const logicalPath = `${safeAcademyId}/${baseName}`;
+      if (isPathOwnedByAcademy(logicalPath, sessionAcademyId)) {
+        const centerDir = path.resolve(process.cwd(), '.uploads', 'materials', safeAcademyId);
+        const candidatePath = path.resolve(centerDir, baseName);
+        if (candidatePath.startsWith(centerDir + path.sep) && fs.existsSync(candidatePath)) {
+          try {
+            const stat = fs.lstatSync(candidatePath);
+            if (stat.isFile()) {
+              fs.unlinkSync(candidatePath);
+            }
+          } catch (err) {
+            console.warn('[materials] Failed to remove owned local PDF:', err);
+          }
+        }
+      }
+    }
+  }
+}
 
 function isMissingAcademyIdColumn(error: { message?: string } | null | undefined): boolean {
   return Boolean(error?.message?.toLowerCase().includes('academy_id'));
@@ -128,6 +207,10 @@ export async function GET(req: NextRequest) {
     }
 
     const sessionAcademyId = resolveSessionAcademyId(session);
+    const access = await checkAcademyAccessById(sessionAcademyId);
+    if (!access.allowed) {
+      return NextResponse.json({ error: 'Center portal unavailable.' }, { status: 403 });
+    }
     const isDefault = sessionAcademyId === DEFAULT_ACADEMY_ID;
 
     let { data, error } = await supabaseServer
@@ -255,6 +338,12 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const sessionAcademyId = resolveSessionAcademyId(session);
+    const uploaderBlocked = await enforcePdfUploaderEnabled(sessionAcademyId);
+    if (uploaderBlocked) {
+      return uploaderBlocked;
+    }
+
     const contentType = req.headers.get('content-type') || '';
 
     // A. Direct JSON Metadata Registration
@@ -284,7 +373,12 @@ export async function POST(req: NextRequest) {
           { status: 400 }
         );
       }
-      const sessionAcademyId = resolveSessionAcademyId(session);
+      if (!isStorageUrlOwnedByAcademy(fileUrl, sessionAcademyId)) {
+        return NextResponse.json(
+          { error: 'Forbidden: cannot reference another center’s PDF storage path.' },
+          { status: 403 }
+        );
+      }
       const timestamp = Date.now();
       const materialId = `mat-upload-${timestamp}`;
       const finalDescription =
@@ -389,33 +483,55 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: contentCheck.error }, { status: 400 });
     }
 
-    const timestamp = Date.now();
-    const cleanName = `${timestamp}_${sanitizeUploadFilename(file.name, 'pdf')}`;
-    const storagePath = cleanName;
-
-    // 1. Upload to Supabase Cloud Storage
-    const { error: uploadError } = await supabaseServer.storage
-      .from('study-materials')
-      .upload(storagePath, buffer, {
-        contentType: 'application/pdf',
-        upsert: true,
-      });
-
-    if (uploadError) {
-      console.error('Supabase Storage upload error:', uploadError);
-      return safeErrorResponse(uploadError, 'Cloud storage upload failed', 500);
+    let safeAcademyId: string;
+    try {
+      safeAcademyId = sanitizeAcademyStorageKey(sessionAcademyId);
+    } catch {
+      return NextResponse.json({ error: 'Invalid coaching center identifier.' }, { status: 403 });
     }
 
-    // 2. Get permanent public HTTPS URL
-    const { data: publicUrlData } = supabaseServer.storage
-      .from('study-materials')
-      .getPublicUrl(storagePath);
+    const timestamp = Date.now();
+    const cleanName = `${timestamp}_${sanitizeUploadFilename(file.name, 'pdf')}`;
+    const storagePath = buildCenterPdfStoragePath(sessionAcademyId, cleanName);
 
-    const publicUrl = publicUrlData.publicUrl;
+    let publicUrl: string;
+    if (isSupabaseServerConfigured) {
+      // 1. Upload strictly under center-ID folder in Supabase Cloud Storage
+      const { error: uploadError } = await supabaseServer.storage
+        .from('study-materials')
+        .upload(storagePath, buffer, {
+          contentType: 'application/pdf',
+          upsert: true,
+        });
+
+      if (uploadError) {
+        console.error('Supabase Storage upload error:', uploadError);
+        return safeErrorResponse(uploadError, 'Cloud storage upload failed', 500);
+      }
+
+      // 2. Get permanent public HTTPS URL
+      const { data: publicUrlData } = supabaseServer.storage
+        .from('study-materials')
+        .getPublicUrl(storagePath);
+
+      publicUrl = publicUrlData.publicUrl;
+    } else {
+      // Local disk fallback strictly scoped under .uploads/materials/<safeAcademyId>/
+      const centerDir = path.resolve(process.cwd(), '.uploads', 'materials', safeAcademyId);
+      const targetFile = path.resolve(centerDir, path.basename(storagePath));
+      if (
+        !isPathOwnedByAcademy(storagePath, sessionAcademyId) ||
+        !targetFile.startsWith(centerDir + path.sep)
+      ) {
+        return NextResponse.json({ error: 'Invalid center storage path.' }, { status: 400 });
+      }
+      fs.mkdirSync(centerDir, { recursive: true });
+      fs.writeFileSync(targetFile, buffer);
+      publicUrl = `/api/pdf?file=${encodeURIComponent(path.basename(storagePath))}`;
+    }
+
     const materialId = `mat-upload-${timestamp}`;
     const cleanTitle = title.trim() || file.name.replace(/\.[^/.]+$/, '');
-
-    const sessionAcademyId = resolveSessionAcademyId(session);
 
     // 3. Save to Supabase 'study_materials' table
     const finalDescription =
@@ -483,6 +599,12 @@ export async function PUT(req: NextRequest) {
       );
     }
 
+    const sessionAcademyId = resolveSessionAcademyId(session);
+    const uploaderBlocked = await enforcePdfUploaderEnabled(sessionAcademyId);
+    if (uploaderBlocked) {
+      return uploaderBlocked;
+    }
+
     const body = await req.json();
     const validation = validateMaterialInput(body, true);
     if (!validation.success || !validation.data) {
@@ -509,12 +631,16 @@ export async function PUT(req: NextRequest) {
         { status: 400 }
       );
     }
-
-    const sessionAcademyId = resolveSessionAcademyId(session);
+    if (!isStorageUrlOwnedByAcademy(fileUrl, sessionAcademyId)) {
+      return NextResponse.json(
+        { error: 'Forbidden: cannot reference another center’s PDF storage path.' },
+        { status: 403 }
+      );
+    }
 
     const { data: existing, error: lookupError } = await supabaseServer
       .from('study_materials')
-      .select('id, academy_id')
+      .select('id, academy_id, file_name, file_url')
       .eq('id', id!)
       .maybeSingle();
 
@@ -573,6 +699,17 @@ export async function PUT(req: NextRequest) {
       console.warn('Supabase study_materials update notice:', error.message);
     }
 
+    // If the file was replaced, remove old asset ONLY when strictly owned by this academy
+    const prevRow = existing as { file_name?: string | null; file_url?: string | null } | null;
+    if (
+      !error &&
+      prevRow &&
+      ((prevRow.file_url && prevRow.file_url !== fileUrl) ||
+        (prevRow.file_name && prevRow.file_name !== fileName))
+    ) {
+      await removeOwnedMaterialAssets(sessionAcademyId, prevRow.file_url, prevRow.file_name);
+    }
+
     const updatedMaterial = {
       id,
       title: title || data?.title,
@@ -610,6 +747,12 @@ export async function DELETE(req: NextRequest) {
       );
     }
 
+    const sessionAcademyId = resolveSessionAcademyId(session);
+    const uploaderBlocked = await enforcePdfUploaderEnabled(sessionAcademyId);
+    if (uploaderBlocked) {
+      return uploaderBlocked;
+    }
+
     const { searchParams } = new URL(req.url);
     const id = searchParams.get('id');
 
@@ -617,11 +760,9 @@ export async function DELETE(req: NextRequest) {
       return NextResponse.json({ error: 'Valid Material ID required' }, { status: 400 });
     }
 
-    const sessionAcademyId = resolveSessionAcademyId(session);
-
     const { data: existing, error: lookupError } = await supabaseServer
       .from('study_materials')
-      .select('id, academy_id')
+      .select('id, academy_id, file_name, file_url')
       .eq('id', id)
       .maybeSingle();
 
@@ -660,6 +801,9 @@ export async function DELETE(req: NextRequest) {
     if (error) {
       return safeErrorResponse(error, 'Failed to remove material from cloud catalog', 500);
     }
+
+    const existingRow = existing as { file_name?: string | null; file_url?: string | null };
+    await removeOwnedMaterialAssets(sessionAcademyId, existingRow.file_url, existingRow.file_name);
 
     return NextResponse.json({ success: true, message: 'Material removed from cloud catalog' });
   } catch (err: any) {

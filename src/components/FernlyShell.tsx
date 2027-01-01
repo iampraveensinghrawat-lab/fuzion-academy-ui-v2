@@ -1085,6 +1085,10 @@ export default function FernlyShell({
 
   const showFacultyPortal =
     currentUser?.role === 'teacher' || currentUser?.role === 'admin';
+  const canViewSharedEnglishPdfs =
+    brand.academyCategory !== 'general' && brand.features.sharedPdfLibrary;
+  const canUploadPdfs = brand.features.pdfUploader;
+  const hasStudyLibrary = canViewSharedEnglishPdfs || canUploadPdfs;
 
   const menuItems = useMemo(
     () => [
@@ -1101,7 +1105,9 @@ export default function FernlyShell({
       ...(FEATURE_FLAGS.SPEAKING_LAB_ENABLED && brand.features.aiSpeakingCoach
         ? [{ id: 'speaking' as const, label: 'Speaking Lab', icon: Mic }]
         : []),
-      { id: 'materials' as const, label: 'Study Library', icon: BookOpen },
+      ...(hasStudyLibrary
+        ? [{ id: 'materials' as const, label: 'Study Library', icon: BookOpen }]
+        : []),
       { id: 'leaderboard' as const, label: 'Leaderboard', icon: Trophy },
       ...(showFacultyPortal
         ? [{ id: 'faculty' as const, label: 'Faculty Portal', icon: ShieldCheck }]
@@ -1109,6 +1115,7 @@ export default function FernlyShell({
     ],
     [
       showFacultyPortal,
+      hasStudyLibrary,
       brand.features.gamesLibrary,
       brand.features.onlineClasses,
       brand.features.recordedLectures,
@@ -1132,7 +1139,14 @@ export default function FernlyShell({
       ...(FEATURE_FLAGS.SPEAKING_LAB_ENABLED && brand.features.aiSpeakingCoach
         ? [{ id: 'speaking', label: 'AI Speaking Lab & Pronunciation', category: 'Practice', action: () => navigateToTab('speaking') }]
         : []),
-      { id: 'materials', label: 'Study Library (120+ PDFs & Lessons)', category: 'PDFs', action: () => navigateToTab('materials') },
+      ...(hasStudyLibrary
+        ? [{
+            id: 'materials',
+            label: canViewSharedEnglishPdfs ? 'Study Library (120+ PDFs & Lessons)' : 'Study Library (Center PDFs)',
+            category: 'PDFs',
+            action: () => navigateToTab('materials'),
+          }]
+        : []),
       { id: 'leaderboard', label: 'Batch & Academy Leaderboard', category: 'Rankings', action: () => navigateToTab('leaderboard') },
       { id: 'profile', label: 'Profile & Certificates', category: 'Account', action: () => navigateToTab('profile') },
       ...(showFacultyPortal
@@ -1143,6 +1157,8 @@ export default function FernlyShell({
     ],
     [
       showFacultyPortal,
+      hasStudyLibrary,
+      canViewSharedEnglishPdfs,
       brand.features.gamesLibrary,
       brand.features.onlineClasses,
       brand.features.recordedLectures,
@@ -2992,7 +3008,9 @@ export default function FernlyShell({
                 ...(FEATURE_FLAGS.SPEAKING_LAB_ENABLED && brand.features.aiSpeakingCoach
                   ? [{ id: 'speaking' as const, label: 'Speaking', icon: Mic }]
                   : [{ id: 'leaderboard' as const, label: 'Ranks', icon: Trophy }]),
-                { id: 'materials' as const, label: 'Library', icon: BookOpen },
+                ...(hasStudyLibrary
+                  ? [{ id: 'materials' as const, label: 'Library', icon: BookOpen }]
+                  : []),
               ]
           ).map((item) => {
             const Icon = item.icon;

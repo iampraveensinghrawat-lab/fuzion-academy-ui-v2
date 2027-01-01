@@ -69,6 +69,7 @@ const FEATURE_LABELS: Array<{ key: keyof PlanFeatureDefaults; label: string }> =
   { key: 'fee_collection_enabled', label: 'Fee Collection' },
   { key: 'recorded_lectures_enabled', label: 'Recorded Lectures' },
   { key: 'shared_pdf_library_enabled', label: 'Shared 120+ PDFs' },
+  { key: 'pdf_uploader_enabled', label: 'PDF Uploader' },
 ];
 
 export default function CenterInspectorDrawer({
@@ -389,7 +390,13 @@ export default function CenterInspectorDrawer({
                       <span>Active Feature Flags</span>
                     </div>
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                      {FEATURE_LABELS.map((f) => {
+                      {FEATURE_LABELS.filter(
+                        (f) =>
+                          !(
+                            data.academy.academyCategory === 'general' &&
+                            f.key === 'shared_pdf_library_enabled'
+                          )
+                      ).map((f) => {
                         const on = Boolean(data.features[f.key]);
                         return (
                           <div

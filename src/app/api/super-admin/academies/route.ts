@@ -169,12 +169,17 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: result.error }, { status: result.status });
     }
 
+    const isGeneralAcademy = result.academy.academyCategory === 'general';
     if (body.features && typeof body.features === 'object') {
-      await upsertAcademyFeatureFlags(result.academy.id, body.features).catch(() => {});
+      await upsertAcademyFeatureFlags(result.academy.id, {
+        ...body.features,
+        ...(isGeneralAcademy ? { shared_pdf_library_enabled: false } : {}),
+      }).catch(() => {});
     } else {
       await upsertAcademyFeatureFlags(result.academy.id, {
         games_library_enabled: result.academy.gamesLibraryEnabled,
         whatsapp_alerts_enabled: result.academy.whatsappAlertsEnabled,
+        ...(isGeneralAcademy ? { shared_pdf_library_enabled: false } : {}),
       }).catch(() => {});
     }
 
@@ -252,17 +257,23 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ error: result.error }, { status: result.status });
     }
 
+    const isGeneralAcademy = result.academy.academyCategory === 'general';
     if (featurePatch && typeof featurePatch === 'object') {
-      await upsertAcademyFeatureFlags(result.academy.id, featurePatch).catch(() => {});
+      const normalizedPatch: Partial<PlanFeatureDefaults> = {
+        ...featurePatch,
+        ...(isGeneralAcademy ? { shared_pdf_library_enabled: false } : {}),
+      };
+      await upsertAcademyFeatureFlags(result.academy.id, normalizedPatch).catch(() => {});
       await writeSuperAdminAuditLog({
         actorEmail: auth.session.email,
         academyId: result.academy.id,
         action: 'UPDATE_FEATURE_FLAGS',
-        details: { slug: result.academy.slug, patch: featurePatch },
+        details: { slug: result.academy.slug, patch: normalizedPatch },
       });
     } else if (
       typeof body.gamesLibraryEnabled === 'boolean' ||
-      typeof body.whatsappAlertsEnabled === 'boolean'
+      typeof body.whatsappAlertsEnabled === 'boolean' ||
+      isGeneralAcademy
     ) {
       await upsertAcademyFeatureFlags(result.academy.id, {
         ...(typeof body.gamesLibraryEnabled === 'boolean'
@@ -271,6 +282,7 @@ export async function PATCH(req: NextRequest) {
         ...(typeof body.whatsappAlertsEnabled === 'boolean'
           ? { whatsapp_alerts_enabled: body.whatsappAlertsEnabled }
           : {}),
+        ...(isGeneralAcademy ? { shared_pdf_library_enabled: false } : {}),
       }).catch(() => {});
     }
 

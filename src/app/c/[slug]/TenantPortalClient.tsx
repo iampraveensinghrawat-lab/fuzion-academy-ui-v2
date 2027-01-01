@@ -44,6 +44,7 @@ const FALLBACK_FEATURES: PlanFeatureDefaults = {
   fee_collection_enabled: true,
   recorded_lectures_enabled: false,
   shared_pdf_library_enabled: true,
+  pdf_uploader_enabled: true,
 };
 
 interface TenantPortalClientProps {

@@ -120,10 +120,13 @@ export default function TeacherDashboardPage() {
     students,
     customGames,
     deletedGameIds,
-    customMaterials,
-    deletedMaterialIds,
   } = useAppStore();
   const { currentUser, logout } = useAuthStore();
+
+  const canViewSharedEnglishPdfs =
+    brand.academyCategory !== 'general' && brand.features.sharedPdfLibrary;
+  const canUploadPdfs = brand.features.pdfUploader;
+  const hasStudyLibrary = canViewSharedEnglishPdfs || canUploadPdfs;
 
   useStudentRealtimeSync();
 
@@ -164,12 +167,14 @@ export default function TeacherDashboardPage() {
 
   // Keep deep-links from FacultyPortalTab and OAuth callbacks working
   useEffect(() => {
-    if (activeTab === 'games' || activeTab === 'materials' || activeTab === 'leaderboard') {
+    if (activeTab === 'games' || activeTab === 'leaderboard') {
       setActiveSection(activeTab);
+    } else if (activeTab === 'materials' && hasStudyLibrary) {
+      setActiveSection('materials');
     } else if (FEATURE_FLAGS.ONLINE_CLASSES_ENABLED && activeTab === 'online-classes') {
       setActiveSection('online-classes');
     }
-  }, [activeTab]);
+  }, [activeTab, hasStudyLibrary]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -258,15 +263,18 @@ export default function TeacherDashboardPage() {
   }, [cloudGames, customGames, deletedGameIds, cloudDeletedGameIds]);
 
   const allMaterials = useMemo(() => {
-    const blocked = new Set(deletedMaterialIds || []);
+    if (!hasStudyLibrary) return [];
     const byId = new Map<string, StudyMaterial>();
-    for (const m of [...cloudMaterials, ...(customMaterials || []), ...STUDY_MATERIALS]) {
-      if (m?.id && !blocked.has(m.id) && !byId.has(m.id)) {
+    const source = canViewSharedEnglishPdfs
+      ? [...cloudMaterials, ...STUDY_MATERIALS]
+      : [...cloudMaterials];
+    for (const m of source) {
+      if (m?.id && !byId.has(m.id)) {
         byId.set(m.id, m);
       }
     }
     return Array.from(byId.values());
-  }, [cloudMaterials, customMaterials, deletedMaterialIds]);
+  }, [hasStudyLibrary, canViewSharedEnglishPdfs, cloudMaterials]);
 
   const totalStudents = students.length;
 
@@ -391,7 +399,9 @@ export default function TeacherDashboardPage() {
       ? [{ id: 'recorded-lectures', label: 'Recorded Lectures', icon: PlayCircle }]
       : []),
     { id: 'games', label: '200+ Games', icon: Gamepad2, pill: allGames.length > 0 ? allGames.length : undefined },
-    { id: 'materials', label: 'Study Library', icon: BookOpen, pill: allMaterials.length > 0 ? allMaterials.length : undefined },
+    ...(hasStudyLibrary
+      ? [{ id: 'materials', label: 'Study Library', icon: BookOpen, pill: allMaterials.length > 0 ? allMaterials.length : undefined }]
+      : []),
     { id: 'leaderboard', label: 'Leaderboard', icon: Trophy },
     { id: 'crm', label: 'AI CRM & Leads', icon: Briefcase, pill: 'CRM' },
   ];
@@ -518,13 +528,17 @@ export default function TeacherDashboardPage() {
           },
         ]
       : []),
-    {
-      id: 'materials',
-      title: 'Study Library',
-      subtitle: `${allMaterials.length} printable sheets & PDFs`,
-      icon: <BookOpen className="h-4 w-4" />,
-      onClick: () => handleSelectNav('materials'),
-    },
+    ...(hasStudyLibrary
+      ? [
+          {
+            id: 'materials',
+            title: 'Study Library',
+            subtitle: `${allMaterials.length} printable sheets & PDFs`,
+            icon: <BookOpen className="h-4 w-4" />,
+            onClick: () => handleSelectNav('materials'),
+          },
+        ]
+      : []),
     {
       id: 'leaderboard',
       title: 'Leaderboard',
@@ -649,7 +663,7 @@ export default function TeacherDashboardPage() {
                       <PlayCircle className="h-4 w-4 shrink-0 text-[var(--fernly-accent-text)]" />
                       <span>Recorded Lectures</span>
                     </button>
-                  ) : (
+                  ) : hasStudyLibrary ? (
                     <button
                       type="button"
                       onClick={() => handleSelectNav('materials')}
@@ -657,6 +671,15 @@ export default function TeacherDashboardPage() {
                     >
                       <BookOpen className="h-4 w-4 shrink-0 text-[var(--fernly-accent-text)]" />
                       <span>Study Library</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => handleSelectNav('leaderboard')}
+                      className="inline-flex items-center gap-2 rounded-full border border-[var(--fernly-border)] bg-[var(--fernly-surface)] px-4 py-2 text-xs sm:text-sm font-semibold text-[var(--fernly-text)] transition-colors hover:bg-[var(--fernly-canvas)] cursor-pointer"
+                    >
+                      <Trophy className="h-4 w-4 shrink-0 text-[var(--fernly-accent-text)]" />
+                      <span>Leaderboard</span>
                     </button>
                   )}
                 </div>
@@ -712,10 +735,20 @@ export default function TeacherDashboardPage() {
                 <BentoKpiCard
                   icon={<Gamepad2 className="h-5 w-5" />}
                   value={allGames.length}
-                  label="Library & Games"
+                  label={hasStudyLibrary ? 'Library & Games' : 'Practice Games'}
                   trend={{
-                    text: `${allMaterials.length} study sheets`,
-                    direction: allMaterials.length > 0 ? 'up' : 'neutral',
+                    text: hasStudyLibrary
+                      ? `${allMaterials.length} study sheets`
+                      : allGames.length > 0
+                        ? 'Interactive practice library'
+                        : 'No games published yet',
+                    direction: hasStudyLibrary
+                      ? allMaterials.length > 0
+                        ? 'up'
+                        : 'neutral'
+                      : allGames.length > 0
+                        ? 'up'
+                        : 'neutral',
                   }}
                   onViewDetails={() => handleSelectNav('games')}
                   viewDetailsLabel="View Details"

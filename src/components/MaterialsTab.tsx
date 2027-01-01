@@ -4,7 +4,6 @@ import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import { STUDY_MATERIALS, StudyMaterial } from '@/lib/materialsData';
-import { useAppStore } from '@/lib/store';
 import { useAuthStore } from '@/lib/authStore';
 import { useTenantBranding } from '@/lib/useTenantBranding';
 import { useModalEscape } from '@/lib/useModalEscape';
@@ -165,7 +164,6 @@ function getDisplayTitle(title: string): string {
 }
 
 export default function MaterialsTab() {
-  const { customMaterials, addMaterial, deleteMaterial, updateMaterial, deletedMaterialIds } = useAppStore();
   const { currentUser } = useAuthStore();
   const brand = useTenantBranding();
   const isSignedIn = Boolean(currentUser);
@@ -173,7 +171,10 @@ export default function MaterialsTab() {
   const isStaff = activeRole === 'teacher' || activeRole === 'admin';
   const isStudent = activeRole === 'student';
   const isGeneralAcademy = brand.academyCategory === 'general';
-  const sharedPdfLibraryEnabled = brand.features.sharedPdfLibrary !== false;
+  const canViewSharedEnglishPdfs =
+    brand.academyCategory !== 'general' && brand.features.sharedPdfLibrary;
+  const canUploadPdfs = brand.features.pdfUploader;
+  const hasStudyLibrary = canViewSharedEnglishPdfs || canUploadPdfs;
 
   const categoryOptions = useMemo<string[]>(
     () => (isGeneralAcademy ? [...GENERAL_CATEGORIES] : [...ENGLISH_CATEGORIES]),
@@ -280,30 +281,36 @@ export default function MaterialsTab() {
     };
   }, [anyModalOpen]);
 
-  // Fetch live academy materials
+  // Fetch live academy materials (strictly server-scoped by academy_id)
   useEffect(() => {
     let active = true;
-    if (!isSignedIn) {
+    if (!isSignedIn || !hasStudyLibrary) {
+      setCloudMaterials([]);
+      setMaterialsLoaded(true);
       return;
     }
+    setMaterialsLoaded(false);
     fetch('/api/materials', { cache: 'no-store', credentials: 'include' })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (!active) return;
         if (data?.materials && Array.isArray(data.materials)) {
           setCloudMaterials(data.materials);
+        } else {
+          setCloudMaterials([]);
         }
         setMaterialsLoaded(true);
       })
       .catch((err) => {
         if (!active) return;
         devWarn('Cloud materials fetch notice:', err);
+        setCloudMaterials([]);
         setMaterialsLoaded(true);
       });
     return () => {
       active = false;
     };
-  }, [isSignedIn]);
+  }, [isSignedIn, hasStudyLibrary, brand.slug]);
 
   // Fetch staff metadata (batches, students, read-logs)
   const refreshReadLogs = useCallback(async () => {
@@ -331,7 +338,7 @@ export default function MaterialsTab() {
   }, [isStaff]);
 
   useEffect(() => {
-    if (!isSignedIn || !isStaff) return;
+    if (!isSignedIn || !isStaff || !hasStudyLibrary) return;
     let active = true;
 
     fetch('/api/batches', { cache: 'no-store', credentials: 'include' })
@@ -355,7 +362,7 @@ export default function MaterialsTab() {
     return () => {
       active = false;
     };
-  }, [isSignedIn, isStaff, refreshReadLogs]);
+  }, [isSignedIn, isStaff, hasStudyLibrary, refreshReadLogs]);
 
   // Track student read-log whenever PDF preview opens
   useEffect(() => {
@@ -410,35 +417,27 @@ export default function MaterialsTab() {
     [academyStudents]
   );
 
-  // Merge materials based on brand.features.sharedPdfLibrary
+  // Strict server-scoped materials: NEVER merge browser-wide Zustand items across centers
   const combinedMaterials = useMemo<(StudyMaterial & { isCustom?: boolean })[]>(() => {
-    const deletedSet = new Set(deletedMaterialIds || []);
+    if (!hasStudyLibrary) return [];
     const activeCloud = isSignedIn ? cloudMaterials : [];
+    const normalizedCloud = activeCloud.map((m) => ({
+      ...m,
+      targetBatch: m.targetBatch || 'All Batches',
+      watermarkEnabled: Boolean(m.watermarkEnabled),
+      isCustom: true,
+    }));
 
-    if (!sharedPdfLibraryEnabled) {
-      return activeCloud
-        .map((m) => ({
-          ...m,
-          targetBatch: m.targetBatch || 'All Batches',
-          watermarkEnabled: Boolean(m.watermarkEnabled),
-          isCustom: true,
-        }))
-        .filter((m) => !deletedSet.has(m.id));
+    if (!canViewSharedEnglishPdfs) {
+      return normalizedCloud;
     }
 
-    const mergedCustom = [...activeCloud, ...(customMaterials || [])];
-    const uniqueCustom = Array.from(new Map(mergedCustom.map((m) => [m.id, m])).values());
-    const customIds = new Set(uniqueCustom.map((m) => m.id));
+    const cloudIds = new Set(normalizedCloud.map((m) => m.id));
     return [
-      ...uniqueCustom.map((m) => ({
-        ...m,
-        targetBatch: m.targetBatch || 'All Batches',
-        watermarkEnabled: Boolean(m.watermarkEnabled),
-        isCustom: true,
-      })),
-      ...STUDY_MATERIALS.filter((m) => !customIds.has(m.id)),
-    ].filter((m) => !deletedSet.has(m.id));
-  }, [isSignedIn, cloudMaterials, customMaterials, deletedMaterialIds, sharedPdfLibraryEnabled]);
+      ...normalizedCloud,
+      ...STUDY_MATERIALS.filter((m) => !cloudIds.has(m.id)),
+    ];
+  }, [hasStudyLibrary, isSignedIn, cloudMaterials, canViewSharedEnglishPdfs]);
 
   const activeCategoryFilter = filterCategories.includes(selectedCategory)
     ? selectedCategory
@@ -461,6 +460,7 @@ export default function MaterialsTab() {
   }, [combinedMaterials, activeCategoryFilter, activeLevelFilter, searchQuery]);
 
   const openUploadModal = () => {
+    if (!isStaff || !canUploadPdfs) return;
     setModalFile(null);
     setModalTitle('');
     setModalLevel(defaultLevel);
@@ -480,6 +480,7 @@ export default function MaterialsTab() {
   };
 
   const openReplaceModal = (mat: StudyMaterial) => {
+    if (!isStaff || !canUploadPdfs) return;
     setReplacingMaterial(mat);
     setReplaceTitle(mat.title);
     setReplaceLevel(mat.level || defaultLevel);
@@ -564,6 +565,7 @@ export default function MaterialsTab() {
   };
 
   const handleDeleteMaterial = async (id: string, title: string) => {
+    if (!isStaff || !canUploadPdfs) return;
     if (!window.confirm(`Are you sure you want to remove "${getDisplayTitle(title)}" from the materials library?`)) {
       return;
     }
@@ -576,7 +578,6 @@ export default function MaterialsTab() {
     } catch (err: unknown) {
       devWarn('Delete material API notice:', err);
     } finally {
-      deleteMaterial(id);
       setCloudMaterials((prev) => prev.filter((m) => m.id !== id));
       if (viewingMaterial?.id === id) {
         setViewingMaterial(null);
@@ -668,7 +669,6 @@ export default function MaterialsTab() {
         watermarkEnabled: replaceWatermark,
       };
 
-      updateMaterial(replacingMaterial.id, updatedMaterial);
       setCloudMaterials((prev) => {
         const exists = prev.some((m) => m.id === replacingMaterial.id);
         if (exists) {
@@ -759,7 +759,6 @@ export default function MaterialsTab() {
             watermarkEnabled: modalWatermark,
           };
 
-      addMaterial(createdMaterial);
       setCloudMaterials((prev) => [
         createdMaterial,
         ...prev.filter((m) => m.id !== createdMaterial.id),
@@ -856,15 +855,48 @@ export default function MaterialsTab() {
     ? readLogs.readersByMaterialId[readersModalMaterial.id] || []
     : [];
 
-  const headerCountBadge = sharedPdfLibraryEnabled
+  const headerCountBadge = canViewSharedEnglishPdfs
     ? `${combinedMaterials.length}+ PDF Resources`
     : `${combinedMaterials.length} PDF${combinedMaterials.length === 1 ? '' : 's'}`;
 
   const headerSubtitle = isGeneralAcademy
     ? 'Curated chapter notes, worksheets, question papers, and revision PDFs for your students.'
-    : sharedPdfLibraryEnabled
+    : canViewSharedEnglishPdfs
     ? 'Curated worksheets, debate prompts, speaking cards, and phonetics drills for offline revision.'
     : `Study PDFs and worksheets uploaded exclusively by ${brand.name} faculty.`;
+
+  if (!hasStudyLibrary) {
+    return (
+      <div className="space-y-6 animate-fade-in pb-16">
+        <div
+          className="rounded-3xl border p-8 sm:p-12 text-center shadow-xs flex flex-col items-center justify-center gap-4"
+          style={{
+            backgroundColor: 'var(--fernly-surface)',
+            borderColor: 'var(--fernly-border)',
+          }}
+        >
+          <div
+            className="w-14 h-14 rounded-2xl flex items-center justify-center border"
+            style={{
+              backgroundColor: 'var(--fernly-accent-soft)',
+              borderColor: 'var(--fernly-border)',
+              color: 'var(--fernly-accent-text)',
+            }}
+          >
+            <BookOpen className="w-7 h-7" />
+          </div>
+          <div className="max-w-md space-y-1.5">
+            <h1 className="text-lg sm:text-xl font-extrabold" style={{ color: 'var(--fernly-text)' }}>
+              Study Library is currently disabled for your center
+            </h1>
+            <p className="text-xs sm:text-sm leading-relaxed" style={{ color: 'var(--fernly-text-muted)' }}>
+              Please contact your administrator if you need access to shared study materials or PDF uploads for {brand.name}.
+            </p>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6 animate-fade-in pb-16">
@@ -912,7 +944,7 @@ export default function MaterialsTab() {
               />
             </div>
 
-            {isStaff && (
+            {isStaff && canUploadPdfs && (
               <button
                 type="button"
                 onClick={openUploadModal}
@@ -1016,12 +1048,12 @@ export default function MaterialsTab() {
                 : 'No study materials published yet'}
             </h2>
             <p className="text-xs sm:text-sm leading-relaxed" style={{ color: 'var(--fernly-text-muted)' }}>
-              {isStaff
+              {isStaff && canUploadPdfs
                 ? `Upload worksheets, notes, or question papers for ${brand.name}. You can target specific batches, watermark files with student IDs, and assign them as homework.`
                 : `Your faculty at ${brand.name} has not published any PDF worksheets yet. Check back soon!`}
             </p>
           </div>
-          {isStaff && (
+          {isStaff && canUploadPdfs && (
             <button
               type="button"
               onClick={openUploadModal}
@@ -1233,7 +1265,7 @@ export default function MaterialsTab() {
                     )}
 
                     {/* Staff Management: Replace & Delete */}
-                    {isStaff && (
+                    {isStaff && canUploadPdfs && (
                       <>
                         <button
                           type="button"
@@ -1395,30 +1427,34 @@ export default function MaterialsTab() {
                         <span className="hidden sm:inline">Assign as Homework</span>
                       </button>
 
-                      <button
-                        type="button"
-                        onClick={() => openReplaceModal(viewingMaterial)}
-                        className="px-2.5 sm:px-3 py-1.5 bg-amber-500/15 hover:bg-amber-500/25 text-amber-700 dark:text-amber-300 rounded-lg text-xs font-bold flex items-center gap-1 transition-colors cursor-pointer"
-                        title="Replace this PDF"
-                      >
-                        <RefreshCw className="w-3.5 h-3.5" />
-                        <span className="hidden lg:inline">Replace</span>
-                      </button>
+                      {canUploadPdfs && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => openReplaceModal(viewingMaterial)}
+                            className="px-2.5 sm:px-3 py-1.5 bg-amber-500/15 hover:bg-amber-500/25 text-amber-700 dark:text-amber-300 rounded-lg text-xs font-bold flex items-center gap-1 transition-colors cursor-pointer"
+                            title="Replace this PDF"
+                          >
+                            <RefreshCw className="w-3.5 h-3.5" />
+                            <span className="hidden lg:inline">Replace</span>
+                          </button>
 
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteMaterial(viewingMaterial.id, viewingMaterial.title)}
-                        disabled={deletingId === viewingMaterial.id}
-                        className="px-2.5 sm:px-3 py-1.5 bg-rose-500/15 hover:bg-rose-500/25 text-rose-700 dark:text-rose-300 rounded-lg text-xs font-bold flex items-center gap-1 transition-colors disabled:opacity-50 cursor-pointer"
-                        title="Delete this PDF"
-                      >
-                        {deletingId === viewingMaterial.id ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        ) : (
-                          <Trash2 className="w-3.5 h-3.5" />
-                        )}
-                        <span className="hidden lg:inline">Delete</span>
-                      </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteMaterial(viewingMaterial.id, viewingMaterial.title)}
+                            disabled={deletingId === viewingMaterial.id}
+                            className="px-2.5 sm:px-3 py-1.5 bg-rose-500/15 hover:bg-rose-500/25 text-rose-700 dark:text-rose-300 rounded-lg text-xs font-bold flex items-center gap-1 transition-colors disabled:opacity-50 cursor-pointer"
+                            title="Delete this PDF"
+                          >
+                            {deletingId === viewingMaterial.id ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <Trash2 className="w-3.5 h-3.5" />
+                            )}
+                            <span className="hidden lg:inline">Delete</span>
+                          </button>
+                        </>
+                      )}
                     </>
                   )}
 
@@ -1562,6 +1598,7 @@ export default function MaterialsTab() {
       {/* 4. Upload PDF Modal (Faculty / Admin only) */}
       {typeof document !== 'undefined' &&
         isStaff &&
+        canUploadPdfs &&
         isUploadModalOpen &&
         createPortal(
           <div
@@ -1972,6 +2009,7 @@ export default function MaterialsTab() {
       {/* 5. Replace PDF Material Modal */}
       {typeof document !== 'undefined' &&
         isStaff &&
+        canUploadPdfs &&
         replacingMaterial &&
         createPortal(
           <div

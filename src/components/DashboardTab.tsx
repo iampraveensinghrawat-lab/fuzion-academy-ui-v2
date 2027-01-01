@@ -249,6 +249,11 @@ export default function DashboardTab() {
   const canOpenGames = brand.features.gamesLibrary;
   const canOpenOnlineClasses =
     FEATURE_FLAGS.ONLINE_CLASSES_ENABLED && brand.features.onlineClasses;
+  const canViewSharedEnglishPdfs =
+    brand.academyCategory !== 'general' && brand.features.sharedPdfLibrary;
+  const canUploadPdfs = brand.features.pdfUploader;
+  const hasStudyLibrary = canViewSharedEnglishPdfs || canUploadPdfs;
+  const fallbackStudyTab = hasStudyLibrary ? 'materials' : 'leaderboard';
 
   const nonStudentPortalHref =
     currentUser?.role === 'admin'
@@ -399,7 +404,7 @@ export default function DashboardTab() {
     const el = document.getElementById('student-homework-section');
     if (el) {
       el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    } else {
+    } else if (hasStudyLibrary) {
       setActiveTab('materials');
     }
   };
@@ -419,7 +424,7 @@ export default function DashboardTab() {
   const studentIdentityKey = currentUser?.studentCode || currentUser?.email || '';
 
   useEffect(() => {
-    if (!currentUser || currentUser.role !== 'student') {
+    if (!currentUser || currentUser.role !== 'student' || !hasStudyLibrary) {
       setCloudMaterials([]);
       return;
     }
@@ -440,7 +445,7 @@ export default function DashboardTab() {
     return () => {
       active = false;
     };
-  }, [currentUser]);
+  }, [currentUser, hasStudyLibrary]);
 
   useEffect(() => {
     if (!currentUser) {
@@ -823,7 +828,7 @@ export default function DashboardTab() {
         status: solved ? 'complete' : 'in_progress',
         statusLabel: solved ? 'Complete' : 'In Progress',
         icon: <Sparkles className="h-4 w-4" />,
-        onClick: () => setActiveTab('materials'),
+        onClick: () => setActiveTab(fallbackStudyTab),
       };
     });
 
@@ -957,11 +962,12 @@ export default function DashboardTab() {
   }, [displayCefr]);
 
   const recommendedMaterial = useMemo(() => {
-    if (brand.features.sharedPdfLibrary === false) {
-      return cloudMaterials[0] || null;
-    }
+    if (!hasStudyLibrary) return null;
     if (cloudMaterials.length > 0) {
       return cloudMaterials[0];
+    }
+    if (!canViewSharedEnglishPdfs) {
+      return null;
     }
     const levelPrefix = (displayCefr || '').trim().slice(0, 2).toUpperCase();
     return (
@@ -969,7 +975,7 @@ export default function DashboardTab() {
         (m) => levelPrefix && m.level.toUpperCase().includes(levelPrefix)
       ) || STUDY_MATERIALS[0]
     );
-  }, [brand.features.sharedPdfLibrary, cloudMaterials, displayCefr]);
+  }, [hasStudyLibrary, canViewSharedEnglishPdfs, cloudMaterials, displayCefr]);
 
   const quickActions: CalmlyQuickActionItem[] = useMemo(() => {
     const items: CalmlyQuickActionItem[] = [];
@@ -1036,16 +1042,18 @@ export default function DashboardTab() {
       });
     }
 
-    items.push({
-      id: 'qa-library',
-      label: 'Study Library',
-      tone: 'lavender',
-      icon: <BookOpen className="h-4 w-4" />,
-      onClick: () => setActiveTab('materials'),
-    });
+    if (hasStudyLibrary) {
+      items.push({
+        id: 'qa-library',
+        label: 'Study Library',
+        tone: 'lavender',
+        icon: <BookOpen className="h-4 w-4" />,
+        onClick: () => setActiveTab('materials'),
+      });
+    }
 
     return items.slice(0, 4);
-  }, [canOpenSpeaking, canOpenGames, canOpenOnlineClasses, brand.features.recordedLectures, setActiveTab]);
+  }, [canOpenSpeaking, canOpenGames, canOpenOnlineClasses, hasStudyLibrary, brand.features.recordedLectures, setActiveTab]);
 
   const upcomingTimelineItems: CalmlyUpcomingItem[] = useMemo(() => {
     const items: CalmlyUpcomingItem[] = [];
@@ -1086,7 +1094,7 @@ export default function DashboardTab() {
           time: quiz.dueDate ? `Due ${quiz.dueDate}` : 'Batch Quiz',
           title: quiz.title || 'Practice Quiz',
           dotColor: '#f59e0b',
-          onClick: () => setActiveTab('materials'),
+          onClick: () => setActiveTab(fallbackStudyTab),
         });
       }
     }
@@ -1159,15 +1167,17 @@ export default function DashboardTab() {
       });
     }
 
-    items.push({
-      id: 'study-library',
-      title: 'Study Library',
-      subtitle: 'Notes, PDFs & practice sheets',
-      ctaLabel: 'Browse',
-      tone: 'sky',
-      onClick: () => setActiveTab('materials'),
-      icon: <BookOpen className="h-4 w-4" />,
-    });
+    if (hasStudyLibrary) {
+      items.push({
+        id: 'study-library',
+        title: 'Study Library',
+        subtitle: 'Notes, PDFs & practice sheets',
+        ctaLabel: 'Browse',
+        tone: 'sky',
+        onClick: () => setActiveTab('materials'),
+        icon: <BookOpen className="h-4 w-4" />,
+      });
+    }
 
     if (brand.features.recordedLectures) {
       items.push({
@@ -1198,6 +1208,7 @@ export default function DashboardTab() {
     brand.googleReviewUrl,
     brand.features.recordedLectures,
     canOpenOnlineClasses,
+    hasStudyLibrary,
     setActiveTab,
   ]);
 
@@ -1210,8 +1221,10 @@ export default function DashboardTab() {
       setActiveTab('speaking');
     } else if (canOpenGames) {
       setActiveTab('games');
-    } else {
+    } else if (hasStudyLibrary) {
       setActiveTab('materials');
+    } else {
+      setActiveTab('leaderboard');
     }
   };
 
@@ -1392,7 +1405,9 @@ export default function DashboardTab() {
                 ? 'Start Speaking Lab'
                 : canOpenGames
                   ? 'Open 200+ Games'
-                  : 'Open Study Library'
+                  : hasStudyLibrary
+                    ? 'Open Study Library'
+                    : 'View Leaderboard'
             }
             accentNote={`${Number(displayXp || 0).toLocaleString()} XP • ${displayStreak}d streak`}
             onCtaClick={handlePrimaryCta}
@@ -1430,7 +1445,7 @@ export default function DashboardTab() {
                 subLabel="Active portal time"
                 percentage={speakingGoalPct}
                 onClick={() =>
-                  setActiveTab(canOpenSpeaking ? 'speaking' : 'materials')
+                  setActiveTab(canOpenSpeaking ? 'speaking' : fallbackStudyTab)
                 }
               />
               <CalmlyGoalCard
@@ -1441,7 +1456,7 @@ export default function DashboardTab() {
                 subLabel={`${gamesPlayedCount} / 200+ total`}
                 percentage={todayGamesGoalPct}
                 onClick={() =>
-                  setActiveTab(canOpenGames ? 'games' : 'materials')
+                  setActiveTab(canOpenGames ? 'games' : fallbackStudyTab)
                 }
               />
               <CalmlyGoalCard
@@ -1484,7 +1499,7 @@ export default function DashboardTab() {
               </h2>
               <button
                 type="button"
-                onClick={() => setActiveTab(canOpenGames ? 'games' : 'materials')}
+                onClick={() => setActiveTab(canOpenGames ? 'games' : fallbackStudyTab)}
                 className="text-xs font-semibold transition-opacity hover:opacity-75 cursor-pointer whitespace-nowrap"
                 style={{ color: 'var(--fernly-text-muted)' }}
               >
@@ -1492,7 +1507,7 @@ export default function DashboardTab() {
               </button>
             </div>
 
-            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
+            <div className={`grid grid-cols-1 gap-3.5 ${hasStudyLibrary || canOpenGames ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
               {brand.features.recordedLectures ? (
                 <CalmlyRecommendedCard
                   title="Recorded Class Catch-Up"
@@ -1545,27 +1560,39 @@ export default function DashboardTab() {
                 />
               )}
 
-              <CalmlyRecommendedCard
-                title={
-                  recommendedMaterial?.title
-                    ? recommendedMaterial.title.replace(/_/g, ' ')
-                    : 'Study Library'
-                }
-                subtitle={
-                  recommendedMaterial
-                    ? `PDF • ${recommendedMaterial.level || displayCefr}`
-                    : "Browse your center's notes"
-                }
-                imageSrc="/student-dashboard/rec-study-notes.jpg"
-                imageAlt={
-                  recommendedMaterial?.title
-                    ? recommendedMaterial.title.replace(/_/g, ' ')
-                    : 'Open study guide and tablet on sunlit desk'
-                }
-                actionKind="arrow"
-                badge={recommendedMaterial ? 'PDF' : 'Notes'}
-                onClick={() => setActiveTab('materials')}
-              />
+              {hasStudyLibrary ? (
+                <CalmlyRecommendedCard
+                  title={
+                    recommendedMaterial?.title
+                      ? recommendedMaterial.title.replace(/_/g, ' ')
+                      : 'Study Library'
+                  }
+                  subtitle={
+                    recommendedMaterial
+                      ? `PDF • ${recommendedMaterial.level || displayCefr}`
+                      : "Browse your center's notes"
+                  }
+                  imageSrc="/student-dashboard/rec-study-notes.jpg"
+                  imageAlt={
+                    recommendedMaterial?.title
+                      ? recommendedMaterial.title.replace(/_/g, ' ')
+                      : 'Open study guide and tablet on sunlit desk'
+                  }
+                  actionKind="arrow"
+                  badge={recommendedMaterial ? 'PDF' : 'Notes'}
+                  onClick={() => setActiveTab('materials')}
+                />
+              ) : canOpenGames ? (
+                <CalmlyRecommendedCard
+                  title="Leaderboard & Streaks"
+                  subtitle={`Level ${displayLevel} • ${Number(displayXp || 0).toLocaleString()} XP`}
+                  imageSrc="/student-dashboard/rec-study-notes.jpg"
+                  imageAlt="Student rankings and daily streak progress"
+                  actionKind="arrow"
+                  badge="Ranks"
+                  onClick={() => setActiveTab('leaderboard')}
+                />
+              ) : null}
             </div>
           </section>
         </div>
@@ -1584,7 +1611,7 @@ export default function DashboardTab() {
           <CalmlyQuickActionsCard
             title="Quick Actions"
             seeAllLabel="See All"
-            onSeeAll={() => setActiveTab(canOpenGames ? 'games' : 'materials')}
+            onSeeAll={() => setActiveTab(canOpenGames ? 'games' : fallbackStudyTab)}
             items={quickActions}
           />
 
@@ -1592,7 +1619,7 @@ export default function DashboardTab() {
             title="Upcoming"
             viewAllLabel="View All"
             onViewAll={() =>
-              setActiveTab(canOpenOnlineClasses ? 'online-classes' : 'materials')
+              setActiveTab(canOpenOnlineClasses ? 'online-classes' : fallbackStudyTab)
             }
             items={upcomingTimelineItems}
             emptyMessage="No classes or deadlines due right now. Try a quick practice drill!"
@@ -1627,7 +1654,7 @@ export default function DashboardTab() {
           <BentoTaskListCard
             title="Homework & Quizzes"
             actionLabel="View All"
-            onAction={() => setActiveTab('materials')}
+            onAction={() => setActiveTab(fallbackStudyTab)}
             items={taskItems}
             emptyMessage="No active homework or quizzes assigned right now."
             footer={
@@ -1709,7 +1736,7 @@ export default function DashboardTab() {
                   </div>
                   <button
                     type="button"
-                    onClick={() => setActiveTab(canOpenGames ? 'games' : 'materials')}
+                    onClick={() => setActiveTab(canOpenGames ? 'games' : fallbackStudyTab)}
                     className="inline-flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-bold text-white transition-opacity hover:opacity-95 cursor-pointer whitespace-nowrap"
                     style={{ backgroundColor: 'var(--fernly-accent)' }}
                   >

@@ -14,6 +14,7 @@ export interface PlanFeatureDefaults {
   fee_collection_enabled: boolean;
   recorded_lectures_enabled: boolean;
   shared_pdf_library_enabled: boolean;
+  pdf_uploader_enabled: boolean;
 }
 
 export interface SubscriptionPlanRecord {
@@ -81,6 +82,7 @@ export const DEFAULT_FEATURES: PlanFeatureDefaults = {
   fee_collection_enabled: true,
   recorded_lectures_enabled: true,
   shared_pdf_library_enabled: true,
+  pdf_uploader_enabled: true,
 };
 
 const PLANS_JSON_PATH = 'system/saas-plans.json';
@@ -750,6 +752,7 @@ function mapFeatureFlagsRow(row: Record<string, unknown>): PlanFeatureDefaults {
     fee_collection_enabled: row.fee_collection_enabled !== false,
     recorded_lectures_enabled: row.recorded_lectures_enabled === true,
     shared_pdf_library_enabled: row.shared_pdf_library_enabled !== false,
+    pdf_uploader_enabled: row.pdf_uploader_enabled !== false,
   };
 }
 
@@ -769,16 +772,18 @@ export async function getAcademyFeatureFlags(
     if (!error && data) {
       const row = data as Record<string, unknown>;
       const mapped = mapFeatureFlagsRow(row);
-      if (!('shared_pdf_library_enabled' in row)) {
+      const missingSharedPdf = !('shared_pdf_library_enabled' in row);
+      const missingPdfUploader = !('pdf_uploader_enabled' in row);
+      if (missingSharedPdf || missingPdfUploader) {
         const res = await readPrivateJson<Record<string, Partial<PlanFeatureDefaults>>>(
           FEATURE_FLAGS_JSON_PATH
         );
-        if (
-          res.ok &&
-          res.data &&
-          typeof res.data[cleanId]?.shared_pdf_library_enabled === 'boolean'
-        ) {
-          mapped.shared_pdf_library_enabled = res.data[cleanId].shared_pdf_library_enabled;
+        const fallback = res.ok && res.data ? res.data[cleanId] : undefined;
+        if (missingSharedPdf && typeof fallback?.shared_pdf_library_enabled === 'boolean') {
+          mapped.shared_pdf_library_enabled = fallback.shared_pdf_library_enabled;
+        }
+        if (missingPdfUploader && typeof fallback?.pdf_uploader_enabled === 'boolean') {
+          mapped.pdf_uploader_enabled = fallback.pdf_uploader_enabled;
         }
       }
       return mapped;
@@ -865,6 +870,10 @@ export async function upsertAcademyFeatureFlags(
       typeof patch.shared_pdf_library_enabled === 'boolean'
         ? patch.shared_pdf_library_enabled
         : current.shared_pdf_library_enabled,
+    pdf_uploader_enabled:
+      typeof patch.pdf_uploader_enabled === 'boolean'
+        ? patch.pdf_uploader_enabled
+        : current.pdf_uploader_enabled,
   };
 
   if (isSupabaseServerConfigured) {
@@ -875,21 +884,59 @@ export async function upsertAcademyFeatureFlags(
 
     const errorCode = (error?.code || '').toUpperCase();
     const errorMsg = (error?.message || '').toLowerCase();
-    const isMissingSharedPdfColumn =
+    const isMissingColumnError =
       Boolean(error) &&
       (errorCode === '42703' ||
         errorCode === 'PGRST204' ||
-        errorMsg.includes('shared_pdf_library_enabled'));
+        errorMsg.includes('shared_pdf_library_enabled') ||
+        errorMsg.includes('pdf_uploader_enabled'));
 
-    if (isMissingSharedPdfColumn) {
-      const { shared_pdf_library_enabled: _omitSharedPdf, ...legacyFlags } = next;
-      void _omitSharedPdf;
-      const retry = await supabaseServer.from('academy_feature_flags').upsert({
+    if (isMissingColumnError) {
+      const omitShared = errorMsg.includes('shared_pdf_library_enabled');
+      const omitUploader = errorMsg.includes('pdf_uploader_enabled');
+      const retryPayload: Record<string, unknown> = {
         academy_id: cleanId,
-        ...legacyFlags,
-      });
-      if (retry.error && !isMissingRelation(retry.error)) {
-        console.error('[saasPlatformStore] upsertAcademyFeatureFlags retry error:', retry.error.message);
+        ...next,
+      };
+      if (omitShared) delete retryPayload.shared_pdf_library_enabled;
+      if (omitUploader || !omitShared) delete retryPayload.pdf_uploader_enabled;
+
+      const retry1 = await supabaseServer
+        .from('academy_feature_flags')
+        .upsert(retryPayload);
+
+      if (retry1.error) {
+        const r1Code = (retry1.error.code || '').toUpperCase();
+        const r1Msg = (retry1.error.message || '').toLowerCase();
+        if (
+          r1Code === '42703' ||
+          r1Code === 'PGRST204' ||
+          r1Msg.includes('shared_pdf_library_enabled') ||
+          r1Msg.includes('pdf_uploader_enabled')
+        ) {
+          const {
+            shared_pdf_library_enabled: _omitSharedPdf,
+            pdf_uploader_enabled: _omitPdfUploader,
+            ...legacyFlags
+          } = next;
+          void _omitSharedPdf;
+          void _omitPdfUploader;
+          const retry2 = await supabaseServer.from('academy_feature_flags').upsert({
+            academy_id: cleanId,
+            ...legacyFlags,
+          });
+          if (retry2.error && !isMissingRelation(retry2.error)) {
+            console.error(
+              '[saasPlatformStore] upsertAcademyFeatureFlags retry error:',
+              retry2.error.message
+            );
+          }
+        } else if (!isMissingRelation(retry1.error)) {
+          console.error(
+            '[saasPlatformStore] upsertAcademyFeatureFlags retry error:',
+            retry1.error.message
+          );
+        }
       }
     }
 
@@ -902,7 +949,7 @@ export async function upsertAcademyFeatureFlags(
       .eq('id', cleanId);
 
     if (!error) return next;
-    if (!isMissingSharedPdfColumn && !isMissingRelation(error)) {
+    if (!isMissingColumnError && !isMissingRelation(error)) {
       console.error('[saasPlatformStore] upsertAcademyFeatureFlags error:', error.message);
     }
   }
