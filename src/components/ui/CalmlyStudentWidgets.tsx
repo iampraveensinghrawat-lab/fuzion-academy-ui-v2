@@ -1,7 +1,8 @@
 'use client';
 
 import React from 'react';
-import { ArrowRight, Flame, Play, Quote, Trophy } from 'lucide-react';
+import Link from 'next/link';
+import { ArrowRight, ArrowUpRight, Flame, Play, Quote, Trophy } from 'lucide-react';
 
 export type CalmlyPastelTone = 'sage' | 'sky' | 'peach' | 'lavender';
 
@@ -796,6 +797,146 @@ export function CalmlyXpStreakCard({
             </div>
           </div>
         </div>
+      </div>
+    </section>
+  );
+}
+
+export interface CalmlyResourceCardItem {
+  id: string;
+  title: string;
+  subtitle: string;
+  ctaLabel: string;
+  tone: CalmlyPastelTone;
+  icon: React.ReactNode;
+  href?: string;
+  external?: boolean;
+  onClick?: () => void;
+}
+
+export interface CalmlyResourcesGridProps {
+  title?: string;
+  subtitle?: string;
+  items: CalmlyResourceCardItem[];
+}
+
+export function CalmlyResourcesGrid({
+  title = 'Center & Resources',
+  subtitle = 'Quick support & learning shortcuts',
+  items,
+}: CalmlyResourcesGridProps) {
+  if (items.length === 0) return null;
+
+  return (
+    <section
+      className="rounded-3xl border p-4 sm:p-5"
+      style={{
+        backgroundColor: 'var(--fernly-surface)',
+        borderColor: 'var(--fernly-border)',
+      }}
+    >
+      <div className="min-w-0 space-y-0.5">
+        <h2
+          className="text-sm sm:text-base font-bold tracking-tight"
+          style={{ color: 'var(--fernly-text)' }}
+        >
+          {title}
+        </h2>
+        {subtitle && (
+          <p className="text-xs font-medium" style={{ color: 'var(--fernly-text-muted)' }}>
+            {subtitle}
+          </p>
+        )}
+      </div>
+
+      <div className="mt-4 grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
+        {items.map((item) => {
+          const toneHex = TONE_HEX[item.tone];
+          const cardStyle: React.CSSProperties = {
+            backgroundColor: `color-mix(in srgb, ${toneHex} 11%, var(--fernly-surface))`,
+            borderColor: `color-mix(in srgb, ${toneHex} 26%, var(--fernly-border))`,
+          };
+
+          const cardInner = (
+            <>
+              <span
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border"
+                style={{
+                  backgroundColor: `color-mix(in srgb, ${toneHex} 16%, var(--fernly-surface))`,
+                  borderColor: `color-mix(in srgb, ${toneHex} 30%, var(--fernly-border))`,
+                  color: toneHex,
+                }}
+              >
+                {item.icon}
+              </span>
+
+              <div className="mt-3 min-w-0 flex-1">
+                <h3
+                  className="truncate text-sm font-bold leading-snug"
+                  style={{ color: 'var(--fernly-text)' }}
+                >
+                  {item.title}
+                </h3>
+                <p
+                  className="mt-0.5 truncate text-[11px] font-medium"
+                  style={{ color: 'var(--fernly-text-muted)' }}
+                >
+                  {item.subtitle}
+                </p>
+              </div>
+
+              <span
+                className="mt-3 inline-flex items-center gap-1 text-xs font-bold"
+                style={{ color: toneHex }}
+              >
+                <span>{item.ctaLabel}</span>
+                {item.external ? (
+                  <ArrowUpRight className="h-3.5 w-3.5 shrink-0" />
+                ) : (
+                  <ArrowRight className="h-3.5 w-3.5 shrink-0" />
+                )}
+              </span>
+            </>
+          );
+
+          const sharedClass =
+            'flex h-full w-full min-w-0 flex-col rounded-2xl border p-4 text-left transition-transform hover:-translate-y-0.5 cursor-pointer';
+
+          if (item.href && item.external) {
+            return (
+              <a
+                key={item.id}
+                href={item.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={sharedClass}
+                style={cardStyle}
+              >
+                {cardInner}
+              </a>
+            );
+          }
+
+          if (item.href) {
+            return (
+              <Link key={item.id} href={item.href} className={sharedClass} style={cardStyle}>
+                {cardInner}
+              </Link>
+            );
+          }
+
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={item.onClick}
+              className={sharedClass}
+              style={cardStyle}
+            >
+              {cardInner}
+            </button>
+          );
+        })}
       </div>
     </section>
   );

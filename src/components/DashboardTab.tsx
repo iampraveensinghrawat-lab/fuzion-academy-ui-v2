@@ -10,11 +10,9 @@ import GoogleBusinessCard from '@/components/GoogleBusinessCard';
 import ShareAchievementModal from '@/components/ShareAchievementModal';
 import {
   BentoBarChartCard,
-  BentoCommunityCard,
   BentoTaskListCard,
   type BentoBarChartDatum,
   type BentoBarChartRange,
-  type BentoCommunityItem,
   type BentoTaskListItem,
 } from '@/components/ui/BentoDashboardWidgets';
 import {
@@ -23,9 +21,11 @@ import {
   CalmlyProgressRingCard,
   CalmlyQuickActionsCard,
   CalmlyRecommendedCard,
+  CalmlyResourcesGrid,
   CalmlyUpcomingQuoteCard,
   CalmlyXpStreakCard,
   type CalmlyQuickActionItem,
+  type CalmlyResourceCardItem,
   type CalmlyUpcomingItem,
   type CalmlyWeekDayStatus,
 } from '@/components/ui/CalmlyStudentWidgets';
@@ -33,6 +33,7 @@ import { GAMES_CATALOG } from '@/lib/gamesData';
 import { STUDY_MATERIALS } from '@/lib/materialsData';
 import { devWarn } from '@/lib/devLog';
 import {
+  ArrowRight,
   ArrowUpRight,
   BellRing,
   BookOpen,
@@ -1015,17 +1016,44 @@ export default function DashboardTab() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [upcomingClasses, displayedHomeworks, liveQuizzes, setActiveTab]);
 
-  const communityItems: BentoCommunityItem[] = useMemo(() => {
-    const items: BentoCommunityItem[] = [];
+  const pendingHomeworkCount = Math.max(0, displayedHomeworks.length - completedHomeworkCount);
+
+  const chartSummaryBadges = useMemo(() => {
+    const badges: Array<{ label: string; tone?: 'accent' | 'neutral' }> = [
+      {
+        label: `${chartData.totalLogged} ${chartData.totalLogged === 1 ? 'Activity' : 'Activities'}`,
+        tone: 'accent',
+      },
+    ];
+    const dailySeries = chartData.ranges[0]?.data ?? [];
+    let best: BentoBarChartDatum | null = null;
+    for (const entry of dailySeries) {
+      if (entry.value > 0 && (!best || entry.value > best.value)) {
+        best = entry;
+      }
+    }
+    if (best) {
+      badges.push({
+        label: `Peak: ${best.label} • ${best.value}`,
+        tone: 'neutral',
+      });
+    }
+    return badges;
+  }, [chartData]);
+
+  const resourceItems: CalmlyResourceCardItem[] = useMemo(() => {
+    const items: CalmlyResourceCardItem[] = [];
 
     if (brand.whatsappUrl) {
       items.push({
         id: 'center-whatsapp',
         title: 'Center WhatsApp Help',
         subtitle: brand.helpline || 'Chat with your trainer',
+        ctaLabel: 'Chat Now',
+        tone: 'sage',
         href: brand.whatsappUrl,
         external: true,
-        icon: <MessageCircle className="h-5 w-5" />,
+        icon: <MessageCircle className="h-4 w-4" />,
       });
     }
 
@@ -1033,18 +1061,22 @@ export default function DashboardTab() {
       items.push({
         id: 'google-review',
         title: 'Leave a Google Review',
-        subtitle: `Share your experience at ${brand.name}`,
+        subtitle: `Share your experience`,
+        ctaLabel: 'Rate Us',
+        tone: 'peach',
         href: brand.googleReviewUrl.trim(),
         external: true,
-        icon: <Star className="h-5 w-5" />,
+        icon: <Star className="h-4 w-4" />,
       });
     } else if (canOpenOnlineClasses) {
       items.push({
         id: 'live-classes',
         title: 'Live Online Classes',
-        subtitle: 'Join scheduled Zoom & Meet sessions',
+        subtitle: 'Join scheduled Meet & Zoom sessions',
+        ctaLabel: 'Join Live',
+        tone: 'peach',
         onClick: () => setActiveTab('online-classes'),
-        icon: <Video className="h-5 w-5" />,
+        icon: <Video className="h-4 w-4" />,
       });
     }
 
@@ -1052,8 +1084,10 @@ export default function DashboardTab() {
       id: 'study-library',
       title: 'Study Library',
       subtitle: 'Notes, PDFs & practice sheets',
+      ctaLabel: 'Browse',
+      tone: 'sky',
       onClick: () => setActiveTab('materials'),
-      icon: <BookOpen className="h-5 w-5" />,
+      icon: <BookOpen className="h-4 w-4" />,
     });
 
     if (brand.features.recordedLectures) {
@@ -1061,8 +1095,20 @@ export default function DashboardTab() {
         id: 'recorded-lectures',
         title: 'Recorded Lectures',
         subtitle: 'Rewatch past class sessions',
+        ctaLabel: 'Watch',
+        tone: 'lavender',
         onClick: () => setActiveTab('recorded-classes'),
-        icon: <PlayCircle className="h-5 w-5" />,
+        icon: <PlayCircle className="h-4 w-4" />,
+      });
+    } else {
+      items.push({
+        id: 'leaderboard-shortcut',
+        title: 'Leaderboard',
+        subtitle: 'Compare XP & weekly streaks',
+        ctaLabel: 'View Ranks',
+        tone: 'lavender',
+        onClick: () => setActiveTab('leaderboard'),
+        icon: <Trophy className="h-4 w-4" />,
       });
     }
 
@@ -1071,7 +1117,6 @@ export default function DashboardTab() {
     brand.whatsappUrl,
     brand.helpline,
     brand.googleReviewUrl,
-    brand.name,
     brand.features.recordedLectures,
     canOpenOnlineClasses,
     setActiveTab,
@@ -1483,16 +1528,12 @@ export default function DashboardTab() {
         </div>
       </div>
 
-      {/* 3. HYBRID ANALYTICS & HOMEWORK SECTION (PRESERVED) */}
+      {/* 3. HYBRID ANALYTICS & HOMEWORK SECTION */}
       <div className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-12">
         <div className="min-w-0 lg:col-span-7">
           <BentoBarChartCard
             title="Practice & Speaking Statistics"
-            subtitle={
-              chartData.totalLogged > 0
-                ? `${chartData.totalLogged} real ${chartData.totalLogged === 1 ? 'activity' : 'activities'} across speaking, games & quizzes`
-                : 'Your speaking, game & quiz activity will appear here'
-            }
+            summaryBadges={chartSummaryBadges}
             ranges={chartData.ranges}
             defaultRangeId="daily"
             emptyMessage="No activity recorded for this range yet. Finish a game, quiz, or speaking drill to see your progress."
@@ -1506,12 +1547,54 @@ export default function DashboardTab() {
             onAction={() => setActiveTab('materials')}
             items={taskItems}
             emptyMessage="No active homework or quizzes assigned right now."
+            footer={
+              <div
+                className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-3.5"
+                style={{
+                  backgroundColor: 'color-mix(in srgb, #10B981 10%, var(--fernly-surface))',
+                  borderColor: 'color-mix(in srgb, #10B981 26%, var(--fernly-border))',
+                }}
+              >
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                  <div className="min-w-0">
+                    <p
+                      className="truncate text-xs font-bold"
+                      style={{ color: 'var(--fernly-text)' }}
+                    >
+                      {pendingHomeworkCount} pending homework
+                    </p>
+                    <p
+                      className="truncate text-[10px] font-medium"
+                      style={{ color: 'var(--fernly-text-muted)' }}
+                    >
+                      {pendingHomeworkCount === 0
+                        ? 'All caught up! Try a quick quiz.'
+                        : 'Tap any task above to mark complete.'}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab(canOpenGames ? 'games' : 'materials')}
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-bold text-white transition-opacity hover:opacity-95 cursor-pointer whitespace-nowrap"
+                  style={{ backgroundColor: 'var(--fernly-accent)' }}
+                >
+                  <span>Explore Quizzes</span>
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            }
           />
         </div>
       </div>
 
-      {/* 4. CENTER & RESOURCES */}
-      <BentoCommunityCard title="Center & Resources" items={communityItems} />
+      {/* 4. CENTER & RESOURCES (4-COLUMN PASTEL GRID) */}
+      <CalmlyResourcesGrid
+        title="Center & Resources"
+        subtitle="Quick support & learning shortcuts"
+        items={resourceItems}
+      />
 
       {/* Live / Upcoming Online Classes (shown only when scheduled) */}
       {canOpenOnlineClasses && upcomingClasses.length > 0 && (

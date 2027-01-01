@@ -174,6 +174,7 @@ export interface BentoBarChartRange {
 export interface BentoBarChartCardProps {
   title: string;
   subtitle?: string;
+  summaryBadges?: Array<{ label: string; tone?: 'accent' | 'neutral' }>;
   ranges: BentoBarChartRange[];
   defaultRangeId?: string;
   emptyMessage?: string;
@@ -182,6 +183,7 @@ export interface BentoBarChartCardProps {
 export function BentoBarChartCard({
   title,
   subtitle,
+  summaryBadges,
   ranges,
   defaultRangeId,
   emptyMessage = 'No activity recorded for this period yet.',
@@ -222,7 +224,7 @@ export function BentoBarChartCard({
 
   return (
     <div
-      className="flex h-full min-w-0 flex-col justify-between overflow-hidden rounded-2xl border p-4 sm:p-5 transition-colors"
+      className="flex h-full min-w-0 flex-col justify-between overflow-hidden rounded-3xl border p-4 sm:p-5 transition-colors"
       style={{
         backgroundColor: 'var(--fernly-surface)',
         borderColor: 'var(--fernly-border)',
@@ -231,17 +233,43 @@ export function BentoBarChartCard({
     >
       {/* Header + Segmented Switcher */}
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0 space-y-0.5">
+        <div className="min-w-0 space-y-1.5">
           <h3 className="truncate text-sm sm:text-base font-bold tracking-tight">
             {title}
           </h3>
-          {subtitle && (
-            <p
-              className="text-xs leading-snug"
-              style={{ color: 'var(--fernly-text-muted)' }}
-            >
-              {subtitle}
-            </p>
+          {summaryBadges && summaryBadges.length > 0 ? (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {summaryBadges.map((badge, idx) => (
+                <span
+                  key={`${badge.label}-${idx}`}
+                  className="inline-flex items-center rounded-full border px-2.5 py-0.5 text-[10px] font-bold tabular-nums whitespace-nowrap"
+                  style={
+                    badge.tone === 'accent'
+                      ? {
+                          backgroundColor: 'var(--fernly-accent-soft)',
+                          borderColor: 'var(--fernly-accent-border)',
+                          color: 'var(--fernly-accent-text)',
+                        }
+                      : {
+                          backgroundColor: 'var(--fernly-canvas)',
+                          borderColor: 'var(--fernly-border)',
+                          color: 'var(--fernly-text-muted)',
+                        }
+                  }
+                >
+                  {badge.label}
+                </span>
+              ))}
+            </div>
+          ) : (
+            subtitle && (
+              <p
+                className="text-xs leading-snug"
+                style={{ color: 'var(--fernly-text-muted)' }}
+              >
+                {subtitle}
+              </p>
+            )
           )}
         </div>
 
@@ -652,6 +680,7 @@ export interface BentoTaskListCardProps {
   onAction?: () => void;
   items: BentoTaskListItem[];
   emptyMessage?: string;
+  footer?: React.ReactNode;
 }
 
 const STATUS_STYLES: Record<
@@ -681,17 +710,19 @@ export function BentoTaskListCard({
   onAction,
   items,
   emptyMessage = 'Nothing pending right now.',
+  footer,
 }: BentoTaskListCardProps) {
   return (
     <div
-      className="flex h-full min-w-0 flex-col overflow-hidden rounded-2xl border p-4 sm:p-5 transition-colors"
+      className="flex h-full min-w-0 flex-col justify-between overflow-hidden rounded-3xl border p-4 sm:p-5 transition-colors"
       style={{
         backgroundColor: 'var(--fernly-surface)',
         borderColor: 'var(--fernly-border)',
         color: 'var(--fernly-text)',
       }}
     >
-      {/* Header */}
+      <div className="flex flex-1 flex-col min-w-0">
+        {/* Header */}
       <div className="mb-3.5 flex items-center justify-between gap-2">
         <h3 className="min-w-0 truncate text-sm sm:text-base font-bold tracking-tight">
           {title}
@@ -756,10 +787,19 @@ export function BentoTaskListCard({
                   </div>
                 </div>
 
-                <span
-                  className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-bold leading-tight ${statusCfg.className}`}
-                >
-                  {pillLabel}
+                <span className="flex shrink-0 items-center gap-1.5">
+                  <span
+                    className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-bold leading-tight ${statusCfg.className}`}
+                  >
+                    {pillLabel}
+                  </span>
+                  {item.onClick && (
+                    <ChevronRight
+                      className="h-3.5 w-3.5 shrink-0 opacity-60"
+                      style={{ color: 'var(--fernly-text-muted)' }}
+                      aria-hidden="true"
+                    />
+                  )}
                 </span>
               </>
             );
@@ -796,6 +836,8 @@ export function BentoTaskListCard({
           })}
         </div>
       )}
+      </div>
+      {footer && <div className="mt-4 pt-1">{footer}</div>}
     </div>
   );
 }
