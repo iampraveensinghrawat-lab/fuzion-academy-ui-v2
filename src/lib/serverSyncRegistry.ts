@@ -630,7 +630,7 @@ async function writeUsersToSql(users: SyncedUserRecord[], deletedKeys: string[])
               ? u.attendanceRate
               : typeof u.attendance === 'number'
                 ? u.attendance
-                : 100,
+                : 0,
         });
       } else if (u.role === 'teacher') {
         teacherRows.push({

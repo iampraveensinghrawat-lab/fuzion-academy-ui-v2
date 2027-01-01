@@ -243,7 +243,7 @@ export const useAppStore = create<AppState>()(
       studentCefr: 'B1 Intermediate',
       studentXp: 420,
       studentStreak: 7,
-      studentAttendance: 92,
+      studentAttendance: 0,
 
       activePlayingGame: null,
       certificateModalOpen: false,
@@ -400,7 +400,7 @@ export const useAppStore = create<AppState>()(
             phone: u.phone ?? u.mobile ?? existing?.phone,
             studentCode: u.studentCode ?? existing?.studentCode,
             batch: u.batch || existing?.batch || 'B1-Evening',
-            attendance: u.attendance ?? u.attendanceRate ?? existing?.attendance ?? 100,
+            attendance: u.attendance ?? u.attendanceRate ?? existing?.attendance ?? 0,
             testMarks: u.testMarks ?? existing?.testMarks ?? 'Pending',
             xp: u.xp ?? existing?.xp ?? 0,
             status: normalizedStatus,

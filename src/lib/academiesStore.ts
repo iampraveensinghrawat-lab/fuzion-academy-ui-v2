@@ -4,6 +4,7 @@ import { readPrivateJson, writePrivateJson } from '@/lib/security/privateStorage
 import { ACADEMY_CONFIG } from '@/lib/academyConfig';
 
 export type AcademyAccent = 'forest' | 'ocean' | 'teal' | 'ember';
+export type AcademyCategory = 'english' | 'general';
 export type AcademyCurrency = 'INR' | 'USD' | 'GBP' | 'EUR' | 'AED';
 export type AcademyPlan = 'flagship' | 'starter' | 'pro' | 'whitelabel';
 export type AcademyStatus = 'active' | 'paused' | 'trial';
@@ -13,6 +14,7 @@ export interface AcademyRecord {
   slug: string;
   customDomain: string | null;
   name: string;
+  academyCategory?: AcademyCategory;
   tagline: string;
   founderName: string;
   ownerEmail: string;
@@ -51,6 +53,7 @@ export type PublicAcademyProfile = Omit<AcademyRecord, 'ownerEmail'>;
 export interface CreateAcademyInput {
   slug: string;
   name: string;
+  academyCategory?: AcademyCategory;
   tagline?: string;
   founderName?: string;
   ownerEmail: string;
@@ -85,6 +88,7 @@ export interface CreateAcademyInput {
 export interface UpdateAcademyInput {
   id: string;
   name?: string;
+  academyCategory?: AcademyCategory;
   tagline?: string;
   founderName?: string;
   ownerEmail?: string;
@@ -269,6 +273,7 @@ interface AcademyDbRow {
   slug: string;
   custom_domain?: string | null;
   name: string;
+  academy_category?: string | null;
   tagline?: string | null;
   founder_name?: string | null;
   owner_email: string;
@@ -322,6 +327,7 @@ function mapDbRowToRecord(row: AcademyDbRow): AcademyRecord {
     slug: row.slug,
     customDomain: row.custom_domain ?? null,
     name: row.name,
+    academyCategory: row.academy_category === 'general' ? 'general' : 'english',
     tagline: row.tagline || 'Learn English. Speak Confidently. Grow Professionally.',
     founderName: row.founder_name || '',
     ownerEmail: row.owner_email,
@@ -528,6 +534,7 @@ export async function createAcademy(
     slug,
     customDomain: input.customDomain?.trim().toLowerCase() || null,
     name,
+    academyCategory: input.academyCategory === 'general' ? 'general' : 'english',
     tagline:
       input.tagline?.trim() || 'Learn English. Speak Confidently. Grow Professionally.',
     founderName: input.founderName?.trim() || '',
@@ -574,6 +581,7 @@ export async function createAcademy(
     const basePayload = recordToDbPayload(candidate);
     const extendedPayload = {
       ...basePayload,
+      academy_category: candidate.academyCategory || 'english',
       teacher_limit: candidate.teacherLimit,
       secondary_hex: candidate.secondaryHex,
       text_hex: candidate.textHex,
@@ -675,6 +683,10 @@ export async function updateAcademy(
   const updated: AcademyRecord = {
     ...current,
     name: input.name !== undefined ? input.name.trim() || current.name : current.name,
+    academyCategory:
+      input.academyCategory === 'general' || input.academyCategory === 'english'
+        ? input.academyCategory
+        : current.academyCategory || 'english',
     tagline: input.tagline !== undefined ? input.tagline.trim() : current.tagline,
     founderName: input.founderName !== undefined ? input.founderName.trim() : current.founderName,
     ownerEmail:
@@ -745,6 +757,7 @@ export async function updateAcademy(
     const basePayload = recordToDbPayload(updated);
     const extendedPayload = {
       ...basePayload,
+      academy_category: updated.academyCategory || 'english',
       teacher_limit: updated.teacherLimit,
       secondary_hex: updated.secondaryHex,
       text_hex: updated.textHex,

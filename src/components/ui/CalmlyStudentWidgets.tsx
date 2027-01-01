@@ -103,6 +103,7 @@ export interface CalmlyGoalCardProps {
   icon: React.ReactNode;
   value: string;
   label: string;
+  subLabel?: string;
   percentage: number;
   onClick?: () => void;
 }
@@ -112,6 +113,7 @@ export function CalmlyGoalCard({
   icon,
   value,
   label,
+  subLabel,
   percentage,
   onClick,
 }: CalmlyGoalCardProps) {
@@ -149,6 +151,14 @@ export function CalmlyGoalCard({
         >
           {label}
         </p>
+        {subLabel && (
+          <p
+            className="mt-0.5 truncate text-[10px] font-semibold tabular-nums opacity-85"
+            style={{ color: 'var(--fernly-text-muted)' }}
+          >
+            {subLabel}
+          </p>
+        )}
       </div>
 
       <div className="mt-3 flex items-center gap-2">

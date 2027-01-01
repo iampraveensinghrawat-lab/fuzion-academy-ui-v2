@@ -45,6 +45,7 @@ import SuperAdminAlertBell, {
 import { useAuthStore, type UserAccount } from '@/lib/authStore';
 import type {
   AcademyAccent,
+  AcademyCategory,
   AcademyCurrency,
   AcademyPlan,
   AcademyRecord,
@@ -89,6 +90,7 @@ const PLAN_MONTHLY_INR: Record<AcademyPlan, number> = {
 interface AcademyFormState {
   id?: string;
   name: string;
+  academyCategory: AcademyCategory;
   slug: string;
   tagline: string;
   founderName: string;
@@ -192,6 +194,7 @@ const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 
 const DEFAULT_FORM: AcademyFormState = {
   name: '',
+  academyCategory: 'english',
   slug: '',
   tagline: 'Learn English. Speak Confidently. Grow Professionally.',
   founderName: '',
@@ -456,6 +459,7 @@ export default function SuperAdminPage() {
     setForm({
       id: academy.id,
       name: academy.name,
+      academyCategory: academy.academyCategory === 'general' ? 'general' : 'english',
       slug: academy.slug,
       tagline: academy.tagline,
       founderName: academy.founderName,
@@ -666,6 +670,7 @@ export default function SuperAdminPage() {
         credentials: 'include',
         body: JSON.stringify({
           ...form,
+          academyCategory: form.academyCategory,
           slug: slugifyInput(form.slug || form.name),
           logoUrl: form.logoUrl.trim() || null,
           primaryHex: HEX_COLOR_RE.test(form.primaryHex) ? form.primaryHex.toUpperCase() : undefined,
@@ -2212,6 +2217,58 @@ export default function SuperAdminPage() {
                       className="w-4 h-4 accent-[#0F5132] shrink-0"
                     />
                   </label>
+                </div>
+
+                <div className="space-y-1.5">
+                  <span className="font-bold">Academy Category (Student Dashboard Content)</span>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setForm((prev) => ({ ...prev, academyCategory: 'english' }))
+                      }
+                      className="rounded-xl border px-3.5 py-2.5 text-left transition-all cursor-pointer"
+                      style={{
+                        backgroundColor:
+                          form.academyCategory === 'english'
+                            ? 'var(--fernly-accent-soft)'
+                            : 'var(--fernly-canvas)',
+                        borderColor:
+                          form.academyCategory === 'english'
+                            ? 'var(--fernly-accent)'
+                            : 'var(--fernly-border)',
+                        color: 'var(--fernly-text)',
+                      }}
+                    >
+                      <p className="font-bold text-xs">English / Spoken English</p>
+                      <p className="text-[10px]" style={{ color: 'var(--fernly-text-muted)' }}>
+                        Shows speaking goal banner, CEFR tags &amp; fluency quotes.
+                      </p>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setForm((prev) => ({ ...prev, academyCategory: 'general' }))
+                      }
+                      className="rounded-xl border px-3.5 py-2.5 text-left transition-all cursor-pointer"
+                      style={{
+                        backgroundColor:
+                          form.academyCategory === 'general'
+                            ? 'var(--fernly-accent-soft)'
+                            : 'var(--fernly-canvas)',
+                        borderColor:
+                          form.academyCategory === 'general'
+                            ? 'var(--fernly-accent)'
+                            : 'var(--fernly-border)',
+                        color: 'var(--fernly-text)',
+                      }}
+                    >
+                      <p className="font-bold text-xs">Non-English / Academic</p>
+                      <p className="text-[10px]" style={{ color: 'var(--fernly-text-muted)' }}>
+                        Maths, Science, K-12 &amp; Exams — focused study banner &amp; quotes.
+                      </p>
+                    </button>
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">

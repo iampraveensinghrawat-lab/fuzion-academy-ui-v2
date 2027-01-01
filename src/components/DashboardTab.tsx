@@ -63,15 +63,44 @@ const FLUENCY_QUOTES: readonly string[] = [
   'Small daily habits build strong English speaking skills.',
 ];
 
+const ACADEMIC_QUOTES: readonly string[] = [
+  'Mastery comes from focused daily study, not last-minute cramming.',
+  'Consistent revision turns hard chapters into easy marks.',
+  'Every concept you practice today builds confidence for exam day.',
+  'Progress beats perfection. Finish one focused session today.',
+  'Small daily study habits create extraordinary results.',
+];
+
 interface DailyGoalsConfig {
   speakingMinutes: number;
   gamesTarget: number;
 }
 
+interface RealAttendanceSummary {
+  presentDays: number;
+  absentDays: number;
+  lateDays: number;
+  totalDays: number;
+  attendanceRate: number | null;
+}
+
 const DEFAULT_DAILY_GOALS: DailyGoalsConfig = {
-  speakingMinutes: 15,
+  speakingMinutes: 30,
   gamesTarget: 5,
 };
+
+function getIstDateKey(d: Date): string {
+  try {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Kolkata',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(d);
+  } catch {
+    return d.toISOString().slice(0, 10);
+  }
+}
 
 interface LiveQuizItem {
   id: string;
@@ -168,7 +197,6 @@ export default function DashboardTab() {
     studentCefr,
     studentXp,
     studentStreak,
-    studentAttendance,
     setActiveTab,
     homeworks,
     toggleHomework,
@@ -177,6 +205,7 @@ export default function DashboardTab() {
   const { currentUser } = useAuthStore();
   const brand = useTenantBranding();
 
+  const isEnglishAcademy = brand.academyCategory !== 'general';
   const isStudentUser = currentUser?.role === 'student';
   const displayName = (isStudentUser ? currentUser?.name : undefined) || studentName;
   const displayLevel = (isStudentUser ? currentUser?.level : undefined) ?? studentLevel;
@@ -184,11 +213,10 @@ export default function DashboardTab() {
   const displayCefr = (isStudentUser ? currentUser?.cefrLevel : undefined) || studentCefr;
   const displayXp = (isStudentUser ? currentUser?.xp : undefined) ?? studentXp;
   const displayStreak = (isStudentUser ? currentUser?.streak : undefined) ?? studentStreak;
-  const displayAttendance =
-    (isStudentUser ? currentUser?.attendanceRate : undefined) ?? studentAttendance;
 
   const firstName = (displayName || 'Student').trim().split(/\s+/)[0] || 'Student';
-  const clampedAttendance = Math.min(100, Math.max(0, Math.round(Number(displayAttendance) || 0)));
+  const [attendanceSummary, setAttendanceSummary] = useState<RealAttendanceSummary | null>(null);
+  const [unsentStudySeconds, setUnsentStudySeconds] = useState<number>(0);
 
   const canOpenSpeaking =
     FEATURE_FLAGS.SPEAKING_LAB_ENABLED && brand.features.aiSpeakingCoach;
@@ -240,7 +268,8 @@ export default function DashboardTab() {
     setGreeting(hour < 12 ? 'Good Morning' : hour < 17 ? 'Good Afternoon' : 'Good Evening');
     const startOfYear = new Date(now.getFullYear(), 0, 0).getTime();
     const dayOfYear = Math.max(0, Math.floor((now.getTime() - startOfYear) / 86_400_000));
-    setDailyQuote(FLUENCY_QUOTES[dayOfYear % FLUENCY_QUOTES.length]);
+    const pool = isEnglishAcademy ? FLUENCY_QUOTES : ACADEMIC_QUOTES;
+    setDailyQuote(pool[dayOfYear % pool.length]);
 
     try {
       const saved = window.localStorage.getItem(DAILY_GOALS_STORAGE_KEY);
@@ -260,12 +289,48 @@ export default function DashboardTab() {
     } catch {
       // ignore storage errors
     }
+  }, [isEnglishAcademy]);
+
+  useEffect(() => {
+    if (!currentUser || currentUser.role !== 'student') {
+      setAttendanceSummary(null);
+      return;
+    }
+    let active = true;
+    const loadAttendance = () => {
+      fetch(`/api/attendance?t=${Date.now()}`, {
+        cache: 'no-store',
+        credentials: 'include',
+      })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (!active || !data?.summary) return;
+          setAttendanceSummary(data.summary as RealAttendanceSummary);
+        })
+        .catch(() => {});
+    };
+    loadAttendance();
+    const onFocus = () => loadAttendance();
+    window.addEventListener('focus', onFocus);
+    return () => {
+      active = false;
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [currentUser]);
+
+  useEffect(() => {
+    const onUnsent = (e: Event) => {
+      const val = Number((e as CustomEvent).detail) || 0;
+      setUnsentStudySeconds(Math.max(0, val));
+    };
+    window.addEventListener('fuzion-unsent-seconds', onUnsent);
+    return () => window.removeEventListener('fuzion-unsent-seconds', onUnsent);
   }, []);
 
   const handleSaveGoals = (e: React.FormEvent) => {
     e.preventDefault();
     const next: DailyGoalsConfig = {
-      speakingMinutes: Math.min(120, Math.max(5, Math.round(Number(goalDraft.speakingMinutes) || 15))),
+      speakingMinutes: Math.min(120, Math.max(5, Math.round(Number(goalDraft.speakingMinutes) || 30))),
       gamesTarget: Math.min(20, Math.max(1, Math.round(Number(goalDraft.gamesTarget) || 5))),
     };
     setDailyGoals(next);
@@ -690,27 +755,43 @@ export default function DashboardTab() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [displayedHomeworks, liveQuizzes, attemptedQuizTitles, hwLoaded, studentIdentityKey]);
 
-  // Real radial breakdown counts & completion percentage
+  // Real daily metrics & genuine Today's Progress ring (zero fake/inflated values)
   const gamesPlayedCount = studentActivity?.gamesPlayedCount || 0;
-  const todayMinutes = Math.max(0, Math.round((studentActivity?.todayTimeSeconds || 0) / 60));
+  const todayGamesCount = useMemo(() => {
+    const now = new Date();
+    const todayIstKey = getIstDateKey(now);
+    return (studentActivity?.recentGames || []).filter((game) => {
+      const d = parseFlexibleDate(game.playedAtIso, game.playedAt, now);
+      return d ? getIstDateKey(d) === todayIstKey : false;
+    }).length;
+  }, [studentActivity]);
+
+  const todaySecondsLive = Math.max(0, (studentActivity?.todayTimeSeconds || 0) + unsentStudySeconds);
+  const todayMinutes = Math.max(0, Math.floor(todaySecondsLive / 60));
+
+  const hasMarkedAttendance = Boolean(attendanceSummary && attendanceSummary.totalDays > 0);
+  const realAttendancePct =
+    hasMarkedAttendance && typeof attendanceSummary?.attendanceRate === 'number'
+      ? Math.min(100, Math.max(0, Math.round(attendanceSummary.attendanceRate)))
+      : 0;
 
   const speakingGoalPct = Math.min(
     100,
     Math.round((todayMinutes / Math.max(1, dailyGoals.speakingMinutes)) * 100)
   );
-  const gamesGoalPct = Math.min(
+  const todayGamesGoalPct = Math.min(
     100,
-    Math.round((gamesPlayedCount / Math.max(1, dailyGoals.gamesTarget)) * 100)
+    Math.round((todayGamesCount / Math.max(1, dailyGoals.gamesTarget)) * 100)
   );
   const homeworkGoalPct =
     displayedHomeworks.length > 0
       ? Math.min(100, Math.round((completedHomeworkCount / displayedHomeworks.length) * 100))
       : 0;
 
+  // Today's Progress ring strictly reflects today's genuine effort only
   const activeGoalValues = [
     speakingGoalPct,
-    gamesGoalPct,
-    clampedAttendance,
+    todayGamesGoalPct,
     ...(displayedHomeworks.length > 0 ? [homeworkGoalPct] : []),
   ];
   const todayProgressPct =
@@ -733,7 +814,7 @@ export default function DashboardTab() {
     }
     return {
       title: 'Ready to start today?',
-      subtitle: 'Complete 1 quick speaking drill or game to build momentum.',
+      subtitle: 'Complete 1 focused study drill or game to build momentum today.',
     };
   }, [todayProgressPct, displayLevel, displayStreak, dailyGoals.speakingMinutes]);
 
@@ -1004,7 +1085,9 @@ export default function DashboardTab() {
             className="truncate text-xs sm:text-sm font-medium"
             style={{ color: 'var(--fernly-text-muted)' }}
           >
-            Keep up your daily English fluency streak &bull; {displayBatch} &bull; CEFR {displayCefr} &bull; {brand.name}
+            {isEnglishAcademy
+              ? `Keep up your daily English fluency streak • ${displayBatch} • CEFR ${displayCefr} • ${brand.name}`
+              : `Stay consistent with your daily study goal • ${displayBatch} • ${brand.name}`}
           </p>
         </div>
 
@@ -1101,11 +1184,29 @@ export default function DashboardTab() {
         {/* LEFT COLUMN (65%) */}
         <div className="min-w-0 space-y-5 lg:col-span-8">
           <CalmlyHeroBanner
-            eyebrow={canOpenSpeaking ? "TODAY'S SPEAKING GOAL" : "TODAY'S STUDY GOAL"}
+            imageSrc={
+              isEnglishAcademy
+                ? '/landing/coaching-studio.jpg'
+                : '/student-dashboard/hero-academic.jpg'
+            }
+            imageAlt={
+              isEnglishAcademy
+                ? 'Students practicing English communication together'
+                : 'Focused student studying at a sunlit wooden desk'
+            }
+            eyebrow={
+              isEnglishAcademy
+                ? canOpenSpeaking
+                  ? "TODAY'S SPEAKING GOAL"
+                  : "TODAY'S ENGLISH GOAL"
+                : "TODAY'S STUDY GOAL"
+            }
             headline={
-              canOpenSpeaking
-                ? `${dailyGoals.speakingMinutes} minutes of daily speaking builds unstoppable confidence.`
-                : `${dailyGoals.speakingMinutes} minutes of daily practice builds unstoppable confidence.`
+              isEnglishAcademy
+                ? canOpenSpeaking
+                  ? `${dailyGoals.speakingMinutes} minutes of daily speaking builds unstoppable confidence.`
+                  : `${dailyGoals.speakingMinutes} minutes of daily English practice builds unstoppable confidence.`
+                : `${dailyGoals.speakingMinutes} minutes of daily focused study builds unstoppable mastery.`
             }
             ctaLabel={
               canOpenSpeaking
@@ -1145,8 +1246,9 @@ export default function DashboardTab() {
               <CalmlyGoalCard
                 tone="sage"
                 icon={<Mic className="h-4 w-4" />}
-                value={`${todayMinutes} min`}
-                label="Speaking"
+                value={`${todayMinutes} / ${dailyGoals.speakingMinutes} min`}
+                label={isEnglishAcademy && canOpenSpeaking ? 'Speaking Today' : 'Practice Today'}
+                subLabel="Active portal time"
                 percentage={speakingGoalPct}
                 onClick={() =>
                   setActiveTab(canOpenSpeaking ? 'speaking' : 'materials')
@@ -1155,9 +1257,10 @@ export default function DashboardTab() {
               <CalmlyGoalCard
                 tone="sky"
                 icon={<Gamepad2 className="h-4 w-4" />}
-                value={`${gamesPlayedCount} / ${dailyGoals.gamesTarget}`}
-                label="Games Played"
-                percentage={gamesGoalPct}
+                value={`${todayGamesCount} / ${dailyGoals.gamesTarget}`}
+                label="Games Today"
+                subLabel={`${gamesPlayedCount} / 200+ total`}
+                percentage={todayGamesGoalPct}
                 onClick={() =>
                   setActiveTab(canOpenGames ? 'games' : 'materials')
                 }
@@ -1165,9 +1268,14 @@ export default function DashboardTab() {
               <CalmlyGoalCard
                 tone="peach"
                 icon={<CalendarCheck className="h-4 w-4" />}
-                value={`${clampedAttendance}%`}
-                label="Attendance"
-                percentage={clampedAttendance}
+                value={hasMarkedAttendance ? `${realAttendancePct}%` : 'Not Marked'}
+                label="Batch Attendance"
+                subLabel={
+                  hasMarkedAttendance && attendanceSummary
+                    ? `${attendanceSummary.presentDays}/${attendanceSummary.totalDays} days`
+                    : '0 days logged'
+                }
+                percentage={realAttendancePct}
                 onClick={() =>
                   setActiveTab(canOpenOnlineClasses ? 'online-classes' : 'profile')
                 }
@@ -1177,6 +1285,9 @@ export default function DashboardTab() {
                 icon={<FileText className="h-4 w-4" />}
                 value={`${completedHomeworkCount} / ${displayedHomeworks.length}`}
                 label="Homework"
+                subLabel={
+                  displayedHomeworks.length === 0 ? 'None assigned' : 'Tap to view tasks'
+                }
                 percentage={homeworkGoalPct}
                 onClick={scrollToHomeworkSection}
               />
@@ -1207,8 +1318,8 @@ export default function DashboardTab() {
                 <CalmlyRecommendedCard
                   title="Recorded Class Catch-Up"
                   subtitle="Rewatch past batch sessions"
-                  imageSrc="/marketing/images/module_video_live.jpg"
-                  imageAlt="Recorded video class session"
+                  imageSrc="/student-dashboard/rec-recorded-class.jpg"
+                  imageAlt="Laptop playing a recorded class lecture on a sunlit wooden desk"
                   actionKind="play"
                   badge="Catch-Up"
                   onClick={() => setActiveTab('recorded-classes')}
@@ -1217,18 +1328,18 @@ export default function DashboardTab() {
                 <CalmlyRecommendedCard
                   title="Live Online Classes"
                   subtitle="Join scheduled batch sessions"
-                  imageSrc="/marketing/images/module_video_live.jpg"
-                  imageAlt="Live online classroom session"
+                  imageSrc="/student-dashboard/rec-recorded-class.jpg"
+                  imageAlt="Laptop ready for live online classes on a sunlit wooden desk"
                   actionKind="play"
                   badge="Live"
                   onClick={() => setActiveTab('online-classes')}
                 />
               ) : (
                 <CalmlyRecommendedCard
-                  title="Daily Fluency Practice"
-                  subtitle={`${dailyGoals.speakingMinutes} min • Build confidence`}
-                  imageSrc="/marketing/images/module_video_live.jpg"
-                  imageAlt="Daily speaking fluency practice"
+                  title={isEnglishAcademy ? 'Daily Fluency Practice' : 'Daily Study Practice'}
+                  subtitle={`${dailyGoals.speakingMinutes} min • Build consistency`}
+                  imageSrc="/student-dashboard/rec-recorded-class.jpg"
+                  imageAlt="Study session setup with laptop and notebook"
                   actionKind="play"
                   onClick={handlePrimaryCta}
                 />
@@ -1238,7 +1349,7 @@ export default function DashboardTab() {
                 <CalmlyRecommendedCard
                   title={recommendedGame.title}
                   subtitle={`${recommendedGame.questionsCount} Qs • +${recommendedGame.xpReward} XP`}
-                  imageSrc="/marketing/images/room_student_portal.jpg"
+                  imageSrc="/student-dashboard/rec-practice-games.jpg"
                   imageAlt={recommendedGame.title}
                   actionKind="arrow"
                   badge={recommendedGame.category}
@@ -1248,8 +1359,8 @@ export default function DashboardTab() {
                 <CalmlyRecommendedCard
                   title="Leaderboard & Streaks"
                   subtitle={`Level ${displayLevel} • ${Number(displayXp || 0).toLocaleString()} XP`}
-                  imageSrc="/marketing/images/room_student_portal.jpg"
-                  imageAlt="Student leaderboard and streaks"
+                  imageSrc="/student-dashboard/rec-practice-games.jpg"
+                  imageAlt="Student practicing interactive quiz on a tablet"
                   actionKind="arrow"
                   onClick={() => setActiveTab('leaderboard')}
                 />
@@ -1262,11 +1373,11 @@ export default function DashboardTab() {
                     : 'Study Library'
                 }
                 subtitle={`PDF • ${recommendedMaterial?.level || displayCefr}`}
-                imageSrc="/marketing/images/step_04_student_portal.jpg"
+                imageSrc="/student-dashboard/rec-study-notes.jpg"
                 imageAlt={
                   recommendedMaterial?.title
                     ? recommendedMaterial.title.replace(/_/g, ' ')
-                    : 'Study library sheet'
+                    : 'Open study guide and tablet on sunlit desk'
                 }
                 actionKind="arrow"
                 badge="PDF"

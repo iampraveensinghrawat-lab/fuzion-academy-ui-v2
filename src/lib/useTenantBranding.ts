@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { ACADEMY_CONFIG } from '@/lib/academyConfig';
 import { useAuthStore } from '@/lib/authStore';
-import type { AcademyAccent, PublicAcademyProfile } from '@/lib/academiesStore';
+import type { AcademyAccent, AcademyCategory, PublicAcademyProfile } from '@/lib/academiesStore';
 import type { PlanFeatureDefaults } from '@/lib/saasPlatformStore';
 
 export const DEFAULT_ACADEMY_SLUG = 'fuzion-academy';
@@ -61,6 +61,7 @@ export interface TenantBrand {
   slug: string;
   isDefault: boolean;
   name: string;
+  academyCategory: AcademyCategory;
   tagline: string;
   founderName: string;
   logoUrl: string | null;
@@ -95,6 +96,7 @@ export const DEFAULT_TENANT_BRAND: TenantBrand = {
   slug: DEFAULT_ACADEMY_SLUG,
   isDefault: true,
   name: ACADEMY_CONFIG.name,
+  academyCategory: 'english',
   tagline: ACADEMY_CONFIG.tagline,
   founderName: ACADEMY_CONFIG.founder,
   logoUrl: '/fuzion-logo.jpg',
@@ -245,6 +247,7 @@ function mapPublicProfileToBrand(
     slug: profile.slug,
     isDefault,
     name: profile.name || (isDefault ? ACADEMY_CONFIG.name : 'Learning Portal'),
+    academyCategory: profile.academyCategory === 'general' ? 'general' : 'english',
     tagline: profile.tagline || ACADEMY_CONFIG.tagline,
     founderName: profile.founderName || (isDefault ? ACADEMY_CONFIG.founder : ''),
     logoUrl: profile.logoUrl || (isDefault ? '/fuzion-logo.jpg' : null),

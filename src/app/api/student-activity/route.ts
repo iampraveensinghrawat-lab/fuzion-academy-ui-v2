@@ -656,9 +656,9 @@ export async function POST(req: NextRequest) {
         const rawDelta = Number(body.deltaSeconds) || 0;
         let delta = Math.max(0, Math.min(120, Math.round(rawDelta)));
 
-        // Deduplicate multi-tab/overlapping heartbeats using wall-clock elapsed time
+        // Deduplicate multi-tab/overlapping heartbeats with a 2s jitter tolerance
         if (typeof base.lastHeartbeatAtMs === 'number' && base.lastHeartbeatAtMs > 0) {
-          const elapsedSec = Math.floor((nowMs - base.lastHeartbeatAtMs) / 1000);
+          const elapsedSec = Math.ceil((nowMs - base.lastHeartbeatAtMs) / 1000) + 2;
           if (elapsedSec <= 0) {
             delta = 0;
           } else if (elapsedSec < delta) {

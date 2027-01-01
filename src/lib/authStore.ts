@@ -430,7 +430,7 @@ export const useAuthStore = create<AuthState>()(
           xp: 0,
           level: 1,
           streak: 0,
-          attendanceRate: 100,
+          attendanceRate: 0,
           createdDate: new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }),
         };
 

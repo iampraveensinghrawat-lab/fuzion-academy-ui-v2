@@ -122,6 +122,7 @@ export async function POST(req: NextRequest) {
     const result = await createAcademy({
       slug: String(body.slug || body.name),
       name: String(body.name),
+      academyCategory: body.academyCategory === 'general' ? 'general' : 'english',
       tagline: typeof body.tagline === 'string' ? body.tagline : undefined,
       founderName: typeof body.founderName === 'string' ? body.founderName : undefined,
       ownerEmail: String(body.ownerEmail),
@@ -230,6 +231,9 @@ export async function PATCH(req: NextRequest) {
     const result = await updateAcademy({
       ...(academyPatch as UpdateAcademyInput),
       id: body.id,
+      ...(body.academyCategory === 'general' || body.academyCategory === 'english'
+        ? { academyCategory: body.academyCategory }
+        : {}),
       ...(validatedGoogleBusinessUrl !== undefined
         ? { googleBusinessUrl: validatedGoogleBusinessUrl }
         : {}),

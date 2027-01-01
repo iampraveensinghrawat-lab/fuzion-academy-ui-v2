@@ -444,13 +444,40 @@ export default function FernlyShell({
   useEffect(() => {
     if (!trackerUserId && !trackerEmail) return;
 
-    const IDLE_TIMEOUT_MS = 3 * 60 * 1000; // 3 minutes
+    const ACTIVE_LEARNING_IDLE_TIMEOUT_MS = 10 * 60 * 1000; // 10 minutes on passive/iframe study tabs
+    const DEFAULT_IDLE_TIMEOUT_MS = 3 * 60 * 1000; // 3 minutes elsewhere
     const FLUSH_THRESHOLD_SEC = 15;
+    const UNSENT_KEY = `sys_unsent_study_seconds_${trackerUserId || trackerEmail}`;
+
     let lastTickMs = Date.now();
     let lastInteractionMs = Date.now();
     let accumulatedSec = 0;
     let flushing = false;
     let lastPointerMoveAt = 0;
+
+    try {
+      const savedUnsent = Number(window.localStorage.getItem(UNSENT_KEY) || '0');
+      if (Number.isFinite(savedUnsent) && savedUnsent > 0) {
+        accumulatedSec = Math.min(3600, savedUnsent);
+      }
+    } catch {
+      // ignore storage errors
+    }
+
+    const persistUnsent = (val: number) => {
+      try {
+        if (val >= 1) {
+          window.localStorage.setItem(UNSENT_KEY, String(Math.min(3600, Math.round(val))));
+        } else {
+          window.localStorage.removeItem(UNSENT_KEY);
+        }
+        window.dispatchEvent(
+          new CustomEvent('fuzion-unsent-seconds', { detail: Math.max(0, Math.round(val)) })
+        );
+      } catch {
+        // ignore storage errors
+      }
+    };
 
     const markActive = () => {
       lastInteractionMs = Date.now();
@@ -473,12 +500,26 @@ export default function FernlyShell({
         return;
       }
 
-      const isPlayingGame = Boolean(useAppStore.getState().activePlayingGame);
-      const isIdle = !isPlayingGame && now - lastInteractionMs > IDLE_TIMEOUT_MS;
+      const state = useAppStore.getState();
+      const isPlayingGame = Boolean(state.activePlayingGame);
+      const isIframeFocused =
+        typeof document !== 'undefined' && document.activeElement?.tagName === 'IFRAME';
+      const activeTabNow = state.activeTab;
+      const isActiveLearningTab =
+        activeTabNow === 'recorded-classes' ||
+        activeTabNow === 'speaking' ||
+        activeTabNow === 'materials' ||
+        activeTabNow === 'online-classes' ||
+        activeTabNow === 'games';
+      const idleLimitMs = isActiveLearningTab
+        ? ACTIVE_LEARNING_IDLE_TIMEOUT_MS
+        : DEFAULT_IDLE_TIMEOUT_MS;
+      const isIdle = !isPlayingGame && !isIframeFocused && now - lastInteractionMs > idleLimitMs;
       if (isIdle) return;
 
-      // Cap single tick jump to 5s so laptop sleep/resume never inflates time
-      accumulatedSec += Math.min(rawGapSec, 5);
+      // Cap single tick jump to 30s so mobile/battery-saver throttling does not discard real study time
+      accumulatedSec += Math.min(rawGapSec, 30);
+      persistUnsent(accumulatedSec);
     };
 
     const flush = (useKeepalive = false) => {
@@ -489,7 +530,34 @@ export default function FernlyShell({
 
       // Clamp to server max per request (120s) and keep any remainder
       const sendDelta = Math.min(120, delta);
-      accumulatedSec = Math.max(0, accumulatedSec - sendDelta);
+      const remainingBeforeSend = Math.max(0, accumulatedSec - sendDelta);
+      const payloadObj = {
+        type: 'heartbeat',
+        deltaSeconds: sendDelta,
+        studentId: trackerUserId,
+        studentCode: trackerCode || undefined,
+        studentEmail: trackerEmail,
+        studentName: trackerName,
+      };
+      const payloadStr = JSON.stringify(payloadObj);
+
+      if (useKeepalive && typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
+        const sent = navigator.sendBeacon(
+          '/api/student-activity',
+          new Blob([payloadStr], { type: 'application/json' })
+        );
+        if (sent) {
+          accumulatedSec = remainingBeforeSend;
+          persistUnsent(accumulatedSec);
+          return;
+        }
+        // Beacon rejected — keep seconds locally so next load/flush sends them
+        persistUnsent(accumulatedSec);
+        return;
+      }
+
+      accumulatedSec = remainingBeforeSend;
+      persistUnsent(accumulatedSec);
       flushing = true;
 
       fetch('/api/student-activity', {
@@ -497,14 +565,7 @@ export default function FernlyShell({
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
         keepalive: useKeepalive,
-        body: JSON.stringify({
-          type: 'heartbeat',
-          deltaSeconds: sendDelta,
-          studentId: trackerUserId,
-          studentCode: trackerCode || undefined,
-          studentEmail: trackerEmail,
-          studentName: trackerName,
-        }),
+        body: payloadStr,
       })
         .then((res) => (res.ok ? res.json() : null))
         .then((data) => {
@@ -526,13 +587,15 @@ export default function FernlyShell({
                 detail: { activity: data.activity, profile: data.profile || null },
               })
             );
+          } else if (!data) {
+            accumulatedSec += sendDelta;
+            persistUnsent(accumulatedSec);
           }
         })
         .catch(() => {
-          // Restore unsent seconds on transient network failure so time is not lost
-          if (!useKeepalive) {
-            accumulatedSec += sendDelta;
-          }
+          // Restore unsent seconds on network failure so real study time is never lost
+          accumulatedSec += sendDelta;
+          persistUnsent(accumulatedSec);
         })
         .finally(() => {
           flushing = false;
@@ -558,6 +621,11 @@ export default function FernlyShell({
         flush(false);
       }
     }, 1000);
+
+    // Immediately flush any unsent seconds carried over from previous tab/session
+    if (accumulatedSec >= 1) {
+      flush(false);
+    }
 
     window.addEventListener('pointerdown', markActive, { passive: true });
     window.addEventListener('keydown', markActive, { passive: true });

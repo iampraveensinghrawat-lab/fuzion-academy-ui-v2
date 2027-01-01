@@ -89,7 +89,7 @@ export default function LeaderboardTab() {
             name: currentUser.name,
             batch: currentUser.batch || 'B1-Evening',
             xp: currentUser.xp ?? 0,
-            attendance: currentUser.attendanceRate ?? 100,
+            attendance: currentUser.attendanceRate ?? 0,
             testMarks: 'Pending',
             isCurrentUser: true,
           },

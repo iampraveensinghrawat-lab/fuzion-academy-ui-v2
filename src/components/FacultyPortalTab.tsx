@@ -1060,7 +1060,7 @@ export default function FacultyPortalTab() {
       name,
       email,
       batch: newStudentBatch,
-      attendance: 90,
+      attendance: 0,
       testMarks: '85/100',
       xp: 250,
       remarks,
@@ -1261,16 +1261,32 @@ export default function FacultyPortalTab() {
   };
 
   const handleMarkAttendance = async (std: StudentRecord, type: 'present' | 'absent' | 'late') => {
-    const delta = type === 'present' ? 1 : type === 'absent' ? -5 : -1;
-    const newAttendance = Math.max(0, Math.min(100, std.attendance + delta));
-
     setAttendanceMarked((prev) => ({ ...prev, [std.id]: type }));
-    updateStudent(std.id, { attendance: newAttendance });
 
-    await persistStudentToServer({
-      ...std,
-      attendance: newAttendance,
-    });
+    try {
+      const res = await fetch('/api/attendance', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          studentId: std.id,
+          studentCode: std.studentCode,
+          studentEmail: std.email,
+          status: type,
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.summary && typeof data.summary.attendanceRate === 'number') {
+        const realRate = data.summary.attendanceRate;
+        updateStudent(std.id, { attendance: realRate });
+        await persistStudentToServer({
+          ...std,
+          attendance: realRate,
+        });
+      }
+    } catch (err) {
+      devWarn('Attendance mark notice:', err);
+    }
   };
 
   const sanitizeCsvCell = (value: unknown): string => {
