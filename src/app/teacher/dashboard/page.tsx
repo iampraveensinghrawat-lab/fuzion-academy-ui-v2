@@ -22,19 +22,23 @@ import {
   BookOpen,
   Trophy,
   Briefcase,
-  ArrowUpRight,
-  CheckCircle2,
-  Clock,
-  FileText,
-  Play,
-  ExternalLink,
   Layers,
   ClipboardCheck,
-  Sparkles,
   Video,
   PlayCircle,
   Copy,
+  Check,
 } from 'lucide-react';
+import {
+  BentoBarChartCard,
+  BentoCommunityCard,
+  BentoKpiCard,
+  BentoRadialGaugeCard,
+  BentoTaskListCard,
+  type BentoBarChartRange,
+  type BentoCommunityItem,
+  type BentoTaskListItem,
+} from '@/components/ui/BentoDashboardWidgets';
 
 function TabLoadingSkeleton() {
   return (
@@ -101,6 +105,12 @@ function formatDuration(seconds: number): string {
   return `${mins}m`;
 }
 
+function shortAxisLabel(raw: string, maxLen = 10): string {
+  const clean = (raw || '').trim();
+  if (clean.length <= maxLen) return clean;
+  return `${clean.slice(0, maxLen - 1)}…`;
+}
+
 export default function TeacherDashboardPage() {
   const router = useRouter();
   const brand = useTenantBranding();
@@ -112,7 +122,6 @@ export default function TeacherDashboardPage() {
     deletedGameIds,
     customMaterials,
     deletedMaterialIds,
-    openGame,
   } = useAppStore();
   const { currentUser, logout } = useAuthStore();
 
@@ -126,6 +135,7 @@ export default function TeacherDashboardPage() {
   const [cloudMaterials, setCloudMaterials] = useState<StudyMaterial[]>([]);
   const [homeworkCount, setHomeworkCount] = useState<number>(0);
   const [activityByKey, setActivityByKey] = useState<Record<string, StudentActivitySummary>>({});
+  const [copiedCode, setCopiedCode] = useState(false);
 
   const lastAcademySlugRef = useRef('');
   useEffect(() => {
@@ -288,54 +298,100 @@ export default function TeacherDashboardPage() {
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
 
-  const filteredStudents = useMemo(() => {
-    const list = normalizedQuery
-      ? students.filter(
-          (s) =>
-            s.name?.toLowerCase().includes(normalizedQuery) ||
-            s.email?.toLowerCase().includes(normalizedQuery) ||
-            s.batch?.toLowerCase().includes(normalizedQuery) ||
-            s.studentCode?.toLowerCase().includes(normalizedQuery)
-        )
-      : students;
-    return list.slice(0, 6);
-  }, [students, normalizedQuery]);
+  const { highAttendanceCount, lowAttendanceCount } = useMemo(() => {
+    let high = 0;
+    let low = 0;
+    for (const s of students) {
+      if ((Number(s.attendance) || 0) >= 75) {
+        high += 1;
+      } else {
+        low += 1;
+      }
+    }
+    return { highAttendanceCount: high, lowAttendanceCount: low };
+  }, [students]);
 
-  const featuredGames = useMemo(() => {
-    const list = normalizedQuery
-      ? allGames.filter(
-          (g) =>
-            g.title.toLowerCase().includes(normalizedQuery) ||
-            g.category.toLowerCase().includes(normalizedQuery) ||
-            g.cefrLevel.toLowerCase().includes(normalizedQuery)
-        )
-      : allGames;
-    return list.slice(0, 4);
-  }, [allGames, normalizedQuery]);
+  const totalQuizzesSolved = useMemo(() => {
+    const seen = new Set<StudentActivitySummary>();
+    let sum = 0;
+    for (const item of Object.values(activityByKey)) {
+      if (!item || seen.has(item)) continue;
+      seen.add(item);
+      sum += Number(item.quizzesSolvedCount) || 0;
+    }
+    return sum;
+  }, [activityByKey]);
 
-  const featuredMaterials = useMemo(() => {
-    const list = normalizedQuery
-      ? allMaterials.filter(
-          (m) =>
-            m.title.toLowerCase().includes(normalizedQuery) ||
-            m.category.toLowerCase().includes(normalizedQuery) ||
-            m.level.toLowerCase().includes(normalizedQuery)
-        )
-      : allMaterials;
-    return list.slice(0, 5);
-  }, [allMaterials, normalizedQuery]);
+  const engagementChartRanges: BentoBarChartRange[] = useMemo(() => {
+    const batchesData = batchMetrics
+      .filter((entry) => entry.count > 0)
+      .slice(0, 8)
+      .map((entry) => ({
+        label: shortAxisLabel(entry.name),
+        value: entry.count,
+        displayValue: `${entry.count} ${entry.count === 1 ? 'student' : 'students'}`,
+      }));
+
+    const attendanceData =
+      batchMetrics.filter((entry) => entry.count > 0).length > 1
+        ? batchMetrics
+            .filter((entry) => entry.count > 0)
+            .slice(0, 8)
+            .map((entry) => ({
+              label: shortAxisLabel(entry.name),
+              value: entry.avgAtt,
+              displayValue: `${entry.avgAtt}%`,
+            }))
+        : [...students]
+            .sort((a, b) => (Number(b.attendance) || 0) - (Number(a.attendance) || 0))
+            .slice(0, 8)
+            .map((student) => {
+              const att = Math.max(0, Math.min(100, Math.round(Number(student.attendance) || 0)));
+              const first = (student.name || 'Student').split(' ')[0] || 'Student';
+              return {
+                label: shortAxisLabel(first),
+                value: att,
+                displayValue: `${att}%`,
+              };
+            });
+
+    const practiceData = students
+      .map((student) => {
+        const keyCode = student.studentCode?.toLowerCase() || '';
+        const keyEmail = student.email?.toLowerCase() || '';
+        const act = activityByKey[keyCode] || activityByKey[keyEmail];
+        const totalSecs = Math.max(0, Math.floor(Number(act?.totalTimeSeconds) || 0));
+        const first = (student.name || 'Student').split(' ')[0] || 'Student';
+        return {
+          label: shortAxisLabel(first),
+          value: Math.round(totalSecs / 60),
+          displayValue: formatDuration(totalSecs),
+          sortKey: totalSecs,
+        };
+      })
+      .filter((item) => item.sortKey > 0)
+      .sort((a, b) => b.sortKey - a.sortKey)
+      .slice(0, 8)
+      .map(({ label, value, displayValue }) => ({ label, value, displayValue }));
+
+    return [
+      { id: 'batches', label: 'Batches', data: batchesData },
+      { id: 'attendance', label: 'Attendance', data: attendanceData },
+      { id: 'practice', label: 'Practice', data: practiceData },
+    ];
+  }, [batchMetrics, students, activityByKey]);
 
   const navItems: FernlyCustomNavItem[] = [
     { id: 'overview', label: 'Dashboard', icon: LayoutDashboard },
-    { id: 'faculty', label: 'Class & Records', icon: Users, pill: totalStudents > 0 ? String(totalStudents) : undefined },
+    { id: 'faculty', label: 'Class & Records', icon: Users, pill: students.length > 0 ? students.length : undefined },
     ...(FEATURE_FLAGS.ONLINE_CLASSES_ENABLED
       ? [{ id: 'online-classes', label: 'Online Classes', icon: Video, pill: 'Live' }]
       : []),
     ...(brand.features.recordedLectures
       ? [{ id: 'recorded-lectures', label: 'Recorded Lectures', icon: PlayCircle }]
       : []),
-    { id: 'games', label: '200+ Games', icon: Gamepad2, pill: `${allGames.length}+` },
-    { id: 'materials', label: 'Study Library', icon: BookOpen, pill: String(allMaterials.length) },
+    { id: 'games', label: '200+ Games', icon: Gamepad2, pill: allGames.length > 0 ? allGames.length : undefined },
+    { id: 'materials', label: 'Study Library', icon: BookOpen, pill: allMaterials.length > 0 ? allMaterials.length : undefined },
     { id: 'leaderboard', label: 'Leaderboard', icon: Trophy },
     { id: 'crm', label: 'AI CRM & Leads', icon: Briefcase, pill: 'CRM' },
   ];
@@ -354,9 +410,131 @@ export default function TeacherDashboardPage() {
     }
   };
 
+  const taskListItems: BentoTaskListItem[] = useMemo(() => {
+    if (batches.length > 0) {
+      const metricByName = new Map(batchMetrics.map((m) => [m.name, m]));
+      const filteredBatches = normalizedQuery
+        ? batches.filter(
+            (b) =>
+              b.name?.toLowerCase().includes(normalizedQuery) ||
+              b.level?.toLowerCase().includes(normalizedQuery) ||
+              b.mode?.toLowerCase().includes(normalizedQuery) ||
+              b.timing?.toLowerCase().includes(normalizedQuery)
+          )
+        : batches;
+
+      return filteredBatches.slice(0, 6).map((batch) => {
+        const metric = metricByName.get(batch.name);
+        const count = metric?.count ?? 0;
+        const avgAtt = metric?.avgAtt ?? 0;
+        const isOnline = Boolean(batch.mode?.toLowerCase().includes('online'));
+        const status: BentoTaskListItem['status'] =
+          count === 0
+            ? 'pending'
+            : avgAtt >= 75
+              ? 'complete'
+              : avgAtt >= 50
+                ? 'in_progress'
+                : 'pending';
+        const statusLabel = count === 0 ? 'No Students' : `${avgAtt}% Att`;
+        const details = [
+          batch.timing,
+          batch.level,
+          `${count} ${count === 1 ? 'student' : 'students'}`,
+        ]
+          .filter(Boolean)
+          .join(' • ');
+
+        return {
+          id: batch.id || batch.name,
+          title: batch.name,
+          subtitle: details || batch.mode || 'Active batch',
+          status,
+          statusLabel,
+          icon:
+            isOnline && FEATURE_FLAGS.ONLINE_CLASSES_ENABLED ? (
+              <Video className="h-4 w-4" />
+            ) : (
+              <Layers className="h-4 w-4" />
+            ),
+          onClick: () =>
+            handleSelectNav(
+              isOnline && FEATURE_FLAGS.ONLINE_CLASSES_ENABLED ? 'online-classes' : 'faculty'
+            ),
+        };
+      });
+    }
+
+    const filteredStudents = normalizedQuery
+      ? students.filter(
+          (s) =>
+            s.name?.toLowerCase().includes(normalizedQuery) ||
+            s.email?.toLowerCase().includes(normalizedQuery) ||
+            s.batch?.toLowerCase().includes(normalizedQuery) ||
+            s.studentCode?.toLowerCase().includes(normalizedQuery)
+        )
+      : students;
+
+    return [...filteredStudents]
+      .sort((a, b) => (Number(a.attendance) || 0) - (Number(b.attendance) || 0))
+      .slice(0, 6)
+      .map((student) => {
+        const att = Math.max(0, Math.min(100, Math.round(Number(student.attendance) || 0)));
+        const status: BentoTaskListItem['status'] =
+          att >= 75 ? 'complete' : att >= 50 ? 'in_progress' : 'pending';
+        return {
+          id: student.id,
+          title: student.name,
+          subtitle: `${student.batch || 'Unassigned'} • ${student.cefrLevel || 'B1'}`,
+          status,
+          statusLabel: `${att}% Att`,
+          icon: <Users className="h-4 w-4" />,
+          onClick: () => handleSelectNav('faculty'),
+        };
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [batches, batchMetrics, students, normalizedQuery]);
+
+  const quickLinks: BentoCommunityItem[] = [
+    ...(FEATURE_FLAGS.ONLINE_CLASSES_ENABLED
+      ? [
+          {
+            id: 'online-classes',
+            title: 'Live Online Classes',
+            subtitle: 'Host & manage scheduled sessions',
+            icon: <Video className="h-4 w-4" />,
+            onClick: () => handleSelectNav('online-classes'),
+          },
+        ]
+      : []),
+    ...(brand.features.recordedLectures
+      ? [
+          {
+            id: 'recorded-lectures',
+            title: 'Recorded Lectures',
+            subtitle: 'Manage & share class recordings',
+            icon: <PlayCircle className="h-4 w-4" />,
+            onClick: () => handleSelectNav('recorded-lectures'),
+          },
+        ]
+      : []),
+    {
+      id: 'materials',
+      title: 'Study Library',
+      subtitle: `${allMaterials.length} printable sheets & PDFs`,
+      icon: <BookOpen className="h-4 w-4" />,
+      onClick: () => handleSelectNav('materials'),
+    },
+    {
+      id: 'leaderboard',
+      title: 'Leaderboard',
+      subtitle: 'Top student XP & streak rankings',
+      icon: <Trophy className="h-4 w-4" />,
+      onClick: () => handleSelectNav('leaderboard'),
+    },
+  ];
+
   const firstName = currentUser?.name?.split(' ')[0] || 'Trainer';
-  const totalBatchesCount = Math.max(batches.length, batchMetrics.length);
-  const customGamesCount = cloudGames.length + (customGames?.length || 0);
 
   if (!authChecked || currentUser?.role !== 'teacher') {
     return (
@@ -416,456 +594,207 @@ export default function TeacherDashboardPage() {
       >
         <div className="w-full">
           {activeSection === 'overview' && (
-            <div className="space-y-6">
+            <div className="space-y-5 sm:space-y-6">
               {/* Top Header */}
               <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-                <div>
+                <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2.5">
                     <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[var(--fernly-text)]">
-                      Teacher Dashboard
+                      Welcome back, {firstName}
                     </h1>
                     {currentUser?.teacherCode && (
                       <button
                         type="button"
                         onClick={() => {
-                          if (currentUser.teacherCode) {
-                            navigator.clipboard?.writeText(currentUser.teacherCode).catch(() => {});
-                          }
+                          if (!currentUser.teacherCode) return;
+                          navigator.clipboard?.writeText(currentUser.teacherCode).catch(() => {});
+                          setCopiedCode(true);
+                          window.setTimeout(() => setCopiedCode(false), 1800);
                         }}
                         title="Copy Teacher ID"
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold font-mono cursor-pointer"
+                        className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-bold font-mono transition-opacity hover:opacity-85 cursor-pointer"
                         style={{
                           backgroundColor: 'var(--fernly-accent-soft)',
+                          borderColor: 'var(--fernly-accent-border)',
                           color: 'var(--fernly-accent-text)',
                         }}
                       >
                         <span>{currentUser.teacherCode}</span>
-                        <Copy className="w-3 h-3" />
+                        {copiedCode ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
                       </button>
                     )}
                   </div>
                   <p className="mt-1 text-sm text-[var(--fernly-text-muted)]">
-                    Welcome back, <span className="font-semibold text-[var(--fernly-text)]">{firstName}</span> — live classroom metrics, attendance, games &amp; PDFs.
+                    {brand.name} Faculty Workspace
                   </p>
                 </div>
+
                 <div className="flex flex-wrap items-center gap-2.5">
                   <button
                     type="button"
-                    onClick={() => handleSelectNav('games')}
-                    className="inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs sm:text-sm font-semibold text-white transition-transform hover:scale-[1.02] cursor-pointer"
-                    style={{ background: 'linear-gradient(135deg, var(--accent), var(--accent-dark))' }}
-                  >
-                    <Gamepad2 className="h-4 w-4" />
-                    <span>Open Games Hub</span>
-                  </button>
-                  <button
-                    type="button"
                     onClick={() => handleSelectNav('faculty')}
-                    className="inline-flex items-center gap-2 rounded-full border border-[var(--fernly-border)] bg-[var(--fernly-surface)] px-4 py-2 text-xs sm:text-sm font-semibold text-[var(--fernly-text)] hover:bg-[var(--fernly-canvas)] transition-colors cursor-pointer"
+                    className="inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs sm:text-sm font-semibold text-white shadow-sm transition-opacity hover:opacity-90 cursor-pointer"
+                    style={{ backgroundColor: 'var(--fernly-accent)' }}
                   >
-                    <ClipboardCheck className="h-4 w-4 text-[var(--fernly-accent-text)]" />
-                    <span>Mark Attendance &amp; Records</span>
+                    <Users className="h-4 w-4 shrink-0" />
+                    <span>Open Faculty Studio</span>
                   </button>
+
+                  {brand.features.recordedLectures ? (
+                    <button
+                      type="button"
+                      onClick={() => handleSelectNav('recorded-lectures')}
+                      className="inline-flex items-center gap-2 rounded-full border border-[var(--fernly-border)] bg-[var(--fernly-surface)] px-4 py-2 text-xs sm:text-sm font-semibold text-[var(--fernly-text)] transition-colors hover:bg-[var(--fernly-canvas)] cursor-pointer"
+                    >
+                      <PlayCircle className="h-4 w-4 shrink-0 text-[var(--fernly-accent-text)]" />
+                      <span>Recorded Lectures</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => handleSelectNav('materials')}
+                      className="inline-flex items-center gap-2 rounded-full border border-[var(--fernly-border)] bg-[var(--fernly-surface)] px-4 py-2 text-xs sm:text-sm font-semibold text-[var(--fernly-text)] transition-colors hover:bg-[var(--fernly-canvas)] cursor-pointer"
+                    >
+                      <BookOpen className="h-4 w-4 shrink-0 text-[var(--fernly-accent-text)]" />
+                      <span>Study Library</span>
+                    </button>
+                  )}
                 </div>
               </div>
 
-              {/* Row 1: 4 Bento KPI Cards */}
+              {/* Row 1: 4-Column Responsive KPI Strip */}
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                {/* KPI 1 (Accent Hero): Number of Students */}
-                <div
-                  className="relative overflow-hidden rounded-3xl p-5 text-white shadow-sm"
-                  style={{ background: 'linear-gradient(135deg, var(--accent), var(--accent-dark))' }}
-                >
-                  <div className="flex items-start justify-between">
-                    <span className="text-xs font-semibold uppercase tracking-wider text-white/85">
-                      Number of Students
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => handleSelectNav('faculty')}
-                      aria-label="Open Student Roster"
-                      className="flex h-8 w-8 items-center justify-center rounded-full bg-white/15 text-white hover:bg-white/25 transition-colors cursor-pointer"
-                    >
-                      <ArrowUpRight className="h-4 w-4" />
-                    </button>
-                  </div>
-                  <div className="mt-4 flex items-baseline gap-2.5">
-                    <span className="text-4xl font-extrabold tabular-nums tracking-tight">
-                      {totalStudents}
-                    </span>
-                    <span className="rounded-full bg-white/20 px-2.5 py-0.5 text-[11px] font-semibold">
-                      {totalBatchesCount} Batches
-                    </span>
-                  </div>
-                  <p className="mt-2 text-xs text-white/85">
-                    Active enrolled learners across all batches
-                  </p>
+                <BentoKpiCard
+                  icon={<Users className="h-5 w-5" />}
+                  value={totalStudents}
+                  label="Active Students"
+                  trend={{
+                    text:
+                      batches.length > 0
+                        ? `${batches.length} ${batches.length === 1 ? 'active batch' : 'active batches'}`
+                        : 'No batches created yet',
+                    direction: totalStudents > 0 ? 'up' : 'neutral',
+                  }}
+                  onViewDetails={() => handleSelectNav('faculty')}
+                  viewDetailsLabel="View Details"
+                />
+
+                <BentoKpiCard
+                  icon={<ClipboardCheck className="h-5 w-5" />}
+                  value={`${avgAttendance}%`}
+                  label="Avg. Attendance"
+                  trend={{
+                    text:
+                      totalStudents === 0
+                        ? 'No attendance records yet'
+                        : avgAttendance >= 75
+                          ? `${highAttendanceCount} on track (>=75%)`
+                          : `${lowAttendanceCount} need attention (<75%)`,
+                    direction:
+                      totalStudents === 0 ? 'neutral' : avgAttendance >= 75 ? 'up' : 'down',
+                  }}
+                  onViewDetails={() => handleSelectNav('faculty')}
+                  viewDetailsLabel="View Details"
+                />
+
+                <BentoKpiCard
+                  icon={<Layers className="h-5 w-5" />}
+                  value={batches.length}
+                  label="Active Batches & Homework"
+                  trend={{
+                    text: `${homeworkCount} homework assigned`,
+                    direction: homeworkCount > 0 ? 'up' : 'neutral',
+                  }}
+                  onViewDetails={() => handleSelectNav('faculty')}
+                  viewDetailsLabel="View Details"
+                />
+
+                <BentoKpiCard
+                  icon={<Gamepad2 className="h-5 w-5" />}
+                  value={allGames.length}
+                  label="Library & Games"
+                  trend={{
+                    text: `${allMaterials.length} study sheets`,
+                    direction: allMaterials.length > 0 ? 'up' : 'neutral',
+                  }}
+                  onViewDetails={() => handleSelectNav('games')}
+                  viewDetailsLabel="View Details"
+                />
+              </div>
+
+              {/* Row 2: Middle Bento Row (7 / 5) */}
+              <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+                <div className="min-w-0 lg:col-span-7">
+                  <BentoBarChartCard
+                    title="Batch Attendance & Student Engagement"
+                    subtitle="Live enrollment, attendance rate & recorded practice minutes"
+                    ranges={engagementChartRanges}
+                    defaultRangeId="batches"
+                    emptyMessage="No student or batch activity recorded yet. Add students or assign batches inside Faculty Studio."
+                  />
                 </div>
 
-                {/* KPI 2: Average Attendance */}
-                <div className="rounded-3xl border border-[var(--fernly-border)] bg-[var(--fernly-surface)] p-5 shadow-sm">
-                  <div className="flex items-start justify-between">
-                    <span className="text-xs font-semibold uppercase tracking-wider text-[var(--fernly-text-muted)]">
-                      Average Attendance
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => handleSelectNav('faculty')}
-                      aria-label="Manage Attendance"
-                      className="flex h-8 w-8 items-center justify-center rounded-full border border-[var(--fernly-border)] text-[var(--fernly-text-muted)] hover:text-[var(--fernly-text)] transition-colors cursor-pointer"
-                    >
-                      <ArrowUpRight className="h-4 w-4" />
-                    </button>
-                  </div>
-                  <div className="mt-4 flex items-baseline gap-2.5">
-                    <span className="text-4xl font-extrabold tabular-nums tracking-tight text-[var(--fernly-text)]">
-                      {avgAttendance}%
-                    </span>
-                    <span className="inline-flex items-center gap-1 rounded-full bg-[var(--fernly-accent-soft)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--fernly-accent-text)]">
-                      <CheckCircle2 className="h-3 w-3" />
-                      Live Rate
-                    </span>
-                  </div>
-                  <p className="mt-2 text-xs text-[var(--fernly-text-muted)]">
-                    Across {totalBatchesCount} active batches • {homeworkCount} homework tasks
-                  </p>
-                </div>
-
-                {/* KPI 3: Games Section */}
-                <div className="rounded-3xl border border-[var(--fernly-border)] bg-[var(--fernly-surface)] p-5 shadow-sm">
-                  <div className="flex items-start justify-between">
-                    <span className="text-xs font-semibold uppercase tracking-wider text-[var(--fernly-text-muted)]">
-                      Games Section
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => handleSelectNav('games')}
-                      aria-label="Open Games Section"
-                      className="flex h-8 w-8 items-center justify-center rounded-full border border-[var(--fernly-border)] text-[var(--fernly-text-muted)] hover:text-[var(--fernly-text)] transition-colors cursor-pointer"
-                    >
-                      <ArrowUpRight className="h-4 w-4" />
-                    </button>
-                  </div>
-                  <div className="mt-4 flex items-baseline gap-2.5">
-                    <span className="text-4xl font-extrabold tabular-nums tracking-tight text-[var(--fernly-text)]">
-                      {allGames.length}
-                    </span>
-                    <span className="inline-flex items-center gap-1 rounded-full bg-[var(--fernly-accent-soft)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--fernly-accent-text)]">
-                      <Gamepad2 className="h-3 w-3" />
-                      Interactive
-                    </span>
-                  </div>
-                  <p className="mt-2 text-xs text-[var(--fernly-text-muted)]">
-                    {customGamesCount > 0 ? `${customGamesCount} custom uploaded + arcade` : 'Grammar, Vocab, IELTS & Speaking'}
-                  </p>
-                </div>
-
-                {/* KPI 4: PDF Study Section */}
-                <div className="rounded-3xl border border-[var(--fernly-border)] bg-[var(--fernly-surface)] p-5 shadow-sm">
-                  <div className="flex items-start justify-between">
-                    <span className="text-xs font-semibold uppercase tracking-wider text-[var(--fernly-text-muted)]">
-                      PDF Study Library
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => handleSelectNav('materials')}
-                      aria-label="Open PDF Study Library"
-                      className="flex h-8 w-8 items-center justify-center rounded-full border border-[var(--fernly-border)] text-[var(--fernly-text-muted)] hover:text-[var(--fernly-text)] transition-colors cursor-pointer"
-                    >
-                      <ArrowUpRight className="h-4 w-4" />
-                    </button>
-                  </div>
-                  <div className="mt-4 flex items-baseline gap-2.5">
-                    <span className="text-4xl font-extrabold tabular-nums tracking-tight text-[var(--fernly-text)]">
-                      {allMaterials.length}
-                    </span>
-                    <span className="inline-flex items-center gap-1 rounded-full bg-[var(--fernly-accent-soft)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--fernly-accent-text)]">
-                      <FileText className="h-3 w-3" />
-                      PDFs
-                    </span>
-                  </div>
-                  <p className="mt-2 text-xs text-[var(--fernly-text-muted)]">
-                    CEFR worksheets, drills &amp; speaking handouts
-                  </p>
+                <div className="min-w-0 lg:col-span-5">
+                  <BentoTaskListCard
+                    title="Active Batches & Class Schedule"
+                    actionLabel={
+                      batches.length > 0 && FEATURE_FLAGS.ONLINE_CLASSES_ENABLED
+                        ? 'Live Classes'
+                        : 'Open Studio'
+                    }
+                    onAction={() =>
+                      handleSelectNav(
+                        batches.length > 0 && FEATURE_FLAGS.ONLINE_CLASSES_ENABLED
+                          ? 'online-classes'
+                          : 'faculty'
+                      )
+                    }
+                    items={taskListItems}
+                    emptyMessage={
+                      normalizedQuery
+                        ? 'No batches or students match your search.'
+                        : 'No batches or students recorded yet. Open Faculty Studio to get started.'
+                    }
+                  />
                 </div>
               </div>
 
-              {/* Row 2: Batch Attendance & Student Engagement Widgets */}
+              {/* Row 3: Bottom Bento Row (8 / 4) */}
               <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-                {/* Widget 1: Batch Attendance Breakdown */}
-                <section className="lg:col-span-5 rounded-3xl border border-[var(--fernly-border)] bg-[var(--fernly-surface)] p-5 sm:p-6 shadow-sm">
-                  <div className="flex items-center justify-between gap-2">
-                    <div>
-                      <h2 className="text-base font-bold text-[var(--fernly-text)] flex items-center gap-2">
-                        <Layers className="h-4 w-4 text-[var(--fernly-accent-text)]" />
-                        Batch Attendance Overview
-                      </h2>
-                      <p className="text-xs text-[var(--fernly-text-muted)] mt-0.5">
-                        Attendance distribution across active batches
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleSelectNav('faculty')}
-                      className="rounded-full bg-[var(--fernly-accent-soft)] px-3 py-1 text-xs font-semibold text-[var(--fernly-accent-text)] hover:opacity-90 transition-opacity cursor-pointer"
-                    >
-                      Manage Batches
-                    </button>
-                  </div>
+                <div className="min-w-0 lg:col-span-8">
+                  <BentoRadialGaugeCard
+                    title="Class Attendance & Quiz Breakdown"
+                    subtitle="Attendance health across your students, homework load & quizzes solved"
+                    percentage={avgAttendance}
+                    centerLabel="Avg. Attendance"
+                    items={[
+                      {
+                        label: 'High Attendance (≥75%)',
+                        count: highAttendanceCount,
+                        color: '#10b981',
+                      },
+                      {
+                        label: 'Attention Needed (<75%)',
+                        count: lowAttendanceCount,
+                        color: '#f59e0b',
+                      },
+                      {
+                        label: 'Homework Assigned',
+                        count: homeworkCount,
+                        color: 'var(--fernly-accent)',
+                      },
+                      {
+                        label: 'Quizzes Solved',
+                        count: totalQuizzesSolved,
+                        color: '#0ea5e9',
+                      },
+                    ]}
+                  />
+                </div>
 
-                  <div className="mt-5 space-y-3.5">
-                    {batchMetrics.length === 0 ? (
-                      <div className="rounded-2xl border border-dashed border-[var(--fernly-border)] p-6 text-center text-xs text-[var(--fernly-text-muted)]">
-                        No batches recorded yet. Create a batch inside Class &amp; Records.
-                      </div>
-                    ) : (
-                      batchMetrics.slice(0, 5).map((batch) => (
-                        <div
-                          key={batch.name}
-                          className="rounded-2xl border border-[var(--fernly-border)] bg-[var(--fernly-canvas)] p-3.5"
-                        >
-                          <div className="flex items-center justify-between gap-2 text-xs sm:text-sm">
-                            <div className="flex items-center gap-2 min-w-0">
-                              <span className="font-semibold text-[var(--fernly-text)] truncate">
-                                {batch.name}
-                              </span>
-                              <span className="rounded-full bg-[var(--fernly-surface)] px-2 py-0.5 text-[11px] font-medium text-[var(--fernly-text-muted)] border border-[var(--fernly-border)] tabular-nums">
-                                {batch.count} {batch.count === 1 ? 'student' : 'students'}
-                              </span>
-                            </div>
-                            <span className="font-bold tabular-nums text-[var(--fernly-accent-text)]">
-                              {batch.avgAtt}%
-                            </span>
-                          </div>
-                          <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-[var(--fernly-border)]">
-                            <div
-                              className="h-full rounded-full transition-all duration-500"
-                              style={{
-                                width: `${Math.min(100, Math.max(0, batch.avgAtt))}%`,
-                                background: 'linear-gradient(90deg, var(--accent), var(--accent-dark))',
-                              }}
-                            />
-                          </div>
-                        </div>
-                      ))
-                    )}
-                  </div>
-                </section>
-
-                {/* Widget 2: Student Activity & Time Tracking Snapshot */}
-                <section className="lg:col-span-7 rounded-3xl border border-[var(--fernly-border)] bg-[var(--fernly-surface)] p-5 sm:p-6 shadow-sm">
-                  <div className="flex items-center justify-between gap-2">
-                    <div>
-                      <h2 className="text-base font-bold text-[var(--fernly-text)] flex items-center gap-2">
-                        <Users className="h-4 w-4 text-[var(--fernly-accent-text)]" />
-                        Student Roster &amp; Engagement
-                      </h2>
-                      <p className="text-xs text-[var(--fernly-text-muted)] mt-0.5">
-                        Live attendance, XP, website time spent &amp; games played
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleSelectNav('faculty')}
-                      className="rounded-full border border-[var(--fernly-border)] px-3 py-1 text-xs font-semibold text-[var(--fernly-text)] hover:bg-[var(--fernly-canvas)] transition-colors cursor-pointer"
-                    >
-                      View All ({totalStudents})
-                    </button>
-                  </div>
-
-                  <div className="mt-4 divide-y divide-[var(--fernly-border)]">
-                    {filteredStudents.length === 0 ? (
-                      <div className="py-8 text-center text-xs text-[var(--fernly-text-muted)]">
-                        No students match your search right now.
-                      </div>
-                    ) : (
-                      filteredStudents.map((student) => {
-                        const keyCode = student.studentCode?.toLowerCase() || '';
-                        const keyEmail = student.email?.toLowerCase() || '';
-                        const act = activityByKey[keyCode] || activityByKey[keyEmail];
-                        const initials = (student.name || 'ST')
-                          .split(' ')
-                          .map((p) => p[0])
-                          .join('')
-                          .slice(0, 2)
-                          .toUpperCase();
-
-                        return (
-                          <div
-                            key={student.id}
-                            className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-1 last:pb-1"
-                          >
-                            <div className="flex items-center gap-3 min-w-0">
-                              <div
-                                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white"
-                                style={{ background: 'linear-gradient(135deg, var(--accent), var(--accent-dark))' }}
-                              >
-                                {initials}
-                              </div>
-                              <div className="min-w-0">
-                                <p className="truncate text-sm font-semibold text-[var(--fernly-text)]">
-                                  {student.name}
-                                </p>
-                                <p className="truncate text-xs text-[var(--fernly-text-muted)]">
-                                  {student.batch || 'General Batch'} • {student.cefrLevel || 'B1'}
-                                </p>
-                              </div>
-                            </div>
-
-                            <div className="flex flex-wrap items-center gap-2 sm:gap-3 text-xs tabular-nums">
-                              <span className="inline-flex items-center gap-1 rounded-full bg-[var(--fernly-canvas)] border border-[var(--fernly-border)] px-2.5 py-1 text-[var(--fernly-text-muted)]">
-                                <Clock className="h-3 w-3 text-[var(--fernly-accent-text)]" />
-                                {act ? formatDuration(act.totalTimeSeconds) : '0m'}
-                              </span>
-                              <span className="inline-flex items-center gap-1 rounded-full bg-[var(--fernly-canvas)] border border-[var(--fernly-border)] px-2.5 py-1 text-[var(--fernly-text-muted)]">
-                                <Gamepad2 className="h-3 w-3 text-[var(--fernly-accent-text)]" />
-                                {act ? act.gamesPlayedCount : 0} games
-                              </span>
-                              <span className="rounded-full bg-[var(--fernly-accent-soft)] px-2.5 py-1 font-bold text-[var(--fernly-accent-text)]">
-                                {Number(student.attendance) || 0}% Att
-                              </span>
-                            </div>
-                          </div>
-                        );
-                      })
-                    )}
-                  </div>
-                </section>
-              </div>
-
-              {/* Row 3: Games Section Widget & PDF Section Widget */}
-              <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-                {/* Widget 3: Games Section Widget */}
-                <section className="lg:col-span-6 rounded-3xl border border-[var(--fernly-border)] bg-[var(--fernly-surface)] p-5 sm:p-6 shadow-sm">
-                  <div className="flex items-center justify-between gap-2">
-                    <div>
-                      <h2 className="text-base font-bold text-[var(--fernly-text)] flex items-center gap-2">
-                        <Gamepad2 className="h-4 w-4 text-[var(--fernly-accent-text)]" />
-                        Interactive Games Section
-                      </h2>
-                      <p className="text-xs text-[var(--fernly-text-muted)] mt-0.5">
-                        Launch classroom arcade drills directly from your dashboard
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleSelectNav('games')}
-                      className="rounded-full bg-[var(--fernly-accent-soft)] px-3 py-1 text-xs font-semibold text-[var(--fernly-accent-text)] hover:opacity-90 transition-opacity cursor-pointer"
-                    >
-                      View All ({allGames.length})
-                    </button>
-                  </div>
-
-                  <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    {featuredGames.length === 0 ? (
-                      <div className="sm:col-span-2 rounded-2xl border border-dashed border-[var(--fernly-border)] p-6 text-center text-xs text-[var(--fernly-text-muted)]">
-                        No games match your search.
-                      </div>
-                    ) : (
-                      featuredGames.map((game) => (
-                        <div
-                          key={game.id}
-                          className="flex flex-col justify-between rounded-2xl border border-[var(--fernly-border)] bg-[var(--fernly-canvas)] p-3.5 transition-colors hover:border-[var(--fernly-accent-text)]/40"
-                        >
-                          <div>
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="rounded-full bg-[var(--fernly-accent-soft)] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[var(--fernly-accent-text)]">
-                                {game.category}
-                              </span>
-                              <span className="inline-flex items-center gap-1 text-[11px] font-semibold tabular-nums text-[var(--fernly-text-muted)]">
-                                <Sparkles className="h-3 w-3 text-[var(--fernly-accent-text)]" />
-                                +{game.xpReward} XP
-                              </span>
-                            </div>
-                            <h3 className="mt-2 line-clamp-1 text-sm font-bold text-[var(--fernly-text)]">
-                              {game.title}
-                            </h3>
-                            <p className="mt-1 line-clamp-2 text-xs text-[var(--fernly-text-muted)]">
-                              {game.cefrLevel} • {game.questionsCount} questions
-                            </p>
-                          </div>
-
-                          <button
-                            type="button"
-                            onClick={() =>
-                              openGame({
-                                id: game.id,
-                                title: game.title,
-                                filePath: game.filePath,
-                                xpReward: game.xpReward,
-                              })
-                            }
-                            className="mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[var(--fernly-surface)] border border-[var(--fernly-border)] py-1.5 text-xs font-semibold text-[var(--fernly-text)] hover:bg-[var(--fernly-accent-soft)] hover:text-[var(--fernly-accent-text)] transition-colors cursor-pointer"
-                          >
-                            <Play className="h-3.5 w-3.5" />
-                            <span>Launch Game</span>
-                          </button>
-                        </div>
-                      ))
-                    )}
-                  </div>
-                </section>
-
-                {/* Widget 4: PDF Study Materials Widget */}
-                <section className="lg:col-span-6 rounded-3xl border border-[var(--fernly-border)] bg-[var(--fernly-surface)] p-5 sm:p-6 shadow-sm">
-                  <div className="flex items-center justify-between gap-2">
-                    <div>
-                      <h2 className="text-base font-bold text-[var(--fernly-text)] flex items-center gap-2">
-                        <BookOpen className="h-4 w-4 text-[var(--fernly-accent-text)]" />
-                        PDF Study Materials
-                      </h2>
-                      <p className="text-xs text-[var(--fernly-text-muted)] mt-0.5">
-                        Quick access to printable classroom PDFs &amp; handouts
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleSelectNav('materials')}
-                      className="rounded-full bg-[var(--fernly-accent-soft)] px-3 py-1 text-xs font-semibold text-[var(--fernly-accent-text)] hover:opacity-90 transition-opacity cursor-pointer"
-                    >
-                      View All ({allMaterials.length})
-                    </button>
-                  </div>
-
-                  <div className="mt-4 space-y-2.5">
-                    {featuredMaterials.length === 0 ? (
-                      <div className="rounded-2xl border border-dashed border-[var(--fernly-border)] p-6 text-center text-xs text-[var(--fernly-text-muted)]">
-                        No PDFs match your search.
-                      </div>
-                    ) : (
-                      featuredMaterials.map((mat) => (
-                        <a
-                          key={mat.id}
-                          href={
-                            typeof mat.filePath === 'string' &&
-                            (mat.filePath.startsWith('/api/pdf') ||
-                              mat.filePath.startsWith('https://'))
-                              ? mat.filePath
-                              : '#'
-                          }
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="group flex items-center justify-between gap-3 rounded-2xl border border-[var(--fernly-border)] bg-[var(--fernly-canvas)] px-3.5 py-2.5 transition-colors hover:border-[var(--fernly-accent-text)]/40"
-                        >
-                          <div className="flex items-center gap-3 min-w-0">
-                            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[var(--fernly-accent-soft)] text-[var(--fernly-accent-text)]">
-                              <FileText className="h-4 w-4" />
-                            </div>
-                            <div className="min-w-0">
-                              <p className="truncate text-sm font-semibold text-[var(--fernly-text)] group-hover:text-[var(--fernly-accent-text)] transition-colors">
-                                {mat.title.replace(/_/g, ' ')}
-                              </p>
-                              <p className="truncate text-xs text-[var(--fernly-text-muted)]">
-                                {mat.level} • {mat.category}
-                              </p>
-                            </div>
-                          </div>
-                          <ExternalLink className="h-4 w-4 shrink-0 text-[var(--fernly-text-muted)] group-hover:text-[var(--fernly-accent-text)] transition-colors" />
-                        </a>
-                      ))
-                    )}
-                  </div>
-                </section>
+                <div className="min-w-0 lg:col-span-4">
+                  <BentoCommunityCard title="Quick Links" items={quickLinks} />
+                </div>
               </div>
             </div>
           )}

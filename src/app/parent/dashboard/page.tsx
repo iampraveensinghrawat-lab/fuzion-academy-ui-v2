@@ -9,7 +9,7 @@ import {
 } from '@/lib/authStore';
 import { useAppStore, FeePaymentRecord } from '@/lib/store';
 import { FEATURE_FLAGS } from '@/lib/featureFlags';
-import { useTenantBranding, withAcademyParam } from '@/lib/useTenantBranding';
+import { getAcademyInitials, useTenantBranding, withAcademyParam } from '@/lib/useTenantBranding';
 import FernlyShell, {
   FernlyCustomNavItem,
   ShellNotificationPrefItem,
@@ -20,10 +20,19 @@ import FeeReceiptModal from '@/components/FeeReceiptModal';
 import AcademyUpiPaymentCard from '@/components/AcademyUpiPaymentCard';
 import ParentOnlineFeesSection from '@/components/parent/ParentOnlineFeesSection';
 import {
+  BentoKpiCard,
+  BentoBarChartCard,
+  BentoRadialGaugeCard,
+  BentoTaskListCard,
+  BentoCommunityCard,
+  type BentoBarChartRange,
+  type BentoTaskListItem,
+  type BentoCommunityItem,
+} from '@/components/ui/BentoDashboardWidgets';
+import {
   LayoutDashboard,
   Award,
   Flame,
-  FileCheck,
   Mic,
   BookOpen,
   CheckCircle,
@@ -36,12 +45,12 @@ import {
   Receipt,
   Users,
   RefreshCw,
-  ArrowUpRight,
   BellRing,
   Printer,
   GraduationCap,
   Gamepad2,
   Trophy,
+  MessageCircle,
 } from 'lucide-react';
 
 function formatDuration(totalSeconds: number): string {
@@ -493,6 +502,257 @@ export default function ParentDashboardPage() {
   ];
 
   const clampedAttendance = Math.min(100, Math.max(0, Number(activeChild?.attendanceRate ?? 100)));
+  const feeHistoryList = useMemo(() => activeChild?.feeHistory || [], [activeChild?.feeHistory]);
+  const hwCompletionPct =
+    childHomeworks.length > 0
+      ? Math.round((completedHomeworkCount / childHomeworks.length) * 100)
+      : 0;
+  const gaugePercentage =
+    childHomeworks.length > 0
+      ? Math.round((clampedAttendance + hwCompletionPct) / 2)
+      : clampedAttendance;
+  const gaugeCenterLabel = childHomeworks.length > 0 ? 'Overall Progress' : 'Attendance Rate';
+
+  const bentoChartRanges: BentoBarChartRange[] = useMemo(() => {
+    const practiceData = (() => {
+      if (childActivity?.quizAttempts && childActivity.quizAttempts.length > 0) {
+        return childActivity.quizAttempts
+          .slice(0, 6)
+          .reverse()
+          .map((q) => {
+            const pct = Math.max(0, Math.min(100, Math.round(q.percentage)));
+            const shortLabel =
+              q.quizTitle.length > 10 ? `${q.quizTitle.slice(0, 9)}…` : q.quizTitle;
+            return {
+              label: shortLabel || 'Quiz',
+              value: pct,
+              displayValue: `${q.score}/${q.total} (${pct}%)`,
+            };
+          });
+      }
+
+      if (FEATURE_FLAGS.SPEAKING_LAB_ENABLED && speakingHistory.length > 0) {
+        return speakingHistory
+          .slice(0, 6)
+          .reverse()
+          .map((s) => {
+            const score = Math.max(0, Math.min(100, Math.round(s.overallScore)));
+            const shortLabel =
+              s.promptTitle.length > 10 ? `${s.promptTitle.slice(0, 9)}…` : s.promptTitle;
+            return {
+              label: shortLabel || s.date || 'Speak',
+              value: score,
+              displayValue: `${score}/100`,
+            };
+          });
+      }
+
+      if (childActivity?.recentGames && childActivity.recentGames.length > 0) {
+        return childActivity.recentGames
+          .slice(0, 6)
+          .reverse()
+          .map((g) => {
+            const xpVal = Math.max(0, Number(g.xpEarned || 0));
+            const shortLabel =
+              g.gameTitle.length > 10 ? `${g.gameTitle.slice(0, 9)}…` : g.gameTitle;
+            return {
+              label: shortLabel || 'Game',
+              value: xpVal,
+              displayValue: `+${xpVal} XP`,
+            };
+          });
+      }
+
+      const todaySec = childActivity?.todayTimeSeconds || 0;
+      const totalSec = childActivity?.totalTimeSeconds || 0;
+      if (todaySec > 0 || totalSec > 0) {
+        return [
+          {
+            label: 'Today',
+            value: Number((todaySec / 60).toFixed(1)),
+            displayValue: formatDuration(todaySec),
+          },
+          {
+            label: 'Total',
+            value: Number((totalSec / 60).toFixed(1)),
+            displayValue: formatDuration(totalSec),
+          },
+        ];
+      }
+
+      return [];
+    })();
+
+    const feeData = feeHistoryList
+      .slice(0, 6)
+      .reverse()
+      .map((item) => {
+        const numericAmount = Number(String(item.amount || '').replace(/[^0-9.]/g, '')) || 0;
+        const rawLabel = (item.date || item.title || 'Fee').trim();
+        const shortLabel = rawLabel.length > 10 ? `${rawLabel.slice(0, 9)}…` : rawLabel;
+        return {
+          label: shortLabel,
+          value: numericAmount,
+          displayValue: `${item.amount} (${item.status})`,
+        };
+      });
+
+    const summaryData = [
+      {
+        label: 'Attendance',
+        value: clampedAttendance,
+        displayValue: `${clampedAttendance}%`,
+      },
+      ...(childHomeworks.length > 0
+        ? [
+            {
+              label: 'Homework',
+              value: hwCompletionPct,
+              displayValue: `${completedHomeworkCount}/${childHomeworks.length} (${hwCompletionPct}%)`,
+            },
+          ]
+        : []),
+      ...((childActivity?.quizzesSolvedCount || 0) > 0
+        ? [
+            {
+              label: 'Quiz Avg',
+              value: Math.max(0, Math.min(100, Math.round(childActivity?.avgQuizScorePct || 0))),
+              displayValue: `${Math.round(childActivity?.avgQuizScorePct || 0)}%`,
+            },
+          ]
+        : []),
+      ...(FEATURE_FLAGS.SPEAKING_LAB_ENABLED && speakingHistory?.[0]
+        ? [
+            {
+              label: 'Speaking',
+              value: Math.max(0, Math.min(100, Math.round(speakingHistory[0].overallScore))),
+              displayValue: `${Math.round(speakingHistory[0].overallScore)}/100`,
+            },
+          ]
+        : []),
+    ];
+
+    return [
+      { id: 'practice', label: 'Practice', data: practiceData },
+      { id: 'fees', label: 'Fee History', data: feeData },
+      { id: 'summary', label: 'Summary', data: summaryData },
+    ];
+  }, [
+    childActivity,
+    childHomeworks.length,
+    clampedAttendance,
+    completedHomeworkCount,
+    feeHistoryList,
+    hwCompletionPct,
+    speakingHistory,
+  ]);
+
+  const bentoTaskItems: BentoTaskListItem[] = useMemo(() => {
+    const items: BentoTaskListItem[] = [];
+
+    for (const hw of childHomeworks.slice(0, 4)) {
+      items.push({
+        id: `hw-${hw.id}`,
+        title: hw.title || 'Assigned Homework',
+        subtitle: hw.dueDate ? `Due: ${hw.dueDate}` : `Batch: ${activeChild?.batch || 'General'}`,
+        status: hw.completed ? 'complete' : 'pending',
+        statusLabel: hw.completed ? 'Done' : 'Pending',
+        icon: hw.completed ? (
+          <CheckCircle className="h-4 w-4" aria-hidden="true" />
+        ) : (
+          <Clock className="h-4 w-4" aria-hidden="true" />
+        ),
+        onClick: () => setActiveSection('homework'),
+      });
+    }
+
+    const latestFee = feeHistoryList[0];
+    if (latestFee) {
+      items.push({
+        id: `fee-${latestFee.id}`,
+        title: latestFee.title || 'Fee Receipt',
+        subtitle: `${latestFee.amount} • ${latestFee.date}`,
+        status: latestFee.status === 'Paid' ? 'complete' : 'pending',
+        statusLabel: latestFee.status === 'Paid' ? 'Paid' : 'Due',
+        icon: <Receipt className="h-4 w-4" aria-hidden="true" />,
+        onClick: () => setActiveSection('fees'),
+      });
+    } else if (activeChild) {
+      const feeStatus = activeChild.feeStatus || 'Unpaid';
+      items.push({
+        id: 'fee-status-summary',
+        title: 'Tuition Fee Status',
+        subtitle:
+          feeStatus === 'Paid'
+            ? 'All dues cleared'
+            : 'No paid receipts recorded yet',
+        status:
+          feeStatus === 'Paid'
+            ? 'complete'
+            : feeStatus === 'Partial'
+              ? 'in_progress'
+              : 'pending',
+        statusLabel: feeStatus,
+        icon: <Receipt className="h-4 w-4" aria-hidden="true" />,
+        onClick: () => setActiveSection('fees'),
+      });
+    }
+
+    return items;
+  }, [activeChild, childHomeworks, feeHistoryList]);
+
+  const activeFeeStatus = activeChild?.feeStatus;
+  const bentoCommunityItems: BentoCommunityItem[] = useMemo(() => {
+    const items: BentoCommunityItem[] = [];
+
+    if (brand.whatsappUrl) {
+      items.push({
+        id: 'whatsapp-helpline',
+        title: 'Message Center Helpline',
+        subtitle: 'WhatsApp support desk',
+        href: brand.whatsappUrl,
+        external: true,
+        icon: <MessageCircle className="h-4 w-4" aria-hidden="true" />,
+      });
+    }
+
+    if (brand.helplineTel) {
+      items.push({
+        id: 'call-academy',
+        title: 'Call Academy',
+        subtitle: brand.helpline || 'Direct phone support',
+        href: brand.helplineTel,
+        icon: <Phone className="h-4 w-4" aria-hidden="true" />,
+      });
+    }
+
+    items.push({
+      id: 'view-fee-receipts',
+      title: 'View Fee Receipts',
+      subtitle: activeFeeStatus
+        ? `Status: ${activeFeeStatus} • ${feeHistoryList.length} receipt${feeHistoryList.length === 1 ? '' : 's'}`
+        : 'Tuition ledger & payment receipts',
+      onClick: () => setActiveSection('fees'),
+      icon: <Receipt className="h-4 w-4" aria-hidden="true" />,
+    });
+
+    items.push({
+      id: 'manage-linked-children',
+      title: 'Manage Linked Children',
+      subtitle: `${linkedStudents.length} child${linkedStudents.length === 1 ? '' : 'ren'} linked`,
+      onClick: () => setActiveSection('children'),
+      icon: <Users className="h-4 w-4" aria-hidden="true" />,
+    });
+
+    return items;
+  }, [
+    activeFeeStatus,
+    brand.helpline,
+    brand.helplineTel,
+    brand.whatsappUrl,
+    feeHistoryList.length,
+    linkedStudents.length,
+  ]);
 
   if (!authChecked || currentUser?.role !== 'parent') {
     return (
@@ -589,35 +849,36 @@ export default function ParentDashboardPage() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2 shrink-0">
-              {linkedStudents.map((child) => {
-                const isSelected = selectedStudentCode === child.studentCode;
-                return (
-                  <button
-                    key={child.id}
-                    type="button"
-                    onClick={() => setSelectedStudentCode(child.studentCode)}
-                    className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border text-xs font-semibold transition-all cursor-pointer ${
-                      isSelected ? 'text-white shadow-xs' : 'hover:opacity-85'
-                    }`}
-                    style={
-                      isSelected
-                        ? {
-                            backgroundColor: 'var(--fernly-accent)',
-                            borderColor: 'var(--fernly-accent)',
-                          }
-                        : {
-                            backgroundColor: 'var(--fernly-surface)',
-                            borderColor: 'var(--fernly-border)',
-                          }
-                    }
-                  >
-                    <GraduationCap className="w-3.5 h-3.5" />
-                    <span>
-                      {child.name} ({child.studentCode})
-                    </span>
-                  </button>
-                );
-              })}
+              {activeSection !== 'overview' && linkedStudents.length > 1 &&
+                linkedStudents.map((child) => {
+                  const isSelected = selectedStudentCode === child.studentCode;
+                  return (
+                    <button
+                      key={child.id}
+                      type="button"
+                      onClick={() => setSelectedStudentCode(child.studentCode)}
+                      className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border text-xs font-semibold transition-all cursor-pointer ${
+                        isSelected ? 'text-white shadow-xs' : 'hover:opacity-85'
+                      }`}
+                      style={
+                        isSelected
+                          ? {
+                              backgroundColor: 'var(--fernly-accent)',
+                              borderColor: 'var(--fernly-accent)',
+                            }
+                          : {
+                              backgroundColor: 'var(--fernly-surface)',
+                              borderColor: 'var(--fernly-border)',
+                            }
+                      }
+                    >
+                      <GraduationCap className="w-3.5 h-3.5" />
+                      <span>
+                        {child.name} ({child.studentCode})
+                      </span>
+                    </button>
+                  );
+                })}
 
               <button
                 type="button"
@@ -750,10 +1011,60 @@ export default function ParentDashboardPage() {
             <>
               {/* SECTION 1: CHILD OVERVIEW */}
               {activeSection === 'overview' && (
-                <div className="space-y-6">
+                <div className="w-full min-w-0 space-y-5">
+                  {/* Multi-Child Switcher Bar (when >1 child linked) */}
+                  {linkedStudents.length > 1 && (
+                    <div
+                      className="flex flex-wrap items-center gap-2 rounded-2xl border p-2.5 sm:px-3.5"
+                      style={{
+                        backgroundColor: 'var(--fernly-surface)',
+                        borderColor: 'var(--fernly-border)',
+                      }}
+                    >
+                      <span
+                        className="px-1.5 text-[11px] font-bold uppercase tracking-wider shrink-0"
+                        style={{ color: 'var(--fernly-text-muted)' }}
+                      >
+                        Switch Child:
+                      </span>
+                      <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                        {linkedStudents.map((child) => {
+                          const isSelected = selectedStudentCode === child.studentCode;
+                          return (
+                            <button
+                              key={child.id}
+                              type="button"
+                              onClick={() => setSelectedStudentCode(child.studentCode)}
+                              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-xs font-semibold transition-all cursor-pointer ${
+                                isSelected ? 'text-white shadow-xs' : 'hover:opacity-85'
+                              }`}
+                              style={
+                                isSelected
+                                  ? {
+                                      backgroundColor: 'var(--fernly-accent)',
+                                      borderColor: 'var(--fernly-accent)',
+                                    }
+                                  : {
+                                      backgroundColor: 'var(--fernly-canvas)',
+                                      borderColor: 'var(--fernly-border)',
+                                      color: 'var(--fernly-text)',
+                                    }
+                              }
+                            >
+                              <GraduationCap className="w-3.5 h-3.5 shrink-0" />
+                              <span className="truncate max-w-[180px]">
+                                {child.name} ({child.studentCode})
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
                   {/* Child-Scoped Fee Reminder Alert (if sent by Admin) */}
                   {childFeeReminder && activeChild.feeStatus !== 'Paid' && (
-                    <div className="rounded-2xl sm:rounded-3xl border border-rose-500/30 bg-rose-500/[0.07] dark:bg-rose-500/10 p-4 sm:p-5 shadow-2xs">
+                    <div className="rounded-2xl border border-rose-500/30 bg-rose-500/[0.07] dark:bg-rose-500/10 p-4 sm:p-5 shadow-2xs">
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                         <div className="flex items-start gap-3.5 min-w-0">
                           <div className="w-10 h-10 rounded-2xl bg-rose-500/15 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
@@ -785,7 +1096,7 @@ export default function ParentDashboardPage() {
                             <Receipt className="w-3.5 h-3.5" />
                             <span>View Fees &amp; Receipts</span>
                           </button>
-                          {brand.helpline && (
+                          {brand.helpline && brand.helplineTel && (
                             <a
                               href={brand.helplineTel}
                               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border text-xs font-semibold hover:opacity-85"
@@ -803,585 +1114,434 @@ export default function ParentDashboardPage() {
                     </div>
                   )}
 
-                  {/* 4 Bento KPI Cards */}
-                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-                    {/* Hero Card: Attendance */}
-                    <div
-                      className="rounded-2xl sm:rounded-3xl p-4 sm:p-6 text-white flex flex-col justify-between gap-3 relative overflow-hidden shadow-sm"
-                      style={{
-                        background:
-                          'linear-gradient(135deg, var(--accent, #0F5132) 0%, var(--accent-dark, #082F1E) 100%)',
-                      }}
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <span className="text-xs sm:text-sm font-medium text-white/90">
-                          Attendance Rate
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => setActiveSection('certificates')}
-                          className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center cursor-pointer"
-                          aria-label="Open Academic Report"
-                        >
-                          <ArrowUpRight className="w-4 h-4" />
-                        </button>
-                      </div>
-                      <div>
-                        <p className="text-3xl sm:text-4xl font-semibold tabular-nums">
-                          {clampedAttendance}%
-                        </p>
-                        <p className="text-[11px] sm:text-xs text-white/80 mt-0.5 truncate">
-                          {activeChild.batch || 'B1-Evening'} • {activeChild.cefrLevel || 'Intermediate (B1)'}
-                        </p>
-                      </div>
-                    </div>
-
-                    {/* Card 2: Total XP & Streak */}
-                    <div
-                      className="rounded-2xl sm:rounded-3xl border p-4 sm:p-6 flex flex-col justify-between gap-3 shadow-2xs"
-                      style={{
-                        backgroundColor: 'var(--fernly-surface)',
-                        borderColor: 'var(--fernly-border)',
-                      }}
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <span className="text-xs sm:text-sm font-medium" style={{ color: 'var(--fernly-text-muted)' }}>
-                          Total XP &amp; Streak
-                        </span>
-                        <div
-                          className="w-8 h-8 rounded-full flex items-center justify-center"
-                          style={{
-                            backgroundColor: 'var(--fernly-accent-soft)',
-                            color: 'var(--fernly-accent-text)',
-                          }}
-                        >
-                          <Flame className="w-4 h-4" />
-                        </div>
-                      </div>
-                      <div>
-                        <p className="text-3xl sm:text-4xl font-semibold tabular-nums">
-                          {activeChild.xp ?? 200}
-                        </p>
-                        <p className="text-[11px] sm:text-xs mt-0.5" style={{ color: 'var(--fernly-text-muted)' }}>
-                          Level {activeChild.level ?? 1} • {activeChild.streak ?? 1} Day Streak
-                        </p>
-                      </div>
-                    </div>
-
-                    {/* Card 3: Latest Test Marks */}
-                    <div
-                      className="rounded-2xl sm:rounded-3xl border p-4 sm:p-6 flex flex-col justify-between gap-3 shadow-2xs"
-                      style={{
-                        backgroundColor: 'var(--fernly-surface)',
-                        borderColor: 'var(--fernly-border)',
-                      }}
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <span className="text-xs sm:text-sm font-medium" style={{ color: 'var(--fernly-text-muted)' }}>
-                          Latest Assessment
-                        </span>
-                        <div
-                          className="w-8 h-8 rounded-full flex items-center justify-center"
-                          style={{
-                            backgroundColor: 'var(--fernly-accent-soft)',
-                            color: 'var(--fernly-accent-text)',
-                          }}
-                        >
-                          <FileCheck className="w-4 h-4" />
-                        </div>
-                      </div>
-                      <div>
-                        <p className="text-2xl sm:text-3xl font-semibold tabular-nums truncate">
-                          {activeChild.testMarks || 'Pending'}
-                        </p>
-                        <p className="text-[11px] sm:text-xs font-mono mt-0.5" style={{ color: 'var(--fernly-text-muted)' }}>
-                          ID: {activeChild.studentCode}
-                        </p>
-                      </div>
-                    </div>
-
-                    {/* Card 4: Fee Status */}
-                    <div
-                      className="rounded-2xl sm:rounded-3xl border p-4 sm:p-6 flex flex-col justify-between gap-3 shadow-2xs"
-                      style={{
-                        backgroundColor: 'var(--fernly-surface)',
-                        borderColor: 'var(--fernly-border)',
-                      }}
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <span className="text-xs sm:text-sm font-medium" style={{ color: 'var(--fernly-text-muted)' }}>
-                          Fee Status
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => setActiveSection('fees')}
-                          className="w-8 h-8 rounded-full border flex items-center justify-center hover:opacity-80 cursor-pointer"
+                  {/* Crisp Selected-Child Overview Header + 2 Pill CTAs */}
+                  <div
+                    className="flex flex-col md:flex-row md:items-center justify-between gap-4 rounded-2xl border p-4 sm:p-5"
+                    style={{
+                      backgroundColor: 'var(--fernly-surface)',
+                      borderColor: 'var(--fernly-border)',
+                    }}
+                  >
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h2 className="text-lg sm:text-xl font-extrabold tracking-tight truncate">
+                          {activeChild.name}
+                        </h2>
+                        <span
+                          className="inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-bold font-mono"
                           style={{
                             backgroundColor: 'var(--fernly-canvas)',
                             borderColor: 'var(--fernly-border)',
                             color: 'var(--fernly-text-muted)',
                           }}
-                          aria-label="View Fee History"
                         >
-                          <ArrowUpRight className="w-4 h-4" />
-                        </button>
+                          {activeChild.studentCode}
+                        </span>
                       </div>
-                      <div>
-                        <p
-                          className={`text-2xl sm:text-3xl font-semibold ${
-                            activeChild.feeStatus === 'Paid'
-                              ? 'text-emerald-600 dark:text-emerald-400'
-                              : activeChild.feeStatus === 'Partial'
-                              ? 'text-amber-600 dark:text-amber-400'
-                              : 'text-rose-500'
-                          }`}
+                      <div
+                        className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-medium"
+                        style={{ color: 'var(--fernly-text-muted)' }}
+                      >
+                        <span>{activeChild.batch || 'General Batch'}</span>
+                        <span aria-hidden="true">•</span>
+                        <span
+                          className="font-semibold"
+                          style={{ color: 'var(--fernly-accent-text)' }}
                         >
-                          {activeChild.feeStatus || 'Unpaid'}
-                        </p>
-                        <p className="text-[11px] sm:text-xs mt-0.5 tabular-nums" style={{ color: 'var(--fernly-text-muted)' }}>
-                          {(activeChild.feeHistory || []).length} recorded receipts
-                        </p>
+                          {activeChild.cefrLevel || 'Intermediate (B1)'}
+                        </span>
+                        <span aria-hidden="true">•</span>
+                        <span className="truncate">
+                          {activeChild.course || 'Spoken English & Fluency'}
+                        </span>
+                        {activeChild.testMarks && (
+                          <>
+                            <span aria-hidden="true">•</span>
+                            <span>Assessment: {activeChild.testMarks}</span>
+                          </>
+                        )}
                       </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setActiveSection('fees')}
+                        className="inline-flex items-center justify-center gap-1.5 rounded-full px-4 py-2 text-xs font-bold text-white shadow-xs transition-opacity hover:opacity-95 cursor-pointer whitespace-nowrap"
+                        style={{ backgroundColor: 'var(--fernly-accent)' }}
+                      >
+                        <Receipt className="w-3.5 h-3.5 shrink-0" />
+                        <span>View Fees &amp; Receipts</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setCertificateModalOpen(true)}
+                        className="inline-flex items-center justify-center gap-1.5 rounded-full border px-4 py-2 text-xs font-bold transition-opacity hover:opacity-85 cursor-pointer whitespace-nowrap"
+                        style={{
+                          backgroundColor: 'var(--fernly-canvas)',
+                          borderColor: 'var(--fernly-border)',
+                          color: 'var(--fernly-text)',
+                        }}
+                      >
+                        <Award className="w-3.5 h-3.5 shrink-0" />
+                        <span>View Certificate</span>
+                      </button>
                     </div>
                   </div>
 
-                  {/* Two-Column Overview Grid */}
-                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6">
-                    {/* Left Column (7 Cols) */}
-                    <div className="lg:col-span-7 space-y-6">
-                      {/* Teacher Academic Remarks */}
-                      <div
-                        className="rounded-3xl border p-5 sm:p-6 space-y-3 shadow-2xs"
-                        style={{
-                          backgroundColor: 'var(--fernly-surface)',
-                          borderColor: 'var(--fernly-border)',
-                        }}
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <h3 className="font-bold text-sm sm:text-base flex items-center gap-2">
-                            <span
-                              className="w-8 h-8 rounded-xl flex items-center justify-center font-bold text-xs shrink-0"
-                              style={{
-                                backgroundColor: 'var(--fernly-accent-soft)',
-                                color: 'var(--fernly-accent-text)',
-                              }}
-                            >
-                              FA
-                            </span>
-                            <span>Teacher&apos;s Academic Remarks &bull; Praveen Sir</span>
-                          </h3>
-                          <span className="text-[11px]" style={{ color: 'var(--fernly-text-muted)' }}>
-                            Faculty Note
+                  {/* 4-Column Responsive Bento KPI Strip */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+                    <BentoKpiCard
+                      icon={<GraduationCap className="h-5 w-5" aria-hidden="true" />}
+                      value={`${clampedAttendance}%`}
+                      label="Attendance Rate"
+                      accentBadge={activeChild.batch || undefined}
+                      trend={{
+                        text:
+                          clampedAttendance >= 80
+                            ? 'Regular attendance standing'
+                            : 'Below 80% — needs attention',
+                        direction: clampedAttendance >= 80 ? 'up' : 'down',
+                      }}
+                      onViewDetails={() => setActiveSection('children')}
+                    />
+
+                    <BentoKpiCard
+                      icon={<Flame className="h-5 w-5" aria-hidden="true" />}
+                      value={`${(activeChild.xp ?? 0).toLocaleString()} XP`}
+                      label="XP & Level"
+                      accentBadge={activeChild.cefrLevel || undefined}
+                      trend={{
+                        text: `Lv ${activeChild.level ?? 1} • ${activeChild.streak ?? 0}d streak`,
+                        direction: (activeChild.streak ?? 0) > 0 ? 'up' : 'neutral',
+                      }}
+                      onViewDetails={() => setActiveSection('certificates')}
+                    />
+
+                    <BentoKpiCard
+                      icon={<Receipt className="h-5 w-5" aria-hidden="true" />}
+                      value={activeChild.feeStatus || 'Unpaid'}
+                      label="Fee Status"
+                      accentBadge={
+                        activeChild.feeStatus === 'Paid' ? 'Cleared' : 'Action Due'
+                      }
+                      trend={{
+                        text:
+                          activeChild.feeStatus === 'Paid'
+                            ? `${feeHistoryList.length} receipt${feeHistoryList.length === 1 ? '' : 's'} recorded`
+                            : activeChild.feeStatus === 'Partial'
+                              ? `Partial • ${feeHistoryList.length} receipt${feeHistoryList.length === 1 ? '' : 's'}`
+                              : feeHistoryList.length > 0
+                                ? `${feeHistoryList.length} ledger entr${feeHistoryList.length === 1 ? 'y' : 'ies'}`
+                                : 'No paid receipts yet',
+                        direction:
+                          activeChild.feeStatus === 'Paid'
+                            ? 'up'
+                            : activeChild.feeStatus === 'Partial'
+                              ? 'neutral'
+                              : 'down',
+                      }}
+                      onViewDetails={() => setActiveSection('fees')}
+                    />
+
+                    <BentoKpiCard
+                      icon={<BookOpen className="h-5 w-5" aria-hidden="true" />}
+                      value={
+                        childHomeworks.length > 0
+                          ? `${completedHomeworkCount}/${childHomeworks.length}`
+                          : formatDuration(childActivity?.totalTimeSeconds || 0)
+                      }
+                      label="Homework & Practice"
+                      accentBadge={
+                        pendingHomeworkCount > 0 ? `${pendingHomeworkCount} Pending` : undefined
+                      }
+                      trend={{
+                        text:
+                          childHomeworks.length > 0
+                            ? `${pendingHomeworkCount} pending • ${formatDuration(childActivity?.todayTimeSeconds || 0)} today`
+                            : `Today: ${formatDuration(childActivity?.todayTimeSeconds || 0)} • ${childActivity?.gamesPlayedCount || 0} games`,
+                        direction:
+                          completedHomeworkCount > 0 || (childActivity?.todayTimeSeconds || 0) > 0
+                            ? 'up'
+                            : 'neutral',
+                      }}
+                      onViewDetails={() => setActiveSection('homework')}
+                    />
+                  </div>
+
+                  {/* Middle Bento Row (7 / 5) */}
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5">
+                    <div className="lg:col-span-7 min-w-0">
+                      <BentoBarChartCard
+                        title="Child Progress & Activity Trend"
+                        subtitle={`Live practice scores, fee ledger & completion summary for ${activeChild.name}`}
+                        ranges={bentoChartRanges}
+                        defaultRangeId="practice"
+                        emptyMessage={`No entries recorded yet for ${activeChild.name} in this view.`}
+                      />
+                    </div>
+
+                    <div className="lg:col-span-5 min-w-0">
+                      <BentoTaskListCard
+                        title="Recent Homework & Fee Updates"
+                        actionLabel="View All"
+                        onAction={() => setActiveSection('homework')}
+                        items={bentoTaskItems}
+                        emptyMessage={`No homework or fee updates recorded for ${activeChild.name} yet.`}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Bottom Bento Row (8 / 4) */}
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5">
+                    <div className="lg:col-span-8 min-w-0">
+                      <BentoRadialGaugeCard
+                        title="Attendance & Homework Breakdown"
+                        subtitle={`Attendance standing, homework progress & streak for ${activeChild.name}`}
+                        percentage={gaugePercentage}
+                        centerLabel={gaugeCenterLabel}
+                        items={[
+                          {
+                            label: 'Attendance Rate',
+                            count: `${clampedAttendance}%`,
+                            color: 'var(--fernly-accent)',
+                          },
+                          {
+                            label: 'Completed Homework',
+                            count: completedHomeworkCount,
+                            color: '#10b981',
+                          },
+                          {
+                            label: 'Pending Homework',
+                            count: pendingHomeworkCount,
+                            color: '#f59e0b',
+                          },
+                          {
+                            label: 'Current Streak',
+                            count: `${activeChild.streak ?? 0}d`,
+                            color: '#3b82f6',
+                          },
+                        ]}
+                      />
+                    </div>
+
+                    <div className="lg:col-span-4 min-w-0">
+                      <BentoCommunityCard
+                        title="Support & Quick Links"
+                        items={bentoCommunityItems}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Preserved Faculty Academic Remarks & Live Activity Details */}
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5">
+                    {/* Teacher Academic Remarks */}
+                    <div
+                      className="lg:col-span-5 min-w-0 rounded-2xl border p-4 sm:p-5 space-y-3"
+                      style={{
+                        backgroundColor: 'var(--fernly-surface)',
+                        borderColor: 'var(--fernly-border)',
+                      }}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <h3 className="font-bold text-sm sm:text-base flex items-center gap-2 min-w-0">
+                          <span
+                            className="w-8 h-8 rounded-xl flex items-center justify-center font-bold text-xs shrink-0"
+                            style={{
+                              backgroundColor: 'var(--fernly-accent-soft)',
+                              color: 'var(--fernly-accent-text)',
+                            }}
+                          >
+                            {getAcademyInitials(brand.name)}
                           </span>
-                        </div>
-                        <div
-                          className="p-4 rounded-2xl border text-xs sm:text-sm leading-relaxed italic"
-                          style={{
-                            backgroundColor: 'var(--fernly-canvas)',
-                            borderColor: 'var(--fernly-border)',
-                          }}
+                          <span className="truncate">
+                            Teacher&apos;s Academic Remarks
+                            {brand.founderName ? ` • ${brand.founderName}` : ''}
+                          </span>
+                        </h3>
+                        <span
+                          className="text-[11px] shrink-0"
+                          style={{ color: 'var(--fernly-text-muted)' }}
                         >
-                          {activeChild.remarks
-                            ? `“${activeChild.remarks}”`
-                            : `Enrolled in ${activeChild.batch || 'B1-Evening'}. Faculty academic remarks for ${activeChild.name} (${activeChild.studentCode}) will appear here once updated by Praveen Sir.`}
-                        </div>
+                          Faculty Note
+                        </span>
                       </div>
-
-                      {/* Child Enrollment & Progress Snapshot */}
                       <div
-                        className="rounded-3xl border p-5 sm:p-6 space-y-4 shadow-2xs"
+                        className="p-4 rounded-xl border text-xs sm:text-sm leading-relaxed italic"
                         style={{
-                          backgroundColor: 'var(--fernly-surface)',
+                          backgroundColor: 'var(--fernly-canvas)',
                           borderColor: 'var(--fernly-border)',
                         }}
                       >
-                        <div className="flex items-center justify-between">
-                          <h3 className="font-bold text-sm sm:text-base">
-                            Enrollment &amp; Attendance Summary
-                          </h3>
-                          <span
-                            className="px-2.5 py-1 rounded-full text-[11px] font-bold"
-                            style={{
-                              backgroundColor: 'var(--fernly-accent-soft)',
-                              color: 'var(--fernly-accent-text)',
-                            }}
-                          >
-                            {activeChild.batch || 'B1-Evening'}
-                          </span>
-                        </div>
-
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-                          <div
-                            className="p-3.5 rounded-2xl border"
-                            style={{
-                              backgroundColor: 'var(--fernly-canvas)',
-                              borderColor: 'var(--fernly-border)',
-                            }}
-                          >
-                            <span className="block text-[11px]" style={{ color: 'var(--fernly-text-muted)' }}>
-                              Course Track
-                            </span>
-                            <span className="font-bold mt-0.5 block">
-                              {activeChild.course || 'Spoken English & Fluency'}
-                            </span>
-                          </div>
-                          <div
-                            className="p-3.5 rounded-2xl border"
-                            style={{
-                              backgroundColor: 'var(--fernly-canvas)',
-                              borderColor: 'var(--fernly-border)',
-                            }}
-                          >
-                            <span className="block text-[11px]" style={{ color: 'var(--fernly-text-muted)' }}>
-                              CEFR Level
-                            </span>
-                            <span className="font-bold mt-0.5 block">
-                              {activeChild.cefrLevel || 'Intermediate (B1)'}
-                            </span>
-                          </div>
-                          <div
-                            className="p-3.5 rounded-2xl border"
-                            style={{
-                              backgroundColor: 'var(--fernly-canvas)',
-                              borderColor: 'var(--fernly-border)',
-                            }}
-                          >
-                            <span className="block text-[11px]" style={{ color: 'var(--fernly-text-muted)' }}>
-                              Homework Completion
-                            </span>
-                            <span className="font-bold mt-0.5 block tabular-nums">
-                              {completedHomeworkCount} / {childHomeworks.length} Done
-                            </span>
-                          </div>
-                        </div>
-
-                        <div className="space-y-1.5 pt-1">
-                          <div className="flex items-center justify-between text-xs">
-                            <span style={{ color: 'var(--fernly-text-muted)' }}>
-                              Attendance Progress
-                            </span>
-                            <span className="font-bold tabular-nums">{clampedAttendance}%</span>
-                          </div>
-                          <div
-                            className="h-2 rounded-full overflow-hidden"
-                            style={{ backgroundColor: 'var(--fernly-canvas)' }}
-                          >
-                            <div
-                              className="h-full rounded-full transition-all duration-500"
-                              style={{
-                                width: `${clampedAttendance}%`,
-                                backgroundColor: 'var(--fernly-accent)',
-                              }}
-                            />
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Child Website Time, Games Played & Quiz Scores Card */}
-                      <div
-                        className="rounded-3xl border p-5 sm:p-6 space-y-4 shadow-2xs"
-                        style={{
-                          backgroundColor: 'var(--fernly-surface)',
-                          borderColor: 'var(--fernly-border)',
-                        }}
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div>
-                            <h3 className="font-bold text-sm sm:text-base">
-                              Website Time, Games &amp; Quiz Activity
-                            </h3>
-                            <p className="text-xs" style={{ color: 'var(--fernly-text-muted)' }}>
-                              Live tracking of {activeChild.name}&apos;s time spent, games played &amp; solved quizzes
-                            </p>
-                          </div>
-                          <span
-                            className="px-2.5 py-1 rounded-full text-[11px] font-bold tabular-nums"
-                            style={{
-                              backgroundColor: 'var(--fernly-accent-soft)',
-                              color: 'var(--fernly-accent-text)',
-                            }}
-                          >
-                            Today: {formatDuration(childActivity?.todayTimeSeconds || 0)}
-                          </span>
-                        </div>
-
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                          <div
-                            className="p-4 rounded-2xl border space-y-1"
-                            style={{
-                              backgroundColor: 'var(--fernly-canvas)',
-                              borderColor: 'var(--fernly-border)',
-                            }}
-                          >
-                            <div className="flex items-center gap-1.5 text-xs font-semibold" style={{ color: 'var(--fernly-text-muted)' }}>
-                              <Clock className="w-3.5 h-3.5" style={{ color: 'var(--fernly-accent-text)' }} />
-                              <span>Time on Website</span>
-                            </div>
-                            <p className="text-2xl font-bold tabular-nums">
-                              {formatDuration(childActivity?.totalTimeSeconds || 0)}
-                            </p>
-                            <p className="text-[11px] tabular-nums" style={{ color: 'var(--fernly-text-muted)' }}>
-                              Today: {formatDuration(childActivity?.todayTimeSeconds || 0)}
-                            </p>
-                          </div>
-
-                          <div
-                            className="p-4 rounded-2xl border space-y-1"
-                            style={{
-                              backgroundColor: 'var(--fernly-canvas)',
-                              borderColor: 'var(--fernly-border)',
-                            }}
-                          >
-                            <div className="flex items-center gap-1.5 text-xs font-semibold" style={{ color: 'var(--fernly-text-muted)' }}>
-                              <Gamepad2 className="w-3.5 h-3.5" style={{ color: 'var(--fernly-accent-text)' }} />
-                              <span>Games Played</span>
-                            </div>
-                            <p className="text-2xl font-bold tabular-nums">
-                              {childActivity?.gamesPlayedCount || 0}
-                            </p>
-                            <p className="text-[11px] truncate" style={{ color: 'var(--fernly-text-muted)' }}>
-                              {childActivity?.recentGames?.[0]?.gameTitle
-                                ? `Last: ${childActivity.recentGames[0].gameTitle}`
-                                : 'No games logged yet'}
-                            </p>
-                          </div>
-
-                          <div
-                            className="p-4 rounded-2xl border space-y-1"
-                            style={{
-                              backgroundColor: 'var(--fernly-canvas)',
-                              borderColor: 'var(--fernly-border)',
-                            }}
-                          >
-                            <div className="flex items-center gap-1.5 text-xs font-semibold" style={{ color: 'var(--fernly-text-muted)' }}>
-                              <Trophy className="w-3.5 h-3.5" style={{ color: 'var(--fernly-accent-text)' }} />
-                              <span>Quizzes Solved</span>
-                            </div>
-                            <p className="text-2xl font-bold tabular-nums">
-                              {childActivity?.quizzesSolvedCount || 0}{' '}
-                              <span className="text-xs font-semibold" style={{ color: 'var(--fernly-accent-text)' }}>
-                                ({childActivity?.avgQuizScorePct || 0}% avg)
-                              </span>
-                            </p>
-                            <p className="text-[11px] truncate tabular-nums" style={{ color: 'var(--fernly-text-muted)' }}>
-                              {childActivity?.quizAttempts?.[0]
-                                ? `Latest: ${childActivity.quizAttempts[0].score}/${childActivity.quizAttempts[0].total}`
-                                : 'No quiz scores logged'}
-                            </p>
-                          </div>
-                        </div>
-
-                        {((childActivity?.recentGames?.length || 0) > 0 ||
-                          (childActivity?.quizAttempts?.length || 0) > 0) && (
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                            {childActivity?.recentGames && childActivity.recentGames.length > 0 && (
-                              <div
-                                className="p-3.5 rounded-2xl border space-y-2"
-                                style={{
-                                  backgroundColor: 'var(--fernly-canvas)',
-                                  borderColor: 'var(--fernly-border)',
-                                }}
-                              >
-                                <p className="text-[11px] font-bold uppercase tracking-wider" style={{ color: 'var(--fernly-text-muted)' }}>
-                                  Recent Games Played
-                                </p>
-                                <div className="space-y-1.5 text-xs">
-                                  {childActivity.recentGames.slice(0, 3).map((g, idx) => (
-                                    <div key={`${g.gameId}-${idx}`} className="flex items-center justify-between gap-2">
-                                      <span className="font-semibold truncate">{g.gameTitle}</span>
-                                      <span className="text-[11px] font-bold tabular-nums shrink-0" style={{ color: 'var(--fernly-accent-text)' }}>
-                                        +{g.xpEarned} XP
-                                      </span>
-                                    </div>
-                                  ))}
-                                </div>
-                              </div>
-                            )}
-
-                            {childActivity?.quizAttempts && childActivity.quizAttempts.length > 0 && (
-                              <div
-                                className="p-3.5 rounded-2xl border space-y-2"
-                                style={{
-                                  backgroundColor: 'var(--fernly-canvas)',
-                                  borderColor: 'var(--fernly-border)',
-                                }}
-                              >
-                                <p className="text-[11px] font-bold uppercase tracking-wider" style={{ color: 'var(--fernly-text-muted)' }}>
-                                  Recent Quiz Scores
-                                </p>
-                                <div className="space-y-1.5 text-xs">
-                                  {childActivity.quizAttempts.slice(0, 3).map((q) => (
-                                    <div key={q.id} className="flex items-center justify-between gap-2">
-                                      <span className="font-semibold truncate">{q.quizTitle}</span>
-                                      <span className="text-[11px] font-bold tabular-nums shrink-0" style={{ color: 'var(--fernly-accent-text)' }}>
-                                        {q.score}/{q.total} ({q.percentage}%)
-                                      </span>
-                                    </div>
-                                  ))}
-                                </div>
-                              </div>
-                            )}
-                          </div>
-                        )}
+                        {activeChild.remarks
+                          ? `“${activeChild.remarks}”`
+                          : `Enrolled in ${activeChild.batch || 'General Batch'}. Faculty academic remarks for ${activeChild.name} (${activeChild.studentCode}) will appear here once updated by ${brand.founderName || 'your faculty'}.`}
                       </div>
 
                       {/* Speaking Assessment Summary (only when Speaking Lab feature flag is active) */}
                       {FEATURE_FLAGS.SPEAKING_LAB_ENABLED && speakingHistory?.[0] && (
                         <div
-                          className="rounded-3xl border p-5 sm:p-6 space-y-4 shadow-2xs"
-                          style={{
-                            backgroundColor: 'var(--fernly-surface)',
-                            borderColor: 'var(--fernly-border)',
-                          }}
-                        >
-                          <div className="flex items-center justify-between">
-                            <h3 className="font-bold text-sm sm:text-base flex items-center gap-2">
-                              <Mic className="w-4 h-4" style={{ color: 'var(--fernly-accent-text)' }} />
-                              <span>Speaking Assessment (Recent Session)</span>
-                            </h3>
-                          </div>
-                          <div
-                            className="p-3 rounded-2xl border text-xs"
-                            style={{
-                              backgroundColor: 'var(--fernly-canvas)',
-                              borderColor: 'var(--fernly-border)',
-                            }}
-                          >
-                            <span className="font-semibold block" style={{ color: 'var(--fernly-text-muted)' }}>
-                              Prompt Practiced:
-                            </span>
-                            <span className="font-bold">{speakingHistory[0].promptTitle}</span>
-                          </div>
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Right Column (5 Cols) */}
-                    <div className="lg:col-span-5 space-y-6">
-                      {/* Homework Preview */}
-                      <div
-                        className="rounded-3xl border p-5 sm:p-6 space-y-3 shadow-2xs"
-                        style={{
-                          backgroundColor: 'var(--fernly-surface)',
-                          borderColor: 'var(--fernly-border)',
-                        }}
-                      >
-                        <div className="flex items-center justify-between">
-                          <h3 className="font-bold text-sm sm:text-base flex items-center gap-2">
-                            <BookOpen className="w-4 h-4" style={{ color: 'var(--fernly-accent-text)' }} />
-                            <span>Assigned Homework</span>
-                          </h3>
-                          <button
-                            type="button"
-                            onClick={() => setActiveSection('homework')}
-                            className="text-xs font-bold hover:underline cursor-pointer"
-                            style={{ color: 'var(--fernly-accent-text)' }}
-                          >
-                            View All ({childHomeworks.length})
-                          </button>
-                        </div>
-
-                        {hwLoading && childHomeworks.length === 0 ? (
-                          <p className="text-xs py-2" style={{ color: 'var(--fernly-text-muted)' }}>
-                            Loading assigned homework...
-                          </p>
-                        ) : childHomeworks.length === 0 ? (
-                          <p className="text-xs py-2" style={{ color: 'var(--fernly-text-muted)' }}>
-                            No homework assigned to {activeChild.name} yet.
-                          </p>
-                        ) : (
-                          <div className="space-y-2.5">
-                            {childHomeworks.slice(0, 4).map((hw) => (
-                              <div
-                                key={hw.id}
-                                className="p-3 rounded-2xl border text-xs flex items-start gap-2.5"
-                                style={{
-                                  backgroundColor: 'var(--fernly-canvas)',
-                                  borderColor: 'var(--fernly-border)',
-                                }}
-                              >
-                                {hw.completed ? (
-                                  <CheckCircle className="w-4 h-4 text-emerald-500 mt-0.5 shrink-0" />
-                                ) : (
-                                  <Clock className="w-4 h-4 text-amber-500 mt-0.5 shrink-0" />
-                                )}
-                                <div className="flex-1 min-w-0">
-                                  <div className="flex items-center justify-between gap-2">
-                                    <p className="font-bold truncate">{hw.title}</p>
-                                    <span
-                                      className={`text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 ${
-                                        hw.completed
-                                          ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                                          : 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
-                                      }`}
-                                    >
-                                      {hw.completed ? 'Done' : 'Pending'}
-                                    </span>
-                                  </div>
-                                  <span
-                                    className="text-[10px] block mt-0.5"
-                                    style={{ color: 'var(--fernly-text-muted)' }}
-                                  >
-                                    Due: {hw.dueDate}
-                                  </span>
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Verified Certificate & Fee Summary Quick Card */}
-                      <div
-                        className="rounded-3xl border p-5 sm:p-6 space-y-4 shadow-2xs"
-                        style={{
-                          backgroundColor: 'var(--fernly-surface)',
-                          borderColor: 'var(--fernly-border)',
-                        }}
-                      >
-                        <div className="flex items-center justify-between">
-                          <h3 className="font-bold text-sm sm:text-base flex items-center gap-2">
-                            <Award className="w-4 h-4 text-amber-500" />
-                            <span>Verified Course Certificate</span>
-                          </h3>
-                        </div>
-
-                        <div
-                          className="p-4 rounded-2xl border space-y-2 text-xs"
+                          className="p-3 rounded-xl border text-xs space-y-1"
                           style={{
                             backgroundColor: 'var(--fernly-canvas)',
                             borderColor: 'var(--fernly-border)',
                           }}
                         >
-                          <h4 className="font-bold">Spoken English &amp; Fluency Completion</h4>
-                          <p className="text-[11px]" style={{ color: 'var(--fernly-text-muted)' }}>
-                            Issued to: <span className="font-bold">{activeChild.name}</span> &bull; {activeChild.studentCode}
-                          </p>
-                          <div className="pt-2 flex items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() => setCertificateModalOpen(true)}
-                              className="flex-1 py-2 rounded-xl text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-xs hover:opacity-95 cursor-pointer"
-                              style={{ backgroundColor: 'var(--fernly-accent)' }}
-                            >
-                              <Eye className="w-3.5 h-3.5" />
-                              <span>View Certificate</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setCertificateModalOpen(true)}
-                              className="p-2 rounded-xl border hover:opacity-80 cursor-pointer"
-                              style={{
-                                backgroundColor: 'var(--fernly-surface)',
-                                borderColor: 'var(--fernly-border)',
-                              }}
-                              title="Download / Print"
-                            >
-                              <Download className="w-4 h-4" />
-                            </button>
+                          <div className="flex items-center gap-1.5 font-semibold" style={{ color: 'var(--fernly-accent-text)' }}>
+                            <Mic className="w-3.5 h-3.5 shrink-0" />
+                            <span>Recent Speaking Session</span>
                           </div>
+                          <p className="font-bold truncate">{speakingHistory[0].promptTitle}</p>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Child Website Time, Games Played & Quiz Scores Card */}
+                    <div
+                      className="lg:col-span-7 min-w-0 rounded-2xl border p-4 sm:p-5 space-y-4"
+                      style={{
+                        backgroundColor: 'var(--fernly-surface)',
+                        borderColor: 'var(--fernly-border)',
+                      }}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <h3 className="font-bold text-sm sm:text-base">
+                            Website Time, Games &amp; Quiz Activity
+                          </h3>
+                          <p className="text-xs" style={{ color: 'var(--fernly-text-muted)' }}>
+                            Live tracking of {activeChild.name}&apos;s time spent, games played &amp; solved quizzes
+                          </p>
+                        </div>
+                        <span
+                          className="px-2.5 py-1 rounded-full text-[11px] font-bold tabular-nums shrink-0"
+                          style={{
+                            backgroundColor: 'var(--fernly-accent-soft)',
+                            color: 'var(--fernly-accent-text)',
+                          }}
+                        >
+                          Today: {formatDuration(childActivity?.todayTimeSeconds || 0)}
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div
+                          className="p-3.5 rounded-xl border space-y-1 min-w-0"
+                          style={{
+                            backgroundColor: 'var(--fernly-canvas)',
+                            borderColor: 'var(--fernly-border)',
+                          }}
+                        >
+                          <div className="flex items-center gap-1.5 text-xs font-semibold" style={{ color: 'var(--fernly-text-muted)' }}>
+                            <Clock className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--fernly-accent-text)' }} />
+                            <span className="truncate">Time on Website</span>
+                          </div>
+                          <p className="text-xl font-bold tabular-nums">
+                            {formatDuration(childActivity?.totalTimeSeconds || 0)}
+                          </p>
+                          <p className="text-[11px] tabular-nums" style={{ color: 'var(--fernly-text-muted)' }}>
+                            Today: {formatDuration(childActivity?.todayTimeSeconds || 0)}
+                          </p>
+                        </div>
+
+                        <div
+                          className="p-3.5 rounded-xl border space-y-1 min-w-0"
+                          style={{
+                            backgroundColor: 'var(--fernly-canvas)',
+                            borderColor: 'var(--fernly-border)',
+                          }}
+                        >
+                          <div className="flex items-center gap-1.5 text-xs font-semibold" style={{ color: 'var(--fernly-text-muted)' }}>
+                            <Gamepad2 className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--fernly-accent-text)' }} />
+                            <span className="truncate">Games Played</span>
+                          </div>
+                          <p className="text-xl font-bold tabular-nums">
+                            {childActivity?.gamesPlayedCount || 0}
+                          </p>
+                          <p className="text-[11px] truncate" style={{ color: 'var(--fernly-text-muted)' }}>
+                            {childActivity?.recentGames?.[0]?.gameTitle
+                              ? `Last: ${childActivity.recentGames[0].gameTitle}`
+                              : 'No games logged yet'}
+                          </p>
+                        </div>
+
+                        <div
+                          className="p-3.5 rounded-xl border space-y-1 min-w-0"
+                          style={{
+                            backgroundColor: 'var(--fernly-canvas)',
+                            borderColor: 'var(--fernly-border)',
+                          }}
+                        >
+                          <div className="flex items-center gap-1.5 text-xs font-semibold" style={{ color: 'var(--fernly-text-muted)' }}>
+                            <Trophy className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--fernly-accent-text)' }} />
+                            <span className="truncate">Quizzes Solved</span>
+                          </div>
+                          <p className="text-xl font-bold tabular-nums">
+                            {childActivity?.quizzesSolvedCount || 0}{' '}
+                            <span className="text-xs font-semibold" style={{ color: 'var(--fernly-accent-text)' }}>
+                              ({childActivity?.avgQuizScorePct || 0}% avg)
+                            </span>
+                          </p>
+                          <p className="text-[11px] truncate tabular-nums" style={{ color: 'var(--fernly-text-muted)' }}>
+                            {childActivity?.quizAttempts?.[0]
+                              ? `Latest: ${childActivity.quizAttempts[0].score}/${childActivity.quizAttempts[0].total}`
+                              : 'No quiz scores logged'}
+                          </p>
                         </div>
                       </div>
+
+                      {((childActivity?.recentGames?.length || 0) > 0 ||
+                        (childActivity?.quizAttempts?.length || 0) > 0) && (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                          {childActivity?.recentGames && childActivity.recentGames.length > 0 && (
+                            <div
+                              className="p-3.5 rounded-xl border space-y-2 min-w-0"
+                              style={{
+                                backgroundColor: 'var(--fernly-canvas)',
+                                borderColor: 'var(--fernly-border)',
+                              }}
+                            >
+                              <p className="text-[11px] font-bold uppercase tracking-wider" style={{ color: 'var(--fernly-text-muted)' }}>
+                                Recent Games Played
+                              </p>
+                              <div className="space-y-1.5 text-xs">
+                                {childActivity.recentGames.slice(0, 3).map((g, idx) => (
+                                  <div key={`${g.gameId}-${idx}`} className="flex items-center justify-between gap-2 min-w-0">
+                                    <span className="font-semibold truncate">{g.gameTitle}</span>
+                                    <span className="text-[11px] font-bold tabular-nums shrink-0" style={{ color: 'var(--fernly-accent-text)' }}>
+                                      +{g.xpEarned} XP
+                                    </span>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+
+                          {childActivity?.quizAttempts && childActivity.quizAttempts.length > 0 && (
+                            <div
+                              className="p-3.5 rounded-xl border space-y-2 min-w-0"
+                              style={{
+                                backgroundColor: 'var(--fernly-canvas)',
+                                borderColor: 'var(--fernly-border)',
+                              }}
+                            >
+                              <p className="text-[11px] font-bold uppercase tracking-wider" style={{ color: 'var(--fernly-text-muted)' }}>
+                                Recent Quiz Scores
+                              </p>
+                              <div className="space-y-1.5 text-xs">
+                                {childActivity.quizAttempts.slice(0, 3).map((q) => (
+                                  <div key={q.id} className="flex items-center justify-between gap-2 min-w-0">
+                                    <span className="font-semibold truncate">{q.quizTitle}</span>
+                                    <span className="text-[11px] font-bold tabular-nums shrink-0" style={{ color: 'var(--fernly-accent-text)' }}>
+                                      {q.score}/{q.total} ({q.percentage}%)
+                                    </span>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </div>
                   </div>
                 </div>
