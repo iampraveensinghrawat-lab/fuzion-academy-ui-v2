@@ -50,6 +50,7 @@ import {
   PlayCircle,
   Receipt,
   Share2,
+  ShieldCheck,
   SlidersHorizontal,
   Sparkles,
   Star,
@@ -60,6 +61,17 @@ import {
 } from 'lucide-react';
 
 const DAILY_GOALS_STORAGE_KEY = 'sys_student_daily_goals';
+
+const SAFE_WATERMARK_POSITIONS: ReadonlyArray<React.CSSProperties> = [
+  { top: '8%', left: '5%' },
+  { top: '10%', right: '6%' },
+  { top: '26%', right: '8%' },
+  { bottom: '20%', left: '6%' },
+  { bottom: '22%', right: '7%' },
+  { top: '42%', left: '6%' },
+  { top: '18%', left: '34%' },
+  { bottom: '28%', left: '36%' },
+];
 
 const FLUENCY_QUOTES: readonly string[] = [
   'Fluency comes from daily practice, not perfection.',
@@ -269,6 +281,40 @@ export default function DashboardTab() {
   const [hwLoaded, setHwLoaded] = useState(false);
   const [cloudMaterials, setCloudMaterials] = useState<StudyMaterial[]>([]);
   const [viewingHomeworkPdf, setViewingHomeworkPdf] = useState<LiveHomeworkItem | null>(null);
+  const [hwWatermarkPosIdx, setHwWatermarkPosIdx] = useState(0);
+
+  const isViewingHwPdfWatermarked = useMemo(() => {
+    if (!viewingHomeworkPdf) return false;
+    const match = cloudMaterials.find(
+      (m) =>
+        (viewingHomeworkPdf.materialId && m.id === viewingHomeworkPdf.materialId) ||
+        (viewingHomeworkPdf.attachmentUrl && m.filePath === viewingHomeworkPdf.attachmentUrl)
+    );
+    return Boolean(match?.watermarkEnabled);
+  }, [viewingHomeworkPdf, cloudMaterials]);
+
+  const hwWatermarkText = useMemo(() => {
+    if (!isViewingHwPdfWatermarked || !isStudentUser || !currentUser) return '';
+    const label = [currentUser.name, currentUser.studentCode || currentUser.email]
+      .filter(Boolean)
+      .join(' • ');
+    return label.trim();
+  }, [isViewingHwPdfWatermarked, isStudentUser, currentUser]);
+
+  useEffect(() => {
+    if (!hwWatermarkText) return;
+    const timer = window.setInterval(() => {
+      setHwWatermarkPosIdx((prev) => {
+        const jump = 1 + Math.floor(Math.random() * (SAFE_WATERMARK_POSITIONS.length - 1));
+        return (prev + jump) % SAFE_WATERMARK_POSITIONS.length;
+      });
+    }, 25000);
+    return () => window.clearInterval(timer);
+  }, [hwWatermarkText]);
+
+  const hwWatermarkStyle =
+    SAFE_WATERMARK_POSITIONS[hwWatermarkPosIdx % SAFE_WATERMARK_POSITIONS.length] ||
+    SAFE_WATERMARK_POSITIONS[0];
 
   useModalEscape(Boolean(viewingHomeworkPdf), () => setViewingHomeworkPdf(null));
 
@@ -2006,10 +2052,21 @@ export default function DashboardTab() {
                   </div>
                   <div className="min-w-0">
                     <h3
-                      className="truncate text-sm font-bold"
+                      className="truncate text-sm font-bold flex items-center gap-2"
                       style={{ color: 'var(--fernly-text)' }}
                     >
-                      {(viewingHomeworkPdf.attachmentTitle || viewingHomeworkPdf.title).replace(/_/g, ' ')}
+                      <span className="truncate">
+                        {(viewingHomeworkPdf.attachmentTitle || viewingHomeworkPdf.title).replace(/_/g, ' ')}
+                      </span>
+                      {isViewingHwPdfWatermarked && (
+                        <span
+                          className="inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300"
+                          title="Protected with dynamic student-ID watermark"
+                        >
+                          <ShieldCheck className="w-3 h-3" />
+                          <span>Watermarked</span>
+                        </span>
+                      )}
                     </h3>
                     <p
                       className="truncate text-[11px]"
@@ -2050,13 +2107,22 @@ export default function DashboardTab() {
                 </div>
               </div>
 
-              <div className="flex-1 w-full bg-slate-900 flex flex-col min-h-0">
+              <div className="relative flex-1 w-full bg-slate-900 flex flex-col min-h-0">
                 <iframe
                   src={getSafePdfEmbedUrl(viewingHomeworkPdf.attachmentUrl)}
                   title={(viewingHomeworkPdf.attachmentTitle || viewingHomeworkPdf.title).replace(/_/g, ' ')}
                   referrerPolicy="no-referrer"
                   className="w-full h-full border-0 flex-1 bg-white"
                 />
+                {hwWatermarkText && (
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none select-none absolute z-10 rounded-full border border-slate-900/15 bg-white/55 px-3 py-1 text-[11px] font-bold tracking-wide text-slate-900/45 shadow-sm backdrop-blur-[1px] transition-all duration-700"
+                    style={hwWatermarkStyle}
+                  >
+                    {hwWatermarkText}
+                  </div>
+                )}
               </div>
             </div>
           </div>,
