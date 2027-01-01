@@ -45,6 +45,7 @@ const FALLBACK_FEATURES: PlanFeatureDefaults = {
   recorded_lectures_enabled: false,
   shared_pdf_library_enabled: true,
   pdf_uploader_enabled: true,
+  html_game_uploader_enabled: false,
 };
 
 interface TenantPortalClientProps {

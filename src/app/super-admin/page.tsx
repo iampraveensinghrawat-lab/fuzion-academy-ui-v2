@@ -133,6 +133,7 @@ const DEFAULT_FEATURE_FLAGS: PlanFeatureDefaults = {
   recorded_lectures_enabled: true,
   shared_pdf_library_enabled: true,
   pdf_uploader_enabled: true,
+  html_game_uploader_enabled: false,
 };
 
 const MASTER_FEATURE_ITEMS: Array<{
@@ -149,6 +150,11 @@ const MASTER_FEATURE_ITEMS: Array<{
     key: 'games_library_enabled',
     title: '200+ Shared ESL Games',
     desc: 'Unlock the global interactive HTML5 games library.',
+  },
+  {
+    key: 'html_game_uploader_enabled',
+    title: 'HTML Game Uploader',
+    desc: 'Allow teachers & admins to upload custom HTML5 games strictly for this center.',
   },
   {
     key: 'ai_speaking_coach_enabled',
@@ -695,11 +701,16 @@ export default function SuperAdminPage() {
           upiPayee: form.upiPayee.trim() || null,
           googleBusinessUrl: trimmedGoogleBusinessUrl || null,
           googleReviewUrl: trimmedGoogleReviewUrl || null,
-          gamesLibraryEnabled: form.features.games_library_enabled,
+          gamesLibraryEnabled:
+            form.academyCategory === 'general' ? false : form.features.games_library_enabled,
           whatsappAlertsEnabled: form.features.whatsapp_alerts_enabled,
           features:
             form.academyCategory === 'general'
-              ? { ...form.features, shared_pdf_library_enabled: false }
+              ? {
+                  ...form.features,
+                  shared_pdf_library_enabled: false,
+                  games_library_enabled: false,
+                }
               : form.features,
         }),
       });
@@ -2245,9 +2256,11 @@ export default function SuperAdminPage() {
                           academyCategory: 'english',
                           ...(!prev.id
                             ? {
+                                gamesLibraryEnabled: true,
                                 features: {
                                   ...prev.features,
                                   shared_pdf_library_enabled: true,
+                                  games_library_enabled: true,
                                 },
                               }
                             : {}),
@@ -2279,9 +2292,11 @@ export default function SuperAdminPage() {
                           academyCategory: 'general',
                           ...(!prev.id
                             ? {
+                                gamesLibraryEnabled: false,
                                 features: {
                                   ...prev.features,
                                   shared_pdf_library_enabled: false,
+                                  games_library_enabled: false,
                                 },
                               }
                             : {}),
@@ -2573,6 +2588,10 @@ export default function SuperAdminPage() {
                         !(
                           form.academyCategory === 'general' &&
                           item.key === 'shared_pdf_library_enabled'
+                        ) &&
+                        !(
+                          form.academyCategory === 'general' &&
+                          item.key === 'games_library_enabled'
                         )
                     );
                     return (

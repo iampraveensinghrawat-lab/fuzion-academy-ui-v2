@@ -118,7 +118,6 @@ export default function TeacherDashboardPage() {
     activeTab,
     setActiveTab,
     students,
-    customGames,
     deletedGameIds,
   } = useAppStore();
   const { currentUser, logout } = useAuthStore();
@@ -127,6 +126,10 @@ export default function TeacherDashboardPage() {
     brand.academyCategory !== 'general' && brand.features.sharedPdfLibrary;
   const canUploadPdfs = brand.features.pdfUploader;
   const hasStudyLibrary = canViewSharedEnglishPdfs || canUploadPdfs;
+  const canViewSharedEslGames =
+    brand.academyCategory !== 'general' && brand.features.gamesLibrary;
+  const canUploadHtmlGames = brand.features.htmlGameUploader;
+  const hasGamesArcade = canViewSharedEslGames || canUploadHtmlGames;
 
   useStudentRealtimeSync();
 
@@ -167,14 +170,25 @@ export default function TeacherDashboardPage() {
 
   // Keep deep-links from FacultyPortalTab and OAuth callbacks working
   useEffect(() => {
-    if (activeTab === 'games' || activeTab === 'leaderboard') {
-      setActiveSection(activeTab);
+    if (activeTab === 'leaderboard') {
+      setActiveSection('leaderboard');
+    } else if (activeTab === 'games' && hasGamesArcade) {
+      setActiveSection('games');
     } else if (activeTab === 'materials' && hasStudyLibrary) {
       setActiveSection('materials');
     } else if (FEATURE_FLAGS.ONLINE_CLASSES_ENABLED && activeTab === 'online-classes') {
       setActiveSection('online-classes');
     }
-  }, [activeTab, hasStudyLibrary]);
+  }, [activeTab, hasGamesArcade, hasStudyLibrary]);
+
+  useEffect(() => {
+    if (!hasGamesArcade && activeSection === 'games') {
+      setActiveSection('overview');
+    }
+    if (!hasStudyLibrary && activeSection === 'materials') {
+      setActiveSection('overview');
+    }
+  }, [hasGamesArcade, hasStudyLibrary, activeSection]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -199,16 +213,14 @@ export default function TeacherDashboardPage() {
 
     Promise.allSettled([
       fetchJsonWithStatus(`/api/batches?t=${ts}`),
-      fetchJsonWithStatus(`/api/games?t=${ts}`),
       fetchJsonWithStatus(`/api/materials?t=${ts}`),
       fetchJsonWithStatus(`/api/homework?mode=faculty&t=${ts}`),
       fetchJsonWithStatus(`/api/student-activity?t=${ts}`),
-    ]).then(([batchesRes, gamesRes, materialsRes, hwRes, activityRes]) => {
+    ]).then(([batchesRes, materialsRes, hwRes, activityRes]) => {
       if (!active) return;
 
       const hasSessionExpired =
-        (batchesRes.status === 'fulfilled' && batchesRes.value.status === 401) ||
-        (gamesRes.status === 'fulfilled' && gamesRes.value.status === 401);
+        batchesRes.status === 'fulfilled' && batchesRes.value.status === 401;
 
       if (hasSessionExpired) {
         let fallbackSlug = '';
@@ -223,12 +235,6 @@ export default function TeacherDashboardPage() {
 
       if (batchesRes.status === 'fulfilled' && batchesRes.value.ok && Array.isArray(batchesRes.value.data?.batches)) {
         setBatches(batchesRes.value.data.batches);
-      }
-      if (gamesRes.status === 'fulfilled' && gamesRes.value.ok) {
-        if (Array.isArray(gamesRes.value.data?.games)) setCloudGames(gamesRes.value.data.games);
-        if (Array.isArray(gamesRes.value.data?.deletedIds)) {
-          setCloudDeletedGameIds(gamesRes.value.data.deletedIds);
-        }
       }
       if (materialsRes.status === 'fulfilled' && materialsRes.value.ok && Array.isArray(materialsRes.value.data?.materials)) {
         setCloudMaterials(materialsRes.value.data.materials);
@@ -251,16 +257,56 @@ export default function TeacherDashboardPage() {
     };
   }, [logout, router]);
 
+  useEffect(() => {
+    setCloudGames([]);
+    setCloudDeletedGameIds([]);
+    if (!hasGamesArcade) {
+      return;
+    }
+    let active = true;
+    fetch(`/api/games?t=${Date.now()}`, { cache: 'no-store', credentials: 'include' })
+      .then(async (r) => {
+        if (!active) return;
+        if (r.status === 401) {
+          let fallbackSlug = '';
+          try {
+            fallbackSlug = window.sessionStorage.getItem('fa_active_academy_slug') || '';
+          } catch {}
+          const slug = lastAcademySlugRef.current || fallbackSlug;
+          logout();
+          router.replace(withAcademyParam('/auth/teacher/login', slug));
+          return;
+        }
+        if (!r.ok) return;
+        const data = await r.json().catch(() => null);
+        if (!active || !data) return;
+        if (Array.isArray(data.games)) setCloudGames(data.games);
+        if (Array.isArray(data.deletedIds)) setCloudDeletedGameIds(data.deletedIds);
+      })
+      .catch(() => {
+        if (!active) return;
+        setCloudGames([]);
+        setCloudDeletedGameIds([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [hasGamesArcade, brand.slug, logout, router]);
+
   const allGames = useMemo(() => {
+    if (!hasGamesArcade) return [];
     const blocked = new Set([...(deletedGameIds || []), ...cloudDeletedGameIds]);
     const byId = new Map<string, GameItem>();
-    for (const g of [...cloudGames, ...(customGames || []), ...GAMES_CATALOG]) {
+    const source = canViewSharedEslGames
+      ? [...cloudGames, ...GAMES_CATALOG]
+      : [...cloudGames];
+    for (const g of source) {
       if (g?.id && !blocked.has(g.id) && !byId.has(g.id)) {
         byId.set(g.id, g);
       }
     }
     return Array.from(byId.values());
-  }, [cloudGames, customGames, deletedGameIds, cloudDeletedGameIds]);
+  }, [hasGamesArcade, canViewSharedEslGames, cloudGames, deletedGameIds, cloudDeletedGameIds]);
 
   const allMaterials = useMemo(() => {
     if (!hasStudyLibrary) return [];
@@ -398,7 +444,16 @@ export default function TeacherDashboardPage() {
     ...(brand.features.recordedLectures
       ? [{ id: 'recorded-lectures', label: 'Recorded Lectures', icon: PlayCircle }]
       : []),
-    { id: 'games', label: '200+ Games', icon: Gamepad2, pill: allGames.length > 0 ? allGames.length : undefined },
+    ...(hasGamesArcade
+      ? [
+          {
+            id: 'games',
+            label: canViewSharedEslGames ? '200+ Games' : 'Games Arcade',
+            icon: Gamepad2,
+            pill: allGames.length > 0 ? allGames.length : undefined,
+          },
+        ]
+      : []),
     ...(hasStudyLibrary
       ? [{ id: 'materials', label: 'Study Library', icon: BookOpen, pill: allMaterials.length > 0 ? allMaterials.length : undefined }]
       : []),
@@ -409,6 +464,16 @@ export default function TeacherDashboardPage() {
   const handleSelectNav = (id: string) => {
     if (id === 'crm') {
       router.push('/crm/dashboard');
+      return;
+    }
+    if (id === 'games' && !hasGamesArcade) {
+      setActiveSection('faculty');
+      setActiveTab('faculty');
+      return;
+    }
+    if (id === 'materials' && !hasStudyLibrary) {
+      setActiveSection('faculty');
+      setActiveTab('faculty');
       return;
     }
     const next = id as TeacherSection;
@@ -732,27 +797,61 @@ export default function TeacherDashboardPage() {
                   viewDetailsLabel="View Details"
                 />
 
-                <BentoKpiCard
-                  icon={<Gamepad2 className="h-5 w-5" />}
-                  value={allGames.length}
-                  label={hasStudyLibrary ? 'Library & Games' : 'Practice Games'}
-                  trend={{
-                    text: hasStudyLibrary
-                      ? `${allMaterials.length} study sheets`
-                      : allGames.length > 0
-                        ? 'Interactive practice library'
-                        : 'No games published yet',
-                    direction: hasStudyLibrary
-                      ? allMaterials.length > 0
-                        ? 'up'
-                        : 'neutral'
-                      : allGames.length > 0
-                        ? 'up'
-                        : 'neutral',
-                  }}
-                  onViewDetails={() => handleSelectNav('games')}
-                  viewDetailsLabel="View Details"
-                />
+                {hasGamesArcade ? (
+                  <BentoKpiCard
+                    icon={<Gamepad2 className="h-5 w-5" />}
+                    value={allGames.length}
+                    label={
+                      hasStudyLibrary
+                        ? canViewSharedEslGames
+                          ? 'Library & Games'
+                          : 'Library & Arcade'
+                        : canViewSharedEslGames
+                          ? 'Practice Games'
+                          : 'Games Arcade'
+                    }
+                    trend={{
+                      text: hasStudyLibrary
+                        ? `${allMaterials.length} study sheets`
+                        : allGames.length > 0
+                          ? 'Interactive practice library'
+                          : 'No games published yet',
+                      direction: hasStudyLibrary
+                        ? allMaterials.length > 0
+                          ? 'up'
+                          : 'neutral'
+                        : allGames.length > 0
+                          ? 'up'
+                          : 'neutral',
+                    }}
+                    onViewDetails={() => handleSelectNav('games')}
+                    viewDetailsLabel="View Details"
+                  />
+                ) : hasStudyLibrary ? (
+                  <BentoKpiCard
+                    icon={<BookOpen className="h-5 w-5" />}
+                    value={allMaterials.length}
+                    label="Study Library"
+                    trend={{
+                      text: allMaterials.length > 0 ? 'Printable sheets & PDFs' : 'No study sheets yet',
+                      direction: allMaterials.length > 0 ? 'up' : 'neutral',
+                    }}
+                    onViewDetails={() => handleSelectNav('materials')}
+                    viewDetailsLabel="View Details"
+                  />
+                ) : (
+                  <BentoKpiCard
+                    icon={<Trophy className="h-5 w-5" />}
+                    value={totalQuizzesSolved}
+                    label="Quizzes Solved"
+                    trend={{
+                      text: totalQuizzesSolved > 0 ? 'Tracked across batches' : 'No quizzes solved yet',
+                      direction: totalQuizzesSolved > 0 ? 'up' : 'neutral',
+                    }}
+                    onViewDetails={() => handleSelectNav('leaderboard')}
+                    viewDetailsLabel="View Details"
+                  />
+                )}
               </div>
 
               {/* Row 2: Middle Bento Row (7 / 5) */}
@@ -843,8 +942,8 @@ export default function TeacherDashboardPage() {
           {brand.features.recordedLectures && activeSection === 'recorded-lectures' && (
             <StaffRecordedLecturesTab batches={batches} />
           )}
-          {activeSection === 'games' && <GamesHubTab />}
-          {activeSection === 'materials' && <MaterialsTab />}
+          {hasGamesArcade && activeSection === 'games' && <GamesHubTab />}
+          {hasStudyLibrary && activeSection === 'materials' && <MaterialsTab />}
           {activeSection === 'leaderboard' && <LeaderboardTab />}
         </div>
       </FernlyShell>

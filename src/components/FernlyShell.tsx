@@ -1089,12 +1089,23 @@ export default function FernlyShell({
     brand.academyCategory !== 'general' && brand.features.sharedPdfLibrary;
   const canUploadPdfs = brand.features.pdfUploader;
   const hasStudyLibrary = canViewSharedEnglishPdfs || canUploadPdfs;
+  const canViewSharedEslGames =
+    brand.academyCategory !== 'general' && brand.features.gamesLibrary;
+  const canUploadHtmlGames = brand.features.htmlGameUploader;
+  const hasGamesArcade = canViewSharedEslGames || canUploadHtmlGames;
 
   const menuItems = useMemo(
     () => [
       { id: 'dashboard' as const, label: 'Dashboard', icon: LayoutDashboard },
-      ...(brand.features.gamesLibrary
-        ? [{ id: 'games' as const, label: '200+ Games', icon: Gamepad2, pill: '200+' }]
+      ...(hasGamesArcade
+        ? [
+            {
+              id: 'games' as const,
+              label: canViewSharedEslGames ? '200+ Games' : 'Games Arcade',
+              icon: Gamepad2,
+              ...(canViewSharedEslGames ? { pill: '200+' } : {}),
+            },
+          ]
         : []),
       ...(FEATURE_FLAGS.ONLINE_CLASSES_ENABLED && brand.features.onlineClasses
         ? [{ id: 'online-classes' as const, label: 'Online Classes', icon: Video, pill: 'Live' }]
@@ -1116,7 +1127,8 @@ export default function FernlyShell({
     [
       showFacultyPortal,
       hasStudyLibrary,
-      brand.features.gamesLibrary,
+      hasGamesArcade,
+      canViewSharedEslGames,
       brand.features.onlineClasses,
       brand.features.recordedLectures,
       brand.features.aiSpeakingCoach,
@@ -1126,8 +1138,17 @@ export default function FernlyShell({
   const quickJumpItems: QuickJumpItem[] = useMemo(
     () => [
       { id: 'dashboard', label: 'Dashboard Overview', category: 'Menu', action: () => navigateToTab('dashboard') },
-      ...(brand.features.gamesLibrary
-        ? [{ id: 'games', label: '200+ Interactive English Games', category: 'Games', action: () => navigateToTab('games') }]
+      ...(hasGamesArcade
+        ? [
+            {
+              id: 'games',
+              label: canViewSharedEslGames
+                ? '200+ Interactive English Games'
+                : 'Games Arcade (Center Games)',
+              category: 'Games',
+              action: () => navigateToTab('games'),
+            },
+          ]
         : []),
       ...(FEATURE_FLAGS.ONLINE_CLASSES_ENABLED && brand.features.onlineClasses
         ? [{ id: 'online-classes', label: 'Online Classes (Google Meet & Zoom)', category: 'Live', action: () => navigateToTab('online-classes') }]
@@ -1159,7 +1180,8 @@ export default function FernlyShell({
       showFacultyPortal,
       hasStudyLibrary,
       canViewSharedEnglishPdfs,
-      brand.features.gamesLibrary,
+      hasGamesArcade,
+      canViewSharedEslGames,
       brand.features.onlineClasses,
       brand.features.recordedLectures,
       brand.features.aiSpeakingCoach,
@@ -3002,7 +3024,7 @@ export default function FernlyShell({
               }))
             : [
                 { id: 'dashboard' as const, label: 'Home', icon: LayoutDashboard },
-                ...(brand.features.gamesLibrary
+                ...(hasGamesArcade
                   ? [{ id: 'games' as const, label: 'Games', icon: Gamepad2 }]
                   : []),
                 ...(FEATURE_FLAGS.SPEAKING_LAB_ENABLED && brand.features.aiSpeakingCoach

@@ -12,6 +12,18 @@ export interface StudyLibraryAccessResult {
   hasStudyLibrary: boolean;
 }
 
+export interface GamesAccessInput {
+  academyCategory: StudyLibraryCategory;
+  gamesLibrary: boolean;
+  htmlGameUploader: boolean;
+}
+
+export interface GamesAccessResult {
+  canViewSharedEslGames: boolean;
+  canUploadHtmlGames: boolean;
+  hasGamesArcade: boolean;
+}
+
 const SAFE_ACADEMY_KEY_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/;
 
 /**
@@ -157,17 +169,78 @@ export function extractStoragePathFromUrl(
   }
 }
 
+function sanitizeHtmlGameBaseName(fileName: string): string {
+  if (typeof fileName !== 'string') {
+    throw new Error('Invalid HTML game file name: expected a string.');
+  }
+  const normalized = fileName.trim().replace(/\\/g, '/');
+  if (!normalized || normalized.includes('\0')) {
+    throw new Error('Invalid HTML game file name.');
+  }
+  const parts = normalized.split('/');
+  const rawBase = parts[parts.length - 1] || '';
+  if (!rawBase || rawBase === '.' || rawBase === '..') {
+    throw new Error('Invalid HTML game file name.');
+  }
+  const cleaned = rawBase
+    .replace(/[^a-zA-Z0-9._-]/g, '_')
+    .replace(/\.{2,}/g, '.')
+    .replace(/^[._]+/, '');
+  const lower = cleaned.toLowerCase();
+  const ext = lower.endsWith('.html') ? '.html' : lower.endsWith('.htm') ? '.htm' : '';
+  if (!cleaned || !ext) {
+    throw new Error(`Only .html or .htm game file names are allowed: "${rawBase}"`);
+  }
+  const baseWithoutExt = cleaned.slice(0, -ext.length).replace(/[._]+$/, '');
+  if (!baseWithoutExt) {
+    throw new Error(`Invalid HTML game file name: "${rawBase}"`);
+  }
+  const cappedStem = baseWithoutExt.slice(0, 180);
+  return `${cappedStem}${ext}`;
+}
+
+/**
+ * Builds a strict per-center HTML game storage path: `<safeAcademyId>/<safeBaseName>`.
+ * Strips any directory prefixes or traversal segments from `fileName`.
+ */
+export function buildCenterGameStoragePath(academyId: string, fileName: string): string {
+  const safeAcademyId = sanitizeAcademyStorageKey(academyId);
+  const safeBaseName = sanitizeHtmlGameBaseName(fileName);
+  return `${safeAcademyId}/${safeBaseName}`;
+}
+
+/**
+ * Extracts the center-relative game object path from a Supabase Storage URL
+ * referencing either the `games` bucket or `study-materials/games/` prefix.
+ * Returns null if the URL is not a cloud storage game URL.
+ */
+export function extractGameStoragePathFromUrl(fileUrl: string): string | null {
+  const fromGamesBucket = extractStoragePathFromUrl(fileUrl, 'games');
+  if (fromGamesBucket) {
+    return fromGamesBucket;
+  }
+  const fromStudyMaterials = extractStoragePathFromUrl(fileUrl, 'study-materials');
+  if (fromStudyMaterials && fromStudyMaterials.toLowerCase().startsWith('games/')) {
+    const stripped = fromStudyMaterials.slice('games/'.length);
+    return stripped || null;
+  }
+  return null;
+}
+
 /**
  * Returns the visible Super Admin Master Feature Toggle keys for an academy category.
- * Non-English (`general`) coaching centers hide `shared_pdf_library_enabled` while
- * keeping `pdf_uploader_enabled` (and all other toggles).
+ * Non-English (`general`) coaching centers hide both `shared_pdf_library_enabled` and
+ * `games_library_enabled` while keeping `pdf_uploader_enabled`, `html_game_uploader_enabled`,
+ * and all other toggles.
  */
 export function getVisibleMasterToggleKeys(
   academyCategory: StudyLibraryCategory,
   allKeys: string[]
 ): string[] {
   if (academyCategory === 'general') {
-    return allKeys.filter((key) => key !== 'shared_pdf_library_enabled');
+    return allKeys.filter(
+      (key) => key !== 'shared_pdf_library_enabled' && key !== 'games_library_enabled'
+    );
   }
   return [...allKeys];
 }
@@ -187,5 +260,21 @@ export function resolveStudyLibraryAccess(
     canViewSharedEnglishPdfs,
     canUploadPdfs,
     hasStudyLibrary,
+  };
+}
+
+/**
+ * Resolves effective Games Arcade permissions for a coaching center.
+ */
+export function resolveGamesAccess(input: GamesAccessInput): GamesAccessResult {
+  const canViewSharedEslGames =
+    input.academyCategory !== 'general' && Boolean(input.gamesLibrary);
+  const canUploadHtmlGames = Boolean(input.htmlGameUploader);
+  const hasGamesArcade = canViewSharedEslGames || canUploadHtmlGames;
+
+  return {
+    canViewSharedEslGames,
+    canUploadHtmlGames,
+    hasGamesArcade,
   };
 }

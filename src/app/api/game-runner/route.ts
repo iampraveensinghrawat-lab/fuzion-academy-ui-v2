@@ -1,6 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSessionFromRequest } from '@/lib/security/session';
 import { safeErrorResponse } from '@/lib/security/errorHandler';
+import { getAcademyById } from '@/lib/academiesStore';
+import { checkAcademyAccessById } from '@/lib/academyAccessGuard';
+import { resolveSessionAcademyId } from '@/lib/tenantContext';
+import {
+  extractGameStoragePathFromUrl,
+  isPathOwnedByAcademy,
+  resolveGamesAccess,
+} from '@/lib/studyLibraryAccess';
 
 export const dynamic = 'force-dynamic';
 
@@ -223,9 +231,38 @@ export async function GET(req: NextRequest) {
     return new NextResponse('Authentication required', { status: 401 });
   }
 
+  const sessionAcademyId = resolveSessionAcademyId(session);
+  const access = await checkAcademyAccessById(sessionAcademyId);
+  if (!access.allowed) {
+    return new NextResponse('Center portal unavailable.', { status: 403 });
+  }
+
+  const academy = await getAcademyById(sessionAcademyId);
+  const academyCategory = academy?.academyCategory === 'general' ? 'general' : 'english';
+  const gamesAccess = resolveGamesAccess({
+    academyCategory,
+    gamesLibrary: access.features?.games_library_enabled !== false,
+    htmlGameUploader: access.features?.html_game_uploader_enabled === true,
+  });
+  if (!gamesAccess.hasGamesArcade) {
+    return new NextResponse('Games Arcade is disabled for this coaching center.', {
+      status: 403,
+    });
+  }
+
   const url = req.nextUrl.searchParams.get('url');
   if (!url) {
     return new NextResponse('URL parameter is required', { status: 400 });
+  }
+
+  const lowerRawUrl = url.toLowerCase();
+  if (
+    url.includes('..') ||
+    url.includes('\\') ||
+    url.includes('\0') ||
+    lowerRawUrl.includes('%2e')
+  ) {
+    return new NextResponse('Forbidden: invalid game path', { status: 403 });
   }
 
   // SSRF Protection: Pin HTTPS scheme, Supabase Storage host, and exact games/*.html path
@@ -250,6 +287,13 @@ export async function GET(req: NextRequest) {
 
     if (!isAllowedGamePathname(parsedUrl.pathname)) {
       return new NextResponse('Forbidden: Only cloud HTML game objects are allowed', {
+        status: 403,
+      });
+    }
+
+    const storagePath = extractGameStoragePathFromUrl(parsedUrl.toString());
+    if (!storagePath || !isPathOwnedByAcademy(storagePath, sessionAcademyId)) {
+      return new NextResponse('Forbidden: cross-academy game access denied', {
         status: 403,
       });
     }

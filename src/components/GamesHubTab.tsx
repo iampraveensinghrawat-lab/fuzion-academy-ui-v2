@@ -10,48 +10,83 @@ import {
   GAME_CATEGORIES,
   GameItem,
 } from '@/lib/gamesData';
-import { Search, ListChecks, Play } from 'lucide-react';
+import { Search, ListChecks, Play, Gamepad2 } from 'lucide-react';
 
 export default function GamesHubTab() {
-  const { openGame, customGames, applyRemoteGameDeletions, deletedGameIds } = useAppStore();
+  const { openGame } = useAppStore();
   const { currentUser } = useAuthStore();
   const brand = useTenantBranding();
+  const canViewSharedEslGames =
+    brand.academyCategory !== 'general' && brand.features.gamesLibrary;
+  const canUploadHtmlGames = brand.features.htmlGameUploader;
+  const hasGamesArcade = canViewSharedEslGames || canUploadHtmlGames;
+
   const [cloudGames, setCloudGames] = useState<GameItem[]>([]);
-  const [selectedCategory, setSelectedCategory] = useState<string>('All Categories (200+)');
+  const [cloudDeletedGameIds, setCloudDeletedGameIds] = useState<string[]>([]);
+  const [selectedCategory, setSelectedCategory] = useState<string>('All Categories');
   const [searchQuery, setSearchQuery] = useState<string>('');
 
   useEffect(() => {
-    if (!currentUser) {
-      setCloudGames([]);
+    setCloudGames([]);
+    setCloudDeletedGameIds([]);
+    if (!currentUser || !hasGamesArcade) {
       return;
     }
-    // Fetch live games + cloud deletions across all devices
+    let active = true;
+    // Fetch live center-scoped games + deletions
     fetch(`/api/games?t=${Date.now()}`, { cache: 'no-store', credentials: 'include' })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
-        if (!data) return;
-        if (Array.isArray(data.deletedIds) && data.deletedIds.length > 0) {
-          applyRemoteGameDeletions(data.deletedIds);
+        if (!active || !data) return;
+        if (Array.isArray(data.deletedIds)) {
+          setCloudDeletedGameIds(data.deletedIds);
         }
         if (Array.isArray(data.games)) {
           setCloudGames(data.games);
         }
       })
-      .catch((err) => devWarn('Cloud games fetch notice:', err));
-  }, [currentUser, applyRemoteGameDeletions]);
+      .catch((err) => {
+        if (!active) return;
+        devWarn('Cloud games fetch notice:', err);
+        setCloudGames([]);
+        setCloudDeletedGameIds([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [currentUser, hasGamesArcade, brand.slug]);
 
-  // Merge: Cloud games take precedence, then local custom games, then pre-bundled catalog
-  const mergedCustom = [...cloudGames, ...(customGames || [])];
-  const uniqueCustom = Array.from(new Map(mergedCustom.map((g) => [g.id, g])).values());
+  if (!hasGamesArcade) {
+    return (
+      <div className="py-16 px-4 animate-fade-in">
+        <div className="max-w-lg mx-auto bg-white rounded-3xl p-8 sm:p-10 border border-slate-200/80 shadow-xs text-center space-y-3">
+          <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-500 flex items-center justify-center mx-auto">
+            <Gamepad2 className="w-6 h-6" />
+          </div>
+          <h1 className="text-lg sm:text-xl font-extrabold text-slate-900 tracking-tight">
+            Games Arcade is currently disabled for your center
+          </h1>
+          <p className="text-xs sm:text-sm text-slate-500 leading-relaxed">
+            Contact your coaching center administrator if you would like interactive games or custom HTML5 activities enabled for your account.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  // Merge: Server-scoped center games first, plus shared ESL catalog only when enabled
+  const uniqueCustom = Array.from(new Map(cloudGames.map((g) => [g.id, g])).values());
   const customIds = new Set(uniqueCustom.map((g) => g.id));
   const allGames = [
     ...uniqueCustom,
-    ...GAMES_CATALOG.filter((g) => !customIds.has(g.id)),
-  ].filter((g) => !(deletedGameIds || []).includes(g.id));
+    ...(canViewSharedEslGames ? GAMES_CATALOG.filter((g) => !customIds.has(g.id)) : []),
+  ].filter((g) => !cloudDeletedGameIds.includes(g.id));
 
   const filteredGames = allGames.filter((game) => {
     const matchesCategory =
-      selectedCategory === 'All Categories (200+)' || game.category === selectedCategory;
+      selectedCategory === 'All Categories' ||
+      selectedCategory === 'All Categories (200+)' ||
+      game.category === selectedCategory;
     const matchesSearch =
       game.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
       game.description.toLowerCase().includes(searchQuery.toLowerCase());
@@ -66,14 +101,18 @@ export default function GamesHubTab() {
           <div>
             <div className="flex items-center gap-2">
               <h1 className="text-xl sm:text-2xl font-extrabold fy-text-accent tracking-tight">
-                200+ {brand.name} English Games Hub
+                {canViewSharedEslGames
+                  ? `200+ ${brand.name} English Games Hub`
+                  : `${brand.name} Games Arcade`}
               </h1>
               <span className="hidden sm:inline-flex px-2.5 py-0.5 rounded-full fy-badge-accent border text-[10px] font-bold uppercase">
                 Interactive
               </span>
             </div>
             <p className="text-xs sm:text-sm text-slate-500 mt-1">
-              Every game features 50 unique non-repeating questions, instant feedback, scoring, timer, and XP rewards.
+              {canViewSharedEslGames
+                ? 'Every game features 50 unique non-repeating questions, instant feedback, scoring, timer, and XP rewards.'
+                : 'Play interactive HTML5 games uploaded by your center with instant scoring and XP rewards.'}
             </p>
           </div>
 
@@ -85,11 +124,16 @@ export default function GamesHubTab() {
               onChange={(e) => setSelectedCategory(e.target.value)}
               className="w-full sm:w-48 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-[#F8FAFC] text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-[#059669]"
             >
-              {GAME_CATEGORIES.map((cat) => (
-                <option key={cat} value={cat}>
-                  {cat}
-                </option>
-              ))}
+              {GAME_CATEGORIES.map((cat) => {
+                const isAll = cat === 'All Categories (200+)';
+                const val = isAll && !canViewSharedEslGames ? 'All Categories' : cat;
+                const label = isAll && !canViewSharedEslGames ? 'All Categories' : cat;
+                return (
+                  <option key={cat} value={val}>
+                    {label}
+                  </option>
+                );
+              })}
             </select>
 
             {/* Search Input */}
@@ -142,7 +186,7 @@ export default function GamesHubTab() {
                 {game.description}
               </p>
 
-              {/* 50 Unique Questions indicator */}
+              {/* Questions indicator */}
               <div className="flex items-center gap-1.5 text-[11px] fy-text-accent font-semibold mt-4">
                 <ListChecks className="w-3.5 h-3.5" />
                 <span>{game.questionsCount} Unique Questions</span>
@@ -164,8 +208,19 @@ export default function GamesHubTab() {
       </div>
 
       {filteredGames.length === 0 && (
-        <div className="text-center py-12 bg-white rounded-3xl border border-slate-200/80">
-          <p className="text-slate-500 text-sm">No games found matching your search.</p>
+        <div className="text-center py-12 px-4 bg-white rounded-3xl border border-slate-200/80 space-y-2">
+          <p className="text-slate-700 font-semibold text-sm">
+            {allGames.length === 0 && !canViewSharedEslGames
+              ? 'No custom games uploaded yet for your center.'
+              : 'No games found matching your search.'}
+          </p>
+          {allGames.length === 0 && !canViewSharedEslGames && (
+            <p className="text-slate-500 text-xs">
+              {canUploadHtmlGames && (currentUser?.role === 'teacher' || currentUser?.role === 'admin')
+                ? 'Open the Faculty Portal and use HTML Game Uploader to publish your first activity.'
+                : 'Games uploaded by your faculty will appear here automatically.'}
+            </p>
+          )}
         </div>
       )}
     </div>

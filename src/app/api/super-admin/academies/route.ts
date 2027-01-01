@@ -152,11 +152,13 @@ export async function POST(req: NextRequest) {
         typeof body.teacherLimit === 'number' ? body.teacherLimit : Number(body.teacherLimit) || 10,
       planId: typeof body.planId === 'string' ? body.planId : null,
       gamesLibraryEnabled:
-        typeof body.features?.games_library_enabled === 'boolean'
-          ? body.features.games_library_enabled
-          : typeof body.gamesLibraryEnabled === 'boolean'
-            ? body.gamesLibraryEnabled
-            : true,
+        body.academyCategory === 'general'
+          ? false
+          : typeof body.features?.games_library_enabled === 'boolean'
+            ? body.features.games_library_enabled
+            : typeof body.gamesLibraryEnabled === 'boolean'
+              ? body.gamesLibraryEnabled
+              : true,
       whatsappAlertsEnabled:
         typeof body.features?.whatsapp_alerts_enabled === 'boolean'
           ? body.features.whatsapp_alerts_enabled
@@ -173,13 +175,17 @@ export async function POST(req: NextRequest) {
     if (body.features && typeof body.features === 'object') {
       await upsertAcademyFeatureFlags(result.academy.id, {
         ...body.features,
-        ...(isGeneralAcademy ? { shared_pdf_library_enabled: false } : {}),
+        ...(isGeneralAcademy
+          ? { shared_pdf_library_enabled: false, games_library_enabled: false }
+          : {}),
       }).catch(() => {});
     } else {
       await upsertAcademyFeatureFlags(result.academy.id, {
-        games_library_enabled: result.academy.gamesLibraryEnabled,
+        games_library_enabled: isGeneralAcademy ? false : result.academy.gamesLibraryEnabled,
         whatsapp_alerts_enabled: result.academy.whatsappAlertsEnabled,
-        ...(isGeneralAcademy ? { shared_pdf_library_enabled: false } : {}),
+        ...(isGeneralAcademy
+          ? { shared_pdf_library_enabled: false, games_library_enabled: false }
+          : {}),
       }).catch(() => {});
     }
 
@@ -245,9 +251,11 @@ export async function PATCH(req: NextRequest) {
       ...(validatedGoogleReviewUrl !== undefined
         ? { googleReviewUrl: validatedGoogleReviewUrl }
         : {}),
-      ...(typeof featurePatch?.games_library_enabled === 'boolean'
-        ? { gamesLibraryEnabled: featurePatch.games_library_enabled }
-        : {}),
+      ...(body.academyCategory === 'general'
+        ? { gamesLibraryEnabled: false }
+        : typeof featurePatch?.games_library_enabled === 'boolean'
+          ? { gamesLibraryEnabled: featurePatch.games_library_enabled }
+          : {}),
       ...(typeof featurePatch?.whatsapp_alerts_enabled === 'boolean'
         ? { whatsappAlertsEnabled: featurePatch.whatsapp_alerts_enabled }
         : {}),
@@ -261,7 +269,9 @@ export async function PATCH(req: NextRequest) {
     if (featurePatch && typeof featurePatch === 'object') {
       const normalizedPatch: Partial<PlanFeatureDefaults> = {
         ...featurePatch,
-        ...(isGeneralAcademy ? { shared_pdf_library_enabled: false } : {}),
+        ...(isGeneralAcademy
+          ? { shared_pdf_library_enabled: false, games_library_enabled: false }
+          : {}),
       };
       await upsertAcademyFeatureFlags(result.academy.id, normalizedPatch).catch(() => {});
       await writeSuperAdminAuditLog({
@@ -282,11 +292,17 @@ export async function PATCH(req: NextRequest) {
         ...(typeof body.whatsappAlertsEnabled === 'boolean'
           ? { whatsapp_alerts_enabled: body.whatsappAlertsEnabled }
           : {}),
-        ...(isGeneralAcademy ? { shared_pdf_library_enabled: false } : {}),
+        ...(isGeneralAcademy
+          ? { shared_pdf_library_enabled: false, games_library_enabled: false }
+          : {}),
       }).catch(() => {});
     }
 
-    return NextResponse.json({ academy: result.academy, storageMode: result.storageMode });
+    const responseAcademy = isGeneralAcademy
+      ? { ...result.academy, gamesLibraryEnabled: false }
+      : result.academy;
+
+    return NextResponse.json({ academy: responseAcademy, storageMode: result.storageMode });
   } catch (err) {
     return safeErrorResponse(err, 'Failed to update academy');
   }

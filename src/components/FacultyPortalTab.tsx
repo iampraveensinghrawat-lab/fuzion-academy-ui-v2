@@ -89,12 +89,6 @@ export default function FacultyPortalTab() {
     addMaterial,
     deleteMaterial,
     updateMaterial,
-    customGames,
-    addGame,
-    deleteGame,
-    updateGame,
-    deletedGameIds,
-    applyRemoteGameDeletions,
     openGame,
     setActiveTab,
   } = useAppStore();
@@ -140,6 +134,19 @@ export default function FacultyPortalTab() {
     brand.academyCategory !== 'general' && brand.features.sharedPdfLibrary;
   const canUploadPdfs = brand.features.pdfUploader;
   const hasStudyLibrary = canViewSharedEnglishPdfs || canUploadPdfs;
+  const canViewSharedEslGames =
+    brand.academyCategory !== 'general' && brand.features.gamesLibrary;
+  const canUploadHtmlGames = brand.features.htmlGameUploader;
+  const hasGamesArcade = canViewSharedEslGames || canUploadHtmlGames;
+
+  useEffect(() => {
+    if (!canUploadHtmlGames && activeSubTab === 'uploader') {
+      setActiveSubTab('students');
+    }
+    if (!canUploadPdfs && activeSubTab === 'pdf-uploader') {
+      setActiveSubTab('students');
+    }
+  }, [canUploadHtmlGames, canUploadPdfs, activeSubTab]);
   const [newBatchMode, setNewBatchMode] = useState<'hybrid' | 'online' | 'offline'>('hybrid');
   const [newBatchTiming, setNewBatchTiming] = useState('');
   const [newBatchLevel, setNewBatchLevel] = useState('');
@@ -315,8 +322,9 @@ export default function FacultyPortalTab() {
   const [hwFeedback, setHwFeedback] = useState<{ text: string; ok: boolean } | null>(null);
   const [cloudHomeworks, setCloudHomeworks] = useState<any[]>([]);
   const [cloudGamesList, setCloudGamesList] = useState<any[]>([]);
+  const [cloudDeletedGameIds, setCloudDeletedGameIds] = useState<string[]>([]);
   const [gameManageSearch, setGameManageSearch] = useState('');
-  const [gameManageCategory, setGameManageCategory] = useState('All Categories (200+)');
+  const [gameManageCategory, setGameManageCategory] = useState('All Categories');
 
   // Fetch live cloud quizzes, games, materials, and homework on mount
   useEffect(() => {
@@ -340,19 +348,6 @@ export default function FacultyPortalTab() {
         }
       })
       .catch((err) => devWarn('Cloud homework fetch notice:', err));
-
-    fetch(`/api/games?t=${Date.now()}`, { cache: 'no-store', credentials: 'include' })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (!data) return;
-        if (Array.isArray(data.deletedIds) && data.deletedIds.length > 0) {
-          applyRemoteGameDeletions(data.deletedIds);
-        }
-        if (Array.isArray(data.games)) {
-          setCloudGamesList(data.games);
-        }
-      })
-      .catch((err) => devWarn('Cloud games fetch notice:', err));
 
     fetch(`/api/fee-reminders?t=${Date.now()}`, {
       cache: 'no-store',
@@ -389,7 +384,36 @@ export default function FacultyPortalTab() {
         }
       })
       .catch(() => {});
-  }, [applyRemoteGameDeletions]);
+  }, []);
+
+  useEffect(() => {
+    setCloudGamesList([]);
+    setCloudDeletedGameIds([]);
+    if (!hasGamesArcade) {
+      return;
+    }
+    let active = true;
+    fetch(`/api/games?t=${Date.now()}`, { cache: 'no-store', credentials: 'include' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!active || !data) return;
+        if (Array.isArray(data.deletedIds)) {
+          setCloudDeletedGameIds(data.deletedIds);
+        }
+        if (Array.isArray(data.games)) {
+          setCloudGamesList(data.games);
+        }
+      })
+      .catch((err) => {
+        if (!active) return;
+        devWarn('Cloud games fetch notice:', err);
+        setCloudGamesList([]);
+        setCloudDeletedGameIds([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [hasGamesArcade, brand.slug]);
 
   useEffect(() => {
     if (!hasStudyLibrary) {
@@ -606,6 +630,10 @@ export default function FacultyPortalTab() {
   const [replaceGameError, setReplaceGameError] = useState('');
 
   const openReplaceGameModal = (game: any) => {
+    if (!canUploadHtmlGames) {
+      toast.error('HTML Game Uploader is disabled for your center.');
+      return;
+    }
     setReplacingGame(game);
     setReplaceGameTitle(game.title);
     setReplaceGameCategory(game.category);
@@ -618,6 +646,10 @@ export default function FacultyPortalTab() {
   };
 
   const handleDeleteGame = async (id: string, title?: string) => {
+    if (!canUploadHtmlGames) {
+      toast.error('HTML Game Uploader is disabled for your center.');
+      return;
+    }
     if (title && !window.confirm(`Are you sure you want to remove "${title}"?`)) {
       return;
     }
@@ -628,11 +660,11 @@ export default function FacultyPortalTab() {
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
-        alert(data.error || 'Could not delete game from server.');
+        toast.error(data.error || 'Could not delete game from server.');
         return;
       }
-      deleteGame(id);
       setCloudGamesList((prev) => prev.filter((g) => g.id !== id));
+      setCloudDeletedGameIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
     } catch (e) {
       devWarn('Delete game notice:', e);
     }
@@ -640,6 +672,10 @@ export default function FacultyPortalTab() {
 
   const handleModalReplaceGame = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canUploadHtmlGames) {
+      toast.error('HTML Game Uploader is disabled for your center.');
+      return;
+    }
     if (!replacingGame) return;
 
     setReplaceGameUploading(true);
@@ -677,7 +713,6 @@ export default function FacultyPortalTab() {
 
       const updatedGame = data.game;
 
-      updateGame(replacingGame.id, updatedGame);
       setCloudGamesList((prev) => {
         const exists = prev.some((g) => g.id === replacingGame.id);
         return exists
@@ -833,6 +868,10 @@ export default function FacultyPortalTab() {
 
   const handleUploadGame = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canUploadHtmlGames) {
+      toast.error('HTML Game Uploader is disabled for your center.');
+      return;
+    }
     if (!gameFile) {
       setGameErrorMessage('Please select a standalone .html game file first.');
       return;
@@ -878,7 +917,7 @@ export default function FacultyPortalTab() {
 
       const savedGame = data.game;
 
-      addGame(savedGame);
+      setCloudGamesList((prev) => [savedGame, ...prev.filter((g) => g.id !== savedGame.id)]);
       setLastUploadedGame(savedGame);
       setGameUploadSuccess(true);
       setGameFile(null);
@@ -1429,7 +1468,11 @@ export default function FacultyPortalTab() {
           </div>
 
           {/* Quick Stat Counters Card */}
-          <div className="bg-white/10 backdrop-blur-md border border-white/15 rounded-2xl py-4 px-3 sm:px-6 grid grid-cols-3 items-center divide-x divide-white/20 text-center w-full lg:w-auto lg:min-w-[320px] shrink-0 overflow-hidden">
+          <div
+            className={`bg-white/10 backdrop-blur-md border border-white/15 rounded-2xl py-4 px-3 sm:px-6 grid ${
+              hasGamesArcade ? 'grid-cols-3' : 'grid-cols-2'
+            } items-center divide-x divide-white/20 text-center w-full lg:w-auto lg:min-w-[320px] shrink-0 overflow-hidden`}
+          >
             <div className="px-2 sm:px-4">
               <div className="text-2xl sm:text-3xl font-black text-white tabular-nums">
                 {studentsHydrated ? students.length : '...'}
@@ -1442,10 +1485,14 @@ export default function FacultyPortalTab() {
               </div>
               <div className="text-[10px] sm:text-[11px] font-bold text-white/75 uppercase mt-0.5">Batches</div>
             </div>
-            <div className="px-2 sm:px-4">
-              <div className="text-2xl sm:text-3xl font-black text-white tabular-nums">200+</div>
-              <div className="text-[10px] sm:text-[11px] font-bold text-white/75 uppercase mt-0.5">Games</div>
-            </div>
+            {hasGamesArcade && (
+              <div className="px-2 sm:px-4">
+                <div className="text-2xl sm:text-3xl font-black text-white tabular-nums">
+                  {canViewSharedEslGames ? '200+' : cloudGamesList.length}
+                </div>
+                <div className="text-[10px] sm:text-[11px] font-bold text-white/75 uppercase mt-0.5">Games</div>
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -1464,7 +1511,9 @@ export default function FacultyPortalTab() {
           { id: 'attendance', label: 'Attendance', icon: CalendarCheck },
           { id: 'quizzes', label: 'Tests & Quizzes', icon: FileQuestion },
           { id: 'homework', label: 'Homework', icon: BookOpen },
-          { id: 'uploader', label: 'HTML Game Uploader', icon: Upload },
+          ...(canUploadHtmlGames
+            ? [{ id: 'uploader', label: 'HTML Game Uploader', icon: Upload }]
+            : []),
           ...(canUploadPdfs
             ? [{ id: 'pdf-uploader', label: 'PDF Study Uploader', icon: Upload }]
             : []),
@@ -3248,7 +3297,7 @@ export default function FacultyPortalTab() {
       )}
 
       {/* 6. Sub-Tab: HTML Game Uploader */}
-      {activeSubTab === 'uploader' && (
+      {canUploadHtmlGames && activeSubTab === 'uploader' && (
         <div
           className="rounded-3xl p-5 sm:p-7 border shadow-2xs space-y-8 animate-fade-in"
           style={{
@@ -3269,11 +3318,13 @@ export default function FacultyPortalTab() {
                 <Gamepad2 className="w-5 h-5" />
               </span>
               <h2 className="text-lg sm:text-xl font-bold tracking-tight">
-                Upload New HTML ESL Game
+                {canViewSharedEslGames ? 'Upload New HTML ESL Game' : 'Upload Custom HTML Game'}
               </h2>
             </div>
             <p className="text-xs sm:text-sm mt-1.5" style={{ color: 'var(--fernly-text-muted, #646D67)' }}>
-              Upload standalone single-file HTML5 games (e.g. Speaking Arena, Vocabulary Duel). They are instantly sandboxed, awarded XP, and published directly to the 200+ Games Arcade!
+              {canViewSharedEslGames
+                ? 'Upload standalone single-file HTML5 games (e.g. Speaking Arena, Vocabulary Duel). They are instantly sandboxed, awarded XP, and published directly to the 200+ Games Arcade!'
+                : 'Upload standalone single-file HTML5 games strictly for your center. They are instantly sandboxed, awarded XP, and published directly to your Games Arcade.'}
             </p>
           </div>
 
@@ -3519,7 +3570,8 @@ export default function FacultyPortalTab() {
                 <div className="flex items-center gap-3 text-emerald-600 dark:text-emerald-400 text-xs font-bold">
                   <CheckCircle className="w-5 h-5 flex-shrink-0" />
                   <span>
-                    Game &ldquo;{lastUploadedGame.title}&rdquo; is now published and live in the 200+ Games Arcade!
+                    Game &ldquo;{lastUploadedGame.title}&rdquo; is now published and live in your{' '}
+                    {canViewSharedEslGames ? '200+ Games Arcade' : 'Games Arcade'}!
                   </span>
                 </div>
                 <div className="flex flex-wrap items-center gap-3 pt-1">
@@ -3542,7 +3594,7 @@ export default function FacultyPortalTab() {
                     }}
                   >
                     <Sparkles className="w-3.5 h-3.5" />
-                    <span>View in 200+ Games Hub</span>
+                    <span>{canViewSharedEslGames ? 'View in 200+ Games Hub' : 'View in Games Arcade'}</span>
                   </button>
                 </div>
               </div>
@@ -3564,26 +3616,31 @@ export default function FacultyPortalTab() {
                 ) : (
                   <>
                     <Upload className="w-4 h-4" />
-                    <span>Upload &amp; Publish Game to 200+ Games Arcade</span>
+                    <span>
+                      {canViewSharedEslGames
+                        ? 'Upload & Publish Game to 200+ Games Arcade'
+                        : 'Upload & Publish Game to Games Arcade'}
+                    </span>
                   </>
                 )}
               </button>
             </div>
           </form>
 
-          {/* Manage All Games Catalog (Custom + Built-in 200+ Games) */}
+          {/* Manage All Games Catalog (Server-Scoped Center Games + Optional Built-in Shared ESL Games) */}
           {(() => {
-            const mergedCustom = [...cloudGamesList, ...(customGames || [])];
-            const uniqueOverrides = Array.from(new Map(mergedCustom.map((g) => [g.id, g])).values());
+            const uniqueOverrides = Array.from(new Map(cloudGamesList.map((g) => [g.id, g])).values());
             const overrideIds = new Set(uniqueOverrides.map((g) => g.id));
             const allManagedGames = [
               ...uniqueOverrides,
-              ...GAMES_CATALOG.filter((g) => !overrideIds.has(g.id)),
-            ].filter((g) => !(deletedGameIds || []).includes(g.id));
+              ...(canViewSharedEslGames ? GAMES_CATALOG.filter((g) => !overrideIds.has(g.id)) : []),
+            ].filter((g) => !cloudDeletedGameIds.includes(g.id));
 
             const filteredManagedGames = allManagedGames.filter((g) => {
               const matchesCat =
-                gameManageCategory === 'All Categories (200+)' || g.category === gameManageCategory;
+                gameManageCategory === 'All Categories' ||
+                gameManageCategory === 'All Categories (200+)' ||
+                g.category === gameManageCategory;
               const matchesSearch =
                 !gameManageSearch.trim() ||
                 g.title.toLowerCase().includes(gameManageSearch.toLowerCase()) ||
@@ -3621,11 +3678,16 @@ export default function FacultyPortalTab() {
                         color: 'var(--fernly-text, #131A15)',
                       }}
                     >
-                      {GAME_CATEGORIES.map((cat) => (
-                        <option key={cat} value={cat}>
-                          {cat}
-                        </option>
-                      ))}
+                      {GAME_CATEGORIES.map((cat) => {
+                        const isAll = cat === 'All Categories (200+)';
+                        const val = isAll && !canViewSharedEslGames ? 'All Categories' : cat;
+                        const label = isAll && !canViewSharedEslGames ? 'All Categories' : cat;
+                        return (
+                          <option key={cat} value={val}>
+                            {label}
+                          </option>
+                        );
+                      })}
                     </select>
                     <div className="relative">
                       <Search
@@ -4150,7 +4212,7 @@ export default function FacultyPortalTab() {
         </div>
       )}
       {/* Replace Activity / Game Modal */}
-      {replacingGame && (
+      {canUploadHtmlGames && replacingGame && (
         <div
           onClick={(e) => {
             if (e.target === e.currentTarget) setReplacingGame(null);

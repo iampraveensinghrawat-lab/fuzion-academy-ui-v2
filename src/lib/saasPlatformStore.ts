@@ -15,6 +15,7 @@ export interface PlanFeatureDefaults {
   recorded_lectures_enabled: boolean;
   shared_pdf_library_enabled: boolean;
   pdf_uploader_enabled: boolean;
+  html_game_uploader_enabled: boolean;
 }
 
 export interface SubscriptionPlanRecord {
@@ -83,6 +84,7 @@ export const DEFAULT_FEATURES: PlanFeatureDefaults = {
   recorded_lectures_enabled: true,
   shared_pdf_library_enabled: true,
   pdf_uploader_enabled: true,
+  html_game_uploader_enabled: false,
 };
 
 const PLANS_JSON_PATH = 'system/saas-plans.json';
@@ -753,6 +755,7 @@ function mapFeatureFlagsRow(row: Record<string, unknown>): PlanFeatureDefaults {
     recorded_lectures_enabled: row.recorded_lectures_enabled === true,
     shared_pdf_library_enabled: row.shared_pdf_library_enabled !== false,
     pdf_uploader_enabled: row.pdf_uploader_enabled !== false,
+    html_game_uploader_enabled: row.html_game_uploader_enabled === true,
   };
 }
 
@@ -774,7 +777,8 @@ export async function getAcademyFeatureFlags(
       const mapped = mapFeatureFlagsRow(row);
       const missingSharedPdf = !('shared_pdf_library_enabled' in row);
       const missingPdfUploader = !('pdf_uploader_enabled' in row);
-      if (missingSharedPdf || missingPdfUploader) {
+      const missingHtmlGameUploader = !('html_game_uploader_enabled' in row);
+      if (missingSharedPdf || missingPdfUploader || missingHtmlGameUploader) {
         const res = await readPrivateJson<Record<string, Partial<PlanFeatureDefaults>>>(
           FEATURE_FLAGS_JSON_PATH
         );
@@ -784,6 +788,12 @@ export async function getAcademyFeatureFlags(
         }
         if (missingPdfUploader && typeof fallback?.pdf_uploader_enabled === 'boolean') {
           mapped.pdf_uploader_enabled = fallback.pdf_uploader_enabled;
+        }
+        if (
+          missingHtmlGameUploader &&
+          typeof fallback?.html_game_uploader_enabled === 'boolean'
+        ) {
+          mapped.html_game_uploader_enabled = fallback.html_game_uploader_enabled;
         }
       }
       return mapped;
@@ -874,69 +884,53 @@ export async function upsertAcademyFeatureFlags(
       typeof patch.pdf_uploader_enabled === 'boolean'
         ? patch.pdf_uploader_enabled
         : current.pdf_uploader_enabled,
+    html_game_uploader_enabled:
+      typeof patch.html_game_uploader_enabled === 'boolean'
+        ? patch.html_game_uploader_enabled
+        : current.html_game_uploader_enabled,
   };
 
   if (isSupabaseServerConfigured) {
-    const { error } = await supabaseServer.from('academy_feature_flags').upsert({
+    const optionalCols: Array<keyof PlanFeatureDefaults> = [
+      'html_game_uploader_enabled',
+      'pdf_uploader_enabled',
+      'shared_pdf_library_enabled',
+    ];
+    const isMissingOptionalColError = (
+      err: { code?: string; message?: string } | null | undefined
+    ) => {
+      if (!err) return false;
+      const code = (err.code || '').toUpperCase();
+      const msg = (err.message || '').toLowerCase();
+      return (
+        code === '42703' ||
+        code === 'PGRST204' ||
+        optionalCols.some((col) => msg.includes(col))
+      );
+    };
+
+    const payload: Record<string, unknown> = {
       academy_id: cleanId,
       ...next,
-    });
+    };
+    let lastError: { code?: string; message?: string } | null = null;
+    let isMissingColumnError = false;
 
-    const errorCode = (error?.code || '').toUpperCase();
-    const errorMsg = (error?.message || '').toLowerCase();
-    const isMissingColumnError =
-      Boolean(error) &&
-      (errorCode === '42703' ||
-        errorCode === 'PGRST204' ||
-        errorMsg.includes('shared_pdf_library_enabled') ||
-        errorMsg.includes('pdf_uploader_enabled'));
+    for (let attempt = 0; attempt <= optionalCols.length; attempt++) {
+      const { error } = await supabaseServer.from('academy_feature_flags').upsert(payload);
+      lastError = error;
+      if (!error) break;
+      if (!isMissingOptionalColError(error)) break;
 
-    if (isMissingColumnError) {
-      const omitShared = errorMsg.includes('shared_pdf_library_enabled');
-      const omitUploader = errorMsg.includes('pdf_uploader_enabled');
-      const retryPayload: Record<string, unknown> = {
-        academy_id: cleanId,
-        ...next,
-      };
-      if (omitShared) delete retryPayload.shared_pdf_library_enabled;
-      if (omitUploader || !omitShared) delete retryPayload.pdf_uploader_enabled;
+      isMissingColumnError = true;
+      const msg = (error.message || '').toLowerCase();
+      const remaining = optionalCols.filter((col) => col in payload);
+      if (remaining.length === 0) break;
 
-      const retry1 = await supabaseServer
-        .from('academy_feature_flags')
-        .upsert(retryPayload);
-
-      if (retry1.error) {
-        const r1Code = (retry1.error.code || '').toUpperCase();
-        const r1Msg = (retry1.error.message || '').toLowerCase();
-        if (
-          r1Code === '42703' ||
-          r1Code === 'PGRST204' ||
-          r1Msg.includes('shared_pdf_library_enabled') ||
-          r1Msg.includes('pdf_uploader_enabled')
-        ) {
-          const {
-            shared_pdf_library_enabled: _omitSharedPdf,
-            pdf_uploader_enabled: _omitPdfUploader,
-            ...legacyFlags
-          } = next;
-          void _omitSharedPdf;
-          void _omitPdfUploader;
-          const retry2 = await supabaseServer.from('academy_feature_flags').upsert({
-            academy_id: cleanId,
-            ...legacyFlags,
-          });
-          if (retry2.error && !isMissingRelation(retry2.error)) {
-            console.error(
-              '[saasPlatformStore] upsertAcademyFeatureFlags retry error:',
-              retry2.error.message
-            );
-          }
-        } else if (!isMissingRelation(retry1.error)) {
-          console.error(
-            '[saasPlatformStore] upsertAcademyFeatureFlags retry error:',
-            retry1.error.message
-          );
-        }
+      const mentioned = remaining.filter((col) => msg.includes(col));
+      const toOmit = mentioned.length > 0 ? mentioned : [remaining[0]];
+      for (const col of toOmit) {
+        delete payload[col];
       }
     }
 
@@ -948,9 +942,9 @@ export async function upsertAcademyFeatureFlags(
       })
       .eq('id', cleanId);
 
-    if (!error) return next;
-    if (!isMissingColumnError && !isMissingRelation(error)) {
-      console.error('[saasPlatformStore] upsertAcademyFeatureFlags error:', error.message);
+    if (!lastError) return next;
+    if (!isMissingColumnError && !isMissingRelation(lastError)) {
+      console.error('[saasPlatformStore] upsertAcademyFeatureFlags error:', lastError.message);
     }
   }
 

@@ -60,6 +60,7 @@ interface CenterInspectorDrawerProps {
 const FEATURE_LABELS: Array<{ key: keyof PlanFeatureDefaults; label: string }> = [
   { key: 'portal_access_enabled', label: 'Portal Access' },
   { key: 'games_library_enabled', label: '200+ Games' },
+  { key: 'html_game_uploader_enabled', label: 'HTML Game Uploader' },
   { key: 'ai_speaking_coach_enabled', label: 'AI Speaking' },
   { key: 'parent_portal_enabled', label: 'Parent Portal' },
   { key: 'online_classes_enabled', label: 'Online Classes' },
@@ -394,7 +395,8 @@ export default function CenterInspectorDrawer({
                         (f) =>
                           !(
                             data.academy.academyCategory === 'general' &&
-                            f.key === 'shared_pdf_library_enabled'
+                            (f.key === 'shared_pdf_library_enabled' ||
+                              f.key === 'games_library_enabled')
                           )
                       ).map((f) => {
                         const on = Boolean(data.features[f.key]);

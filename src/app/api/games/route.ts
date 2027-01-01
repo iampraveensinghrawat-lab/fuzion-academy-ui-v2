@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { NextRequest, NextResponse } from 'next/server';
-import { supabaseServer } from '@/lib/supabaseServer';
+import { isSupabaseServerConfigured, supabaseServer } from '@/lib/supabaseServer';
 import { validateGameInput } from '@/lib/security/validator';
 import { safeErrorResponse } from '@/lib/security/errorHandler';
 import {
@@ -22,6 +22,18 @@ import {
   isSameAcademy,
   resolveSessionAcademyId,
 } from '@/lib/tenantContext';
+import { getAcademyById } from '@/lib/academiesStore';
+import {
+  checkAcademyAccessById,
+  checkAcademyServiceEnabled,
+} from '@/lib/academyAccessGuard';
+import {
+  buildCenterGameStoragePath,
+  extractGameStoragePathFromUrl,
+  extractStoragePathFromUrl,
+  isPathOwnedByAcademy,
+  resolveGamesAccess,
+} from '@/lib/studyLibraryAccess';
 
 export const dynamic = 'force-dynamic';
 
@@ -29,35 +41,127 @@ function isMissingAcademyIdColumn(error: { message?: string } | null | undefined
   return Boolean(error?.message?.toLowerCase().includes('academy_id'));
 }
 
+async function enforceHtmlGameUploaderEnabled(
+  sessionAcademyId: string
+): Promise<NextResponse | null> {
+  const guard = await checkAcademyServiceEnabled(
+    sessionAcademyId,
+    'html_game_uploader_enabled'
+  );
+  if (!guard.allowed) {
+    const error =
+      guard.reason === 'service_disabled'
+        ? 'HTML Game Uploader is disabled for this coaching center.'
+        : 'Center portal unavailable.';
+    return NextResponse.json({ error }, { status: 403 });
+  }
+  return null;
+}
+
+function unwrapGameRunnerTargetUrl(fileUrl: string): string {
+  const trimmed = fileUrl.trim();
+  if (!trimmed.startsWith('/api/game-runner')) {
+    return trimmed;
+  }
+  try {
+    const parsed = new URL(trimmed, 'https://local.invalid');
+    const nested = parsed.searchParams.get('url');
+    return nested ? nested.trim() : trimmed;
+  } catch {
+    return trimmed;
+  }
+}
+
+function isGameStorageUrlOwnedByAcademy(
+  fileUrl: string,
+  sessionAcademyId: string
+): boolean {
+  const targetUrl = unwrapGameRunnerTargetUrl(fileUrl);
+  const storagePath = extractGameStoragePathFromUrl(targetUrl);
+  if (!storagePath) {
+    // Check for raw traversal attempts on cloud game paths that URL parsing might obscure
+    const lower = targetUrl.toLowerCase();
+    if (
+      lower.includes('/storage/v1/object/') &&
+      (lower.includes('/games/') || lower.includes('/study-materials/games/'))
+    ) {
+      return false;
+    }
+    return true;
+  }
+  return isPathOwnedByAcademy(storagePath, sessionAcademyId);
+}
+
+function extractStorageRefFromGameUrl(
+  fileUrl: string
+): { bucket: 'games' | 'study-materials'; path: string } | null {
+  const targetUrl = unwrapGameRunnerTargetUrl(fileUrl);
+  const fromGames = extractStoragePathFromUrl(targetUrl, 'games');
+  if (fromGames) {
+    return { bucket: 'games', path: fromGames };
+  }
+  const fromStudyMaterials = extractStoragePathFromUrl(targetUrl, 'study-materials');
+  if (fromStudyMaterials && fromStudyMaterials.toLowerCase().startsWith('games/')) {
+    return { bucket: 'study-materials', path: fromStudyMaterials };
+  }
+  return null;
+}
+
+async function removeOwnedGameAsset(
+  sessionAcademyId: string,
+  fileUrl?: string | null
+): Promise<void> {
+  if (!isSupabaseServerConfigured || !fileUrl) return;
+  const targetUrl = unwrapGameRunnerTargetUrl(fileUrl);
+  const gamePath = extractGameStoragePathFromUrl(targetUrl);
+  if (!gamePath || !isPathOwnedByAcademy(gamePath, sessionAcademyId)) {
+    return;
+  }
+  const ref = extractStorageRefFromGameUrl(targetUrl);
+  if (!ref) return;
+  try {
+    await supabaseServer.storage.from(ref.bucket).remove([ref.path]);
+  } catch (err) {
+    console.warn('[games] Failed to remove owned Supabase HTML game:', err);
+  }
+}
+
 async function uploadGameHtmlToStorage(
+  sessionAcademyId: string,
   buffer: Buffer,
   fileName: string
 ): Promise<string> {
   const timestamp = Date.now();
   const safeBase = sanitizeUploadFilename(fileName, 'html');
-  const storagePath = `${timestamp}_${safeBase}`;
+  const centerScopedPath = buildCenterGameStoragePath(
+    sessionAcademyId,
+    `${timestamp}_${safeBase}`
+  );
+  if (!isPathOwnedByAcademy(centerScopedPath, sessionAcademyId)) {
+    throw new Error('Invalid center-scoped game storage path');
+  }
 
-  // Try 'games' bucket first (auto-creating if missing), fallback cleanly to 'study-materials/games/...'
+  // Try 'games' bucket first (auto-creating if missing), fallback cleanly to 'study-materials/games/<academyId>/...'
   const primary = await supabaseServer.storage
     .from('games')
-    .upload(storagePath, buffer, { contentType: 'text/html', upsert: true });
+    .upload(centerScopedPath, buffer, { contentType: 'text/html', upsert: true });
 
   if (!primary.error) {
-    const { data } = supabaseServer.storage.from('games').getPublicUrl(storagePath);
+    const { data } = supabaseServer.storage.from('games').getPublicUrl(centerScopedPath);
     return data.publicUrl;
   }
 
   await supabaseServer.storage.createBucket('games', { public: true }).catch(() => {});
   const retryPrimary = await supabaseServer.storage
     .from('games')
-    .upload(storagePath, buffer, { contentType: 'text/html', upsert: true });
+    .upload(centerScopedPath, buffer, { contentType: 'text/html', upsert: true });
 
   if (!retryPrimary.error) {
-    const { data } = supabaseServer.storage.from('games').getPublicUrl(storagePath);
+    const { data } = supabaseServer.storage.from('games').getPublicUrl(centerScopedPath);
     return data.publicUrl;
   }
 
-  const fallbackPath = `games/${storagePath}`;
+  const fallbackPath = `games/${centerScopedPath}`;
   const fallback = await supabaseServer.storage
     .from('study-materials')
     .upload(fallbackPath, buffer, { contentType: 'text/html', upsert: true });
@@ -82,6 +186,26 @@ export async function GET(req: NextRequest) {
     }
 
     const sessionAcademyId = resolveSessionAcademyId(session);
+    const access = await checkAcademyAccessById(sessionAcademyId);
+    if (!access.allowed) {
+      return NextResponse.json({ error: 'Center portal unavailable.' }, { status: 403 });
+    }
+
+    const academy = await getAcademyById(sessionAcademyId);
+    const academyCategory = academy?.academyCategory === 'general' ? 'general' : 'english';
+    const gamesAccess = resolveGamesAccess({
+      academyCategory,
+      gamesLibrary: access.features?.games_library_enabled !== false,
+      htmlGameUploader: access.features?.html_game_uploader_enabled === true,
+    });
+
+    if (!gamesAccess.hasGamesArcade) {
+      return NextResponse.json(
+        { games: [], deletedIds: [] },
+        { status: 200, headers: { 'Cache-Control': 'no-store, max-age=0' } }
+      );
+    }
+
     const isDefault = sessionAcademyId === DEFAULT_ACADEMY_ID;
 
     const dbRes = await supabaseServer
@@ -139,48 +263,50 @@ export async function GET(req: NextRequest) {
       mergedMap.set(cg.id, cg);
     }
 
-    // Auto-discover any local HTML files in public/games/ not already in GAMES_CATALOG or cloud
-    try {
-      const publicGamesDir = path.join(process.cwd(), 'public', 'games');
-      if (fs.existsSync(publicGamesDir)) {
-        const knownPaths = new Set<string>([
-          ...GAMES_CATALOG.map((g) => g.filePath),
-          ...Array.from(mergedMap.values()).map((g) => g.filePath),
-        ]);
-        const files = fs.readdirSync(publicGamesDir).filter((f) => f.toLowerCase().endsWith('.html'));
-        for (const file of files) {
-          const filePath = `/games/${file}`;
-          if (knownPaths.has(filePath)) continue;
-          const id = `local-${file.replace(/\.html$/i, '').replace(/[^a-z0-9]+/gi, '-').toLowerCase()}`;
-          if (deletedSet.has(id) || mergedMap.has(id)) continue;
-          const cleanTitle = file
-            .replace(/\.html$/i, '')
-            .replace(/[_-]+/g, ' ')
-            .replace(/\s+/g, ' ')
-            .trim()
-            .replace(/\b\w/g, (c) => c.toUpperCase());
-          mergedMap.set(id, {
-            id,
-            title: cleanTitle,
-            category: 'Speaking',
-            cefrLevel: 'B1 Intermediate',
-            description: `Interactive English learning game: ${cleanTitle}`,
-            questionsCount: 50,
-            xpReward: 50,
-            filePath,
-            isCustom: true,
-            isPopular: false,
-          });
+    // Auto-discover local HTML files in public/games/ ONLY when shared ESL games are enabled
+    if (gamesAccess.canViewSharedEslGames) {
+      try {
+        const publicGamesDir = path.join(process.cwd(), 'public', 'games');
+        if (fs.existsSync(publicGamesDir)) {
+          const knownPaths = new Set<string>([
+            ...GAMES_CATALOG.map((g) => g.filePath),
+            ...Array.from(mergedMap.values()).map((g) => g.filePath),
+          ]);
+          const files = fs.readdirSync(publicGamesDir).filter((f) => f.toLowerCase().endsWith('.html'));
+          for (const file of files) {
+            const filePath = `/games/${file}`;
+            if (knownPaths.has(filePath)) continue;
+            const id = `local-${file.replace(/\.html$/i, '').replace(/[^a-z0-9]+/gi, '-').toLowerCase()}`;
+            if (deletedSet.has(id) || mergedMap.has(id)) continue;
+            const cleanTitle = file
+              .replace(/\.html$/i, '')
+              .replace(/[_-]+/g, ' ')
+              .replace(/\s+/g, ' ')
+              .trim()
+              .replace(/\b\w/g, (c) => c.toUpperCase());
+            mergedMap.set(id, {
+              id,
+              title: cleanTitle,
+              category: 'Speaking',
+              cefrLevel: 'B1 Intermediate',
+              description: `Interactive English learning game: ${cleanTitle}`,
+              questionsCount: 50,
+              xpReward: 50,
+              filePath,
+              isCustom: true,
+              isPopular: false,
+            });
+          }
         }
+      } catch {
+        // Ignore fs read errors in serverless environments
       }
-    } catch {
-      // Ignore fs read errors in serverless environments
     }
 
     return NextResponse.json(
       {
         games: Array.from(mergedMap.values()),
-        deletedIds: cloudRegistry.deletedIds,
+        deletedIds: gamesAccess.canViewSharedEslGames ? cloudRegistry.deletedIds : [],
       },
       { headers: { 'Cache-Control': 'no-store, max-age=0' } }
     );
@@ -202,6 +328,12 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const sessionAcademyId = resolveSessionAcademyId(session);
+    const uploaderBlocked = await enforceHtmlGameUploaderEnabled(sessionAcademyId);
+    if (uploaderBlocked) {
+      return uploaderBlocked;
+    }
+
     const contentType = req.headers.get('content-type') || '';
 
     // A. Direct JSON Metadata Registration
@@ -218,7 +350,13 @@ export async function POST(req: NextRequest) {
       const { title, category, cefrLevel, description, questionsCount, xpReward, fileUrl } =
         validation.data;
 
-      const sessionAcademyId = resolveSessionAcademyId(session);
+      if (!isGameStorageUrlOwnedByAcademy(fileUrl, sessionAcademyId)) {
+        return NextResponse.json(
+          { error: 'Forbidden: cannot reference another center’s HTML game storage path.' },
+          { status: 403 }
+        );
+      }
+
       const gameId = `game-${Date.now()}`;
       const newGame: SyncedGameRecord = {
         id: gameId,
@@ -339,8 +477,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const sessionAcademyId = resolveSessionAcademyId(session);
-    const publicUrl = await uploadGameHtmlToStorage(buffer, file.name);
+    const publicUrl = await uploadGameHtmlToStorage(sessionAcademyId, buffer, file.name);
     const gameId = `game-${Date.now()}`;
 
     const newGame: SyncedGameRecord = {
@@ -412,8 +549,15 @@ export async function PUT(req: NextRequest) {
       );
     }
 
+    const sessionAcademyId = resolveSessionAcademyId(session);
+    const uploaderBlocked = await enforceHtmlGameUploaderEnabled(sessionAcademyId);
+    if (uploaderBlocked) {
+      return uploaderBlocked;
+    }
+
     const contentType = req.headers.get('content-type') || '';
     let payloadBody: Record<string, any> = {};
+    let pendingUpload: { buffer: Buffer; fileName: string } | null = null;
 
     if (contentType.includes('multipart/form-data')) {
       const contentLengthHeader = req.headers.get('content-length');
@@ -448,7 +592,8 @@ export async function PUT(req: NextRequest) {
         if (!contentCheck.valid) {
           return NextResponse.json({ error: contentCheck.error }, { status: 400 });
         }
-        resolvedFileUrl = await uploadGameHtmlToStorage(buffer, file.name);
+        pendingUpload = { buffer, fileName: file.name };
+        resolvedFileUrl = '/games/pending-upload.html';
       }
 
       payloadBody = {
@@ -473,17 +618,55 @@ export async function PUT(req: NextRequest) {
       );
     }
 
-    const sessionAcademyId = resolveSessionAcademyId(session);
-    const { id, title, category, cefrLevel, description, questionsCount, xpReward, fileUrl } =
+    const { id, title, category, cefrLevel, description, questionsCount, xpReward } =
       validation.data;
+    let fileUrl = validation.data.fileUrl;
 
-    // Prevent cross-academy overwrite of another academy's custom game
+    if (!pendingUpload && !isGameStorageUrlOwnedByAcademy(fileUrl, sessionAcademyId)) {
+      return NextResponse.json(
+        { error: 'Forbidden: cannot reference another center’s HTML game storage path.' },
+        { status: 403 }
+      );
+    }
+
+    // Prevent cross-academy overwrite of another academy's custom game in both cloud registry and DB
     const existingRegistry = await getCloudGamesRegistry();
     const existingCloud = existingRegistry.games.find((g) => g.id === id!);
     if (existingCloud && !isSameAcademy(existingCloud.academyId, sessionAcademyId)) {
       return NextResponse.json(
         { error: 'Forbidden: cross-academy access denied' },
         { status: 403 }
+      );
+    }
+
+    const { data: existingDb, error: dbLookupErr } = await supabaseServer
+      .from('games')
+      .select('id, academy_id, file_url')
+      .eq('id', id!)
+      .maybeSingle();
+
+    const legacySchema = isMissingAcademyIdColumn(dbLookupErr);
+    if (legacySchema) {
+      if (sessionAcademyId !== DEFAULT_ACADEMY_ID) {
+        return NextResponse.json(
+          { error: 'Forbidden: cross-academy access denied' },
+          { status: 403 }
+        );
+      }
+    } else if (existingDb) {
+      if (!isSameAcademy((existingDb as { academy_id?: string | null }).academy_id, sessionAcademyId)) {
+        return NextResponse.json(
+          { error: 'Forbidden: cross-academy access denied' },
+          { status: 403 }
+        );
+      }
+    }
+
+    if (pendingUpload) {
+      fileUrl = await uploadGameHtmlToStorage(
+        sessionAcademyId,
+        pendingUpload.buffer,
+        pendingUpload.fileName
       );
     }
 
@@ -537,6 +720,19 @@ export async function PUT(req: NextRequest) {
         ]);
     }
 
+    // If the file URL was replaced, remove old cloud asset ONLY when strictly owned by this academy
+    const prevUrls = new Set<string>();
+    if (existingCloud?.filePath && existingCloud.filePath !== fileUrl) {
+      prevUrls.add(existingCloud.filePath);
+    }
+    const dbPrevUrl = (existingDb as { file_url?: string | null } | null)?.file_url;
+    if (dbPrevUrl && dbPrevUrl !== fileUrl) {
+      prevUrls.add(dbPrevUrl);
+    }
+    for (const oldUrl of prevUrls) {
+      await removeOwnedGameAsset(sessionAcademyId, oldUrl);
+    }
+
     return NextResponse.json({
       success: true,
       game: updatedGame,
@@ -560,6 +756,12 @@ export async function DELETE(req: NextRequest) {
       );
     }
 
+    const sessionAcademyId = resolveSessionAcademyId(session);
+    const uploaderBlocked = await enforceHtmlGameUploaderEnabled(sessionAcademyId);
+    if (uploaderBlocked) {
+      return uploaderBlocked;
+    }
+
     const { searchParams } = new URL(req.url);
     const id = searchParams.get('id')?.trim();
 
@@ -567,7 +769,6 @@ export async function DELETE(req: NextRequest) {
       return NextResponse.json({ error: 'Valid Game ID required' }, { status: 400 });
     }
 
-    const sessionAcademyId = resolveSessionAcademyId(session);
     const existingRegistry = await getCloudGamesRegistry();
     const existingCloud = existingRegistry.games.find((g) => g.id === id);
     if (existingCloud && !isSameAcademy(existingCloud.academyId, sessionAcademyId)) {
@@ -579,7 +780,7 @@ export async function DELETE(req: NextRequest) {
 
     const { data: existingDb, error: dbLookupErr } = await supabaseServer
       .from('games')
-      .select('id, academy_id')
+      .select('id, academy_id, file_url')
       .eq('id', id)
       .maybeSingle();
 
@@ -599,6 +800,15 @@ export async function DELETE(req: NextRequest) {
       }
     } else {
       await supabaseServer.from('games').delete().eq('id', id).eq('academy_id', sessionAcademyId);
+    }
+
+    // Clean up deleted cloud storage assets ONLY when strictly owned by this academy
+    const ownedUrls = new Set<string>();
+    if (existingCloud?.filePath) ownedUrls.add(existingCloud.filePath);
+    const dbFileUrl = (existingDb as { file_url?: string | null } | null)?.file_url;
+    if (dbFileUrl) ownedUrls.add(dbFileUrl);
+    for (const assetUrl of ownedUrls) {
+      await removeOwnedGameAsset(sessionAcademyId, assetUrl);
     }
 
     return NextResponse.json({

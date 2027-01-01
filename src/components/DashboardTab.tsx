@@ -258,7 +258,11 @@ export default function DashboardTab() {
 
   const canOpenSpeaking =
     FEATURE_FLAGS.SPEAKING_LAB_ENABLED && brand.features.aiSpeakingCoach;
-  const canOpenGames = brand.features.gamesLibrary;
+  const canViewSharedEslGames =
+    brand.academyCategory !== 'general' && brand.features.gamesLibrary;
+  const canUploadHtmlGames = brand.features.htmlGameUploader;
+  const hasGamesArcade = canViewSharedEslGames || canUploadHtmlGames;
+  const canOpenGames = hasGamesArcade;
   const canOpenOnlineClasses =
     FEATURE_FLAGS.ONLINE_CLASSES_ENABLED && brand.features.onlineClasses;
   const canViewSharedEnglishPdfs =
@@ -971,7 +975,7 @@ export default function DashboardTab() {
   // Today's Progress ring strictly reflects today's genuine effort only
   const activeGoalValues = [
     speakingGoalPct,
-    todayGamesGoalPct,
+    ...(hasGamesArcade ? [todayGamesGoalPct] : []),
     ...(displayedHomeworks.length > 0 ? [homeworkGoalPct] : []),
   ];
   const todayProgressPct =
@@ -999,13 +1003,14 @@ export default function DashboardTab() {
   }, [todayProgressPct, displayLevel, displayStreak, dailyGoals.speakingMinutes]);
 
   const recommendedGame = useMemo(() => {
+    if (!canViewSharedEslGames) return null;
     const levelPrefix = (displayCefr || '').trim().slice(0, 2).toUpperCase();
     return (
       GAMES_CATALOG.find(
         (g) => levelPrefix && g.cefrLevel.toUpperCase().startsWith(levelPrefix)
       ) || GAMES_CATALOG[0]
     );
-  }, [displayCefr]);
+  }, [canViewSharedEslGames, displayCefr]);
 
   const recommendedMaterial = useMemo(() => {
     if (!hasStudyLibrary) return null;
@@ -1047,7 +1052,7 @@ export default function DashboardTab() {
     if (canOpenGames) {
       items.push({
         id: 'qa-games',
-        label: '200+ Games',
+        label: canViewSharedEslGames ? '200+ Games' : 'Games Arcade',
         tone: 'peach',
         icon: <Gamepad2 className="h-4 w-4" />,
         onClick: () => setActiveTab('games'),
@@ -1099,7 +1104,7 @@ export default function DashboardTab() {
     }
 
     return items.slice(0, 4);
-  }, [canOpenSpeaking, canOpenGames, canOpenOnlineClasses, hasStudyLibrary, brand.features.recordedLectures, setActiveTab]);
+  }, [canOpenSpeaking, canOpenGames, canViewSharedEslGames, canOpenOnlineClasses, hasStudyLibrary, brand.features.recordedLectures, setActiveTab]);
 
   const upcomingTimelineItems: CalmlyUpcomingItem[] = useMemo(() => {
     const items: CalmlyUpcomingItem[] = [];
@@ -1450,7 +1455,9 @@ export default function DashboardTab() {
               canOpenSpeaking
                 ? 'Start Speaking Lab'
                 : canOpenGames
-                  ? 'Open 200+ Games'
+                  ? canViewSharedEslGames
+                    ? 'Open 200+ Games'
+                    : 'Open Games Arcade'
                   : hasStudyLibrary
                     ? 'Open Study Library'
                     : 'View Leaderboard'
@@ -1482,7 +1489,7 @@ export default function DashboardTab() {
               </button>
             </div>
 
-            <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+            <div className={`grid grid-cols-2 gap-3 ${hasGamesArcade ? 'xl:grid-cols-4' : 'xl:grid-cols-3'}`}>
               <CalmlyGoalCard
                 tone="sage"
                 icon={<Mic className="h-4 w-4" />}
@@ -1494,17 +1501,19 @@ export default function DashboardTab() {
                   setActiveTab(canOpenSpeaking ? 'speaking' : fallbackStudyTab)
                 }
               />
-              <CalmlyGoalCard
-                tone="sky"
-                icon={<Gamepad2 className="h-4 w-4" />}
-                value={`${todayGamesCount} / ${dailyGoals.gamesTarget}`}
-                label="Games Today"
-                subLabel={`${gamesPlayedCount} / 200+ total`}
-                percentage={todayGamesGoalPct}
-                onClick={() =>
-                  setActiveTab(canOpenGames ? 'games' : fallbackStudyTab)
-                }
-              />
+              {hasGamesArcade && (
+                <CalmlyGoalCard
+                  tone="sky"
+                  icon={<Gamepad2 className="h-4 w-4" />}
+                  value={`${todayGamesCount} / ${dailyGoals.gamesTarget}`}
+                  label="Games Today"
+                  subLabel={canViewSharedEslGames ? `${gamesPlayedCount} / 200+ total` : `${gamesPlayedCount} played`}
+                  percentage={todayGamesGoalPct}
+                  onClick={() =>
+                    setActiveTab(canOpenGames ? 'games' : fallbackStudyTab)
+                  }
+                />
+              )}
               <CalmlyGoalCard
                 tone="peach"
                 icon={<CalendarCheck className="h-4 w-4" />}
@@ -1593,6 +1602,16 @@ export default function DashboardTab() {
                   imageAlt={recommendedGame.title}
                   actionKind="arrow"
                   badge={recommendedGame.category}
+                  onClick={() => setActiveTab('games')}
+                />
+              ) : canOpenGames ? (
+                <CalmlyRecommendedCard
+                  title="Games Arcade"
+                  subtitle="Play interactive activities from your center"
+                  imageSrc="/student-dashboard/rec-practice-games.jpg"
+                  imageAlt="Games Arcade"
+                  actionKind="arrow"
+                  badge="Arcade"
                   onClick={() => setActiveTab('games')}
                 />
               ) : (
