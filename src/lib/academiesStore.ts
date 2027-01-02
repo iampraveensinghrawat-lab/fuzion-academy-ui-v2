@@ -406,6 +406,22 @@ async function readFallbackAcademies(): Promise<AcademyRecord[]> {
   return seeded;
 }
 
+const ACADEMIES_CACHE_TTL_MS = 30_000;
+
+interface AcademiesCacheEntry {
+  academies: AcademyRecord[];
+  storageMode: 'postgres' | 'private-storage';
+  expiresAt: number;
+}
+
+const globalForAcademiesCache = globalThis as unknown as {
+  __fuzionAcademiesCache?: AcademiesCacheEntry | null;
+};
+
+export function invalidateAcademiesCache(): void {
+  globalForAcademiesCache.__fuzionAcademiesCache = null;
+}
+
 export async function listAcademies(options?: {
   includeDeleted?: boolean;
 }): Promise<{
@@ -413,6 +429,16 @@ export async function listAcademies(options?: {
   storageMode: 'postgres' | 'private-storage';
 }> {
   const includeDeleted = Boolean(options?.includeDeleted);
+  const cached = globalForAcademiesCache.__fuzionAcademiesCache;
+  if (cached && cached.expiresAt > Date.now()) {
+    return {
+      academies: includeDeleted
+        ? cached.academies
+        : cached.academies.filter((a) => !a.deletedAt),
+      storageMode: cached.storageMode,
+    };
+  }
+
   if (isSupabaseServerConfigured) {
     const { data, error } = await supabaseServer
       .from('academies')
@@ -420,10 +446,15 @@ export async function listAcademies(options?: {
       .order('created_at', { ascending: true });
 
     if (!error && Array.isArray(data)) {
-      if (data.length === 0) {
-        return { academies: [getSeedFuzionAcademy()], storageMode: 'postgres' };
-      }
-      const mapped = (data as AcademyDbRow[]).map(mapDbRowToRecord);
+      const mapped =
+        data.length === 0
+          ? [getSeedFuzionAcademy()]
+          : (data as AcademyDbRow[]).map(mapDbRowToRecord);
+      globalForAcademiesCache.__fuzionAcademiesCache = {
+        academies: mapped,
+        storageMode: 'postgres',
+        expiresAt: Date.now() + ACADEMIES_CACHE_TTL_MS,
+      };
       return {
         academies: includeDeleted ? mapped : mapped.filter((a) => !a.deletedAt),
         storageMode: 'postgres',
@@ -436,6 +467,11 @@ export async function listAcademies(options?: {
   }
 
   const fallback = await readFallbackAcademies();
+  globalForAcademiesCache.__fuzionAcademiesCache = {
+    academies: fallback,
+    storageMode: 'private-storage',
+    expiresAt: Date.now() + ACADEMIES_CACHE_TTL_MS,
+  };
   return {
     academies: includeDeleted ? fallback : fallback.filter((a) => !a.deletedAt),
     storageMode: 'private-storage',
@@ -608,6 +644,7 @@ export async function createAcademy(
     }
 
     if (!error && data) {
+      invalidateAcademiesCache();
       return {
         ok: true,
         academy: mapDbRowToRecord(data as AcademyDbRow),
@@ -637,6 +674,7 @@ export async function createAcademy(
     return { ok: false, status: 500, error: writeRes.error || 'Failed to save academy record.' };
   }
 
+  invalidateAcademiesCache();
   return { ok: true, academy: candidate, storageMode: 'private-storage' };
 }
 
@@ -786,6 +824,7 @@ export async function updateAcademy(
     }
 
     if (!error && data) {
+      invalidateAcademiesCache();
       return {
         ok: true,
         academy: mapDbRowToRecord(data as AcademyDbRow),
@@ -804,6 +843,7 @@ export async function updateAcademy(
     return { ok: false, status: 500, error: writeRes.error || 'Failed to update academy record.' };
   }
 
+  invalidateAcademiesCache();
   return { ok: true, academy: updated, storageMode: 'private-storage' };
 }
 
@@ -835,7 +875,10 @@ export async function softDeleteAcademy(
       .from('academies')
       .update({ deleted_at: now, status: 'paused' })
       .eq('id', cleanId);
-    if (!error) return { ok: true, academy: updated };
+    if (!error) {
+      invalidateAcademiesCache();
+      return { ok: true, academy: updated };
+    }
     if (error && !isMissingTableError(error)) {
       return { ok: false, status: 500, error: error.message };
     }
@@ -843,6 +886,7 @@ export async function softDeleteAcademy(
 
   const next = academies.map((a) => (a.id === cleanId ? updated : a));
   await writePrivateJson(PRIVATE_STORAGE_PATH, next);
+  invalidateAcademiesCache();
   return { ok: true, academy: updated };
 }
 
@@ -873,10 +917,12 @@ export async function permanentlyDeleteAcademy(
     if (error) {
       return { ok: false, status: 500, error: error.message };
     }
+    invalidateAcademiesCache();
     return { ok: true, slug: target.slug };
   }
 
   const next = academies.filter((a) => a.id !== cleanId);
   await writePrivateJson(PRIVATE_STORAGE_PATH, next);
+  invalidateAcademiesCache();
   return { ok: true, slug: target.slug };
 }

@@ -759,11 +759,59 @@ function mapFeatureFlagsRow(row: Record<string, unknown>): PlanFeatureDefaults {
   };
 }
 
+const FEATURE_FLAGS_CACHE_TTL_MS = 30_000;
+
+const globalForFeatureFlagsCache = globalThis as unknown as {
+  __fuzionFeatureFlagsCache?: Map<string, { value: PlanFeatureDefaults; expiresAt: number }>;
+  __fuzionFeatureFlagsJsonCache?: {
+    data: Record<string, Partial<PlanFeatureDefaults>> | null;
+    expiresAt: number;
+  } | null;
+};
+
+function getFeatureFlagsCache(): Map<string, { value: PlanFeatureDefaults; expiresAt: number }> {
+  if (!globalForFeatureFlagsCache.__fuzionFeatureFlagsCache) {
+    globalForFeatureFlagsCache.__fuzionFeatureFlagsCache = new Map();
+  }
+  return globalForFeatureFlagsCache.__fuzionFeatureFlagsCache;
+}
+
+function invalidateFeatureFlagsCache(academyId?: string): void {
+  if (academyId) {
+    getFeatureFlagsCache().delete(academyId);
+  } else {
+    getFeatureFlagsCache().clear();
+  }
+  globalForFeatureFlagsCache.__fuzionFeatureFlagsJsonCache = null;
+}
+
+async function readFeatureFlagsJsonCached(): Promise<Record<string, Partial<PlanFeatureDefaults>> | null> {
+  const cached = globalForFeatureFlagsCache.__fuzionFeatureFlagsJsonCache;
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.data;
+  }
+  const res = await readPrivateJson<Record<string, Partial<PlanFeatureDefaults>>>(
+    FEATURE_FLAGS_JSON_PATH
+  );
+  const data = res.ok && res.data && typeof res.data === 'object' ? res.data : null;
+  globalForFeatureFlagsCache.__fuzionFeatureFlagsJsonCache = {
+    data,
+    expiresAt: Date.now() + FEATURE_FLAGS_CACHE_TTL_MS,
+  };
+  return data;
+}
+
 export async function getAcademyFeatureFlags(
   academyId: string
 ): Promise<PlanFeatureDefaults> {
   const cleanId = academyId.trim();
   if (!cleanId) return { ...DEFAULT_FEATURES };
+
+  const cache = getFeatureFlagsCache();
+  const cached = cache.get(cleanId);
+  if (cached && cached.expiresAt > Date.now()) {
+    return { ...cached.value };
+  }
 
   if (isSupabaseServerConfigured) {
     const { data, error } = await supabaseServer
@@ -779,10 +827,8 @@ export async function getAcademyFeatureFlags(
       const missingPdfUploader = !('pdf_uploader_enabled' in row);
       const missingHtmlGameUploader = !('html_game_uploader_enabled' in row);
       if (missingSharedPdf || missingPdfUploader || missingHtmlGameUploader) {
-        const res = await readPrivateJson<Record<string, Partial<PlanFeatureDefaults>>>(
-          FEATURE_FLAGS_JSON_PATH
-        );
-        const fallback = res.ok && res.data ? res.data[cleanId] : undefined;
+        const jsonMap = await readFeatureFlagsJsonCached();
+        const fallback = jsonMap ? jsonMap[cleanId] : undefined;
         if (missingSharedPdf && typeof fallback?.shared_pdf_library_enabled === 'boolean') {
           mapped.shared_pdf_library_enabled = fallback.shared_pdf_library_enabled;
         }
@@ -796,7 +842,8 @@ export async function getAcademyFeatureFlags(
           mapped.html_game_uploader_enabled = fallback.html_game_uploader_enabled;
         }
       }
-      return mapped;
+      cache.set(cleanId, { value: mapped, expiresAt: Date.now() + FEATURE_FLAGS_CACHE_TTL_MS });
+      return { ...mapped };
     }
 
     if (!error && !data) {
@@ -806,12 +853,14 @@ export async function getAcademyFeatureFlags(
         .eq('id', cleanId)
         .maybeSingle();
       if (acad) {
-        return {
+        const derived: PlanFeatureDefaults = {
           ...DEFAULT_FEATURES,
           games_library_enabled: acad.games_library_enabled !== false,
           whatsapp_alerts_enabled: acad.whatsapp_alerts_enabled !== false,
           recorded_lectures_enabled: acad.plan !== 'starter',
         };
+        cache.set(cleanId, { value: derived, expiresAt: Date.now() + FEATURE_FLAGS_CACHE_TTL_MS });
+        return { ...derived };
       }
     }
 
@@ -820,13 +869,15 @@ export async function getAcademyFeatureFlags(
     }
   }
 
-  const res = await readPrivateJson<Record<string, Partial<PlanFeatureDefaults>>>(
-    FEATURE_FLAGS_JSON_PATH
-  );
-  if (res.ok && res.data && res.data[cleanId]) {
-    return { ...DEFAULT_FEATURES, ...res.data[cleanId] };
+  const jsonMap = await readFeatureFlagsJsonCached();
+  if (jsonMap && jsonMap[cleanId]) {
+    const merged: PlanFeatureDefaults = { ...DEFAULT_FEATURES, ...jsonMap[cleanId] };
+    cache.set(cleanId, { value: merged, expiresAt: Date.now() + FEATURE_FLAGS_CACHE_TTL_MS });
+    return { ...merged };
   }
-  return { ...DEFAULT_FEATURES };
+  const fallbackDefault = { ...DEFAULT_FEATURES };
+  cache.set(cleanId, { value: fallbackDefault, expiresAt: Date.now() + FEATURE_FLAGS_CACHE_TTL_MS });
+  return { ...fallbackDefault };
 }
 
 export async function upsertAcademyFeatureFlags(
@@ -942,7 +993,10 @@ export async function upsertAcademyFeatureFlags(
       })
       .eq('id', cleanId);
 
-    if (!lastError) return next;
+    if (!lastError) {
+      invalidateFeatureFlagsCache(cleanId);
+      return next;
+    }
     if (!isMissingColumnError && !isMissingRelation(lastError)) {
       console.error('[saasPlatformStore] upsertAcademyFeatureFlags error:', lastError.message);
     }
@@ -954,5 +1008,6 @@ export async function upsertAcademyFeatureFlags(
   const map = res.ok && res.data && typeof res.data === 'object' ? res.data : {};
   map[cleanId] = next;
   await writePrivateJson(FEATURE_FLAGS_JSON_PATH, map).catch(() => {});
+  invalidateFeatureFlagsCache(cleanId);
   return next;
 }

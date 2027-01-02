@@ -19,7 +19,7 @@ export async function GET(
     const features = await getAcademyFeatureFlags(academy.id);
     return NextResponse.json(
       { academy: sanitizePublicAcademy(academy), features },
-      { headers: { 'Cache-Control': 'no-store, max-age=0' } }
+      { headers: { 'Cache-Control': 'public, s-maxage=30, stale-while-revalidate=60' } }
     );
   } catch (err) {
     return safeErrorResponse(err, 'Failed to load coaching center');

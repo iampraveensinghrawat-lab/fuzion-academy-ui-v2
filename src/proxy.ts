@@ -170,9 +170,9 @@ const globalForEdgeSession = globalThis as unknown as {
   __fuzionEdgeAcademyCache?: Map<string, { value: EdgeAcademyAccessResult; expiresAt: number }>;
 };
 
-const EDGE_VERIFY_CACHE_TTL_MS = 10_000;
+const EDGE_VERIFY_CACHE_TTL_MS = 45_000;
 const EDGE_VERIFY_CACHE_MAX = 1000;
-const EDGE_ACADEMY_CACHE_TTL_MS = 5_000;
+const EDGE_ACADEMY_CACHE_TTL_MS = 30_000;
 const EDGE_ACADEMY_CACHE_MAX = 500;
 const EDGE_MS_PER_DAY = 86_400_000;
 
@@ -276,20 +276,37 @@ async function fetchAcademyAccessEdge(lookup: {
     ? `id=eq.${encodeURIComponent(cleanId)}`
     : `slug=eq.${encodeURIComponent(cleanSlug)}`;
 
-  const acadRes = await fetchSupabaseEdgeJson<
-    Array<{
-      id?: string;
-      slug?: string;
-      name?: string;
-      status?: string | null;
-      deleted_at?: string | null;
-      subscription_ends_at?: string | null;
-      grace_period_days?: number | null;
-    }>
-  >(
-    `${supabaseUrl}/rest/v1/academies?${filter}&select=id,slug,name,status,deleted_at,subscription_ends_at,grace_period_days&limit=1`,
-    serviceRoleKey
-  );
+  type EdgeAcademyRow = {
+    id?: string;
+    slug?: string;
+    name?: string;
+    status?: string | null;
+    deleted_at?: string | null;
+    subscription_ends_at?: string | null;
+    grace_period_days?: number | null;
+  };
+
+  let acadRes: { ok: true; data: EdgeAcademyRow[] } | { ok: false };
+  let flagsRes: { ok: true; data: Array<Record<string, unknown>> } | { ok: false };
+
+  if (cleanId) {
+    [acadRes, flagsRes] = await Promise.all([
+      fetchSupabaseEdgeJson<EdgeAcademyRow[]>(
+        `${supabaseUrl}/rest/v1/academies?${filter}&select=id,slug,name,status,deleted_at,subscription_ends_at,grace_period_days&limit=1`,
+        serviceRoleKey
+      ),
+      fetchSupabaseEdgeJson<Array<Record<string, unknown>>>(
+        `${supabaseUrl}/rest/v1/academy_feature_flags?academy_id=eq.${encodeURIComponent(cleanId)}&select=*&limit=1`,
+        serviceRoleKey
+      ),
+    ]);
+  } else {
+    acadRes = await fetchSupabaseEdgeJson<EdgeAcademyRow[]>(
+      `${supabaseUrl}/rest/v1/academies?${filter}&select=id,slug,name,status,deleted_at,subscription_ends_at,grace_period_days&limit=1`,
+      serviceRoleKey
+    );
+    flagsRes = { ok: false };
+  }
 
   if (!acadRes.ok) {
     return { status: 'error' };
@@ -306,29 +323,14 @@ async function fetchAcademyAccessEdge(lookup: {
   const resolvedId = String(academyRow.id);
   const resolvedSlug = String(academyRow.slug || cleanSlug || '');
 
+  if (!cleanId) {
+    flagsRes = await fetchSupabaseEdgeJson<Array<Record<string, unknown>>>(
+      `${supabaseUrl}/rest/v1/academy_feature_flags?academy_id=eq.${encodeURIComponent(resolvedId)}&select=*&limit=1`,
+      serviceRoleKey
+    );
+  }
+
   let features: EdgeAcademyFeatures | undefined;
-  let flagsRes = await fetchSupabaseEdgeJson<Array<Record<string, unknown>>>(
-    `${supabaseUrl}/rest/v1/academy_feature_flags?academy_id=eq.${encodeURIComponent(resolvedId)}&select=portal_access_enabled,ai_speaking_coach_enabled,games_library_enabled,parent_portal_enabled,online_classes_enabled,admissions_test_enabled,whatsapp_alerts_enabled,ai_crm_enabled,fee_collection_enabled,recorded_lectures_enabled,shared_pdf_library_enabled,pdf_uploader_enabled,html_game_uploader_enabled&limit=1`,
-    serviceRoleKey
-  );
-  if (!flagsRes.ok) {
-    flagsRes = await fetchSupabaseEdgeJson<Array<Record<string, unknown>>>(
-      `${supabaseUrl}/rest/v1/academy_feature_flags?academy_id=eq.${encodeURIComponent(resolvedId)}&select=portal_access_enabled,ai_speaking_coach_enabled,games_library_enabled,parent_portal_enabled,online_classes_enabled,admissions_test_enabled,whatsapp_alerts_enabled,ai_crm_enabled,fee_collection_enabled,recorded_lectures_enabled,shared_pdf_library_enabled,pdf_uploader_enabled&limit=1`,
-      serviceRoleKey
-    );
-  }
-  if (!flagsRes.ok) {
-    flagsRes = await fetchSupabaseEdgeJson<Array<Record<string, unknown>>>(
-      `${supabaseUrl}/rest/v1/academy_feature_flags?academy_id=eq.${encodeURIComponent(resolvedId)}&select=portal_access_enabled,ai_speaking_coach_enabled,games_library_enabled,parent_portal_enabled,online_classes_enabled,admissions_test_enabled,whatsapp_alerts_enabled,ai_crm_enabled,fee_collection_enabled,recorded_lectures_enabled,shared_pdf_library_enabled&limit=1`,
-      serviceRoleKey
-    );
-  }
-  if (!flagsRes.ok) {
-    flagsRes = await fetchSupabaseEdgeJson<Array<Record<string, unknown>>>(
-      `${supabaseUrl}/rest/v1/academy_feature_flags?academy_id=eq.${encodeURIComponent(resolvedId)}&select=portal_access_enabled,ai_speaking_coach_enabled,games_library_enabled,parent_portal_enabled,online_classes_enabled,admissions_test_enabled,whatsapp_alerts_enabled,ai_crm_enabled,fee_collection_enabled,recorded_lectures_enabled&limit=1`,
-      serviceRoleKey
-    );
-  }
 
   if (flagsRes.ok && Array.isArray(flagsRes.data) && flagsRes.data.length > 0) {
     const flagRow = flagsRes.data[0];
@@ -1103,7 +1105,8 @@ export async function proxy(req: NextRequest) {
           let disabledService: string | null = null;
           if (
             (pathname.startsWith('/api/games') || pathname.startsWith('/api/game-runner')) &&
-            access.features.games_library_enabled === false
+            access.features.games_library_enabled === false &&
+            access.features.html_game_uploader_enabled !== true
           ) {
             disabledService = 'games_library';
           } else if (
@@ -1188,24 +1191,29 @@ export async function proxy(req: NextRequest) {
 
   const clientIp = getClientIp(req);
   const tierCfg = RATE_LIMIT_CONFIG[tier];
-  const windowSec = Math.max(1, Math.ceil(tierCfg.windowMs / 1000));
-  const sharedResult = await checkSharedRateLimit(`ip:${tier}:${clientIp}`, tierCfg.max, windowSec);
+  const shouldUseSharedRateLimit =
+    tier === 'auth' || (methodUpper !== 'GET' && !hasAppSessionCookie);
 
-  if (sharedResult.ok) {
-    if (!sharedResult.allowed) {
-      return createRateLimitResponse(
-        `Too many requests to ${tier} endpoints. Please wait ${sharedResult.retryAfterSeconds}s before retrying.`,
-        tierCfg.max,
-        0,
-        sharedResult.retryAfterSeconds,
-        sharedResult.retryAfterSeconds
-      );
+  if (shouldUseSharedRateLimit) {
+    const windowSec = Math.max(1, Math.ceil(tierCfg.windowMs / 1000));
+    const sharedResult = await checkSharedRateLimit(`ip:${tier}:${clientIp}`, tierCfg.max, windowSec);
+
+    if (sharedResult.ok) {
+      if (!sharedResult.allowed) {
+        return createRateLimitResponse(
+          `Too many requests to ${tier} endpoints. Please wait ${sharedResult.retryAfterSeconds}s before retrying.`,
+          tierCfg.max,
+          0,
+          sharedResult.retryAfterSeconds,
+          sharedResult.retryAfterSeconds
+        );
+      }
+      const res = NextResponse.next();
+      res.headers.set('X-RateLimit-Limit', String(tierCfg.max));
+      res.headers.set('X-RateLimit-Remaining', String(Math.max(0, tierCfg.max - sharedResult.currentHits)));
+      res.headers.set('X-RateLimit-Reset', String(sharedResult.retryAfterSeconds));
+      return res;
     }
-    const res = NextResponse.next();
-    res.headers.set('X-RateLimit-Limit', String(tierCfg.max));
-    res.headers.set('X-RateLimit-Remaining', String(Math.max(0, tierCfg.max - sharedResult.currentHits)));
-    res.headers.set('X-RateLimit-Reset', String(sharedResult.retryAfterSeconds));
-    return res;
   }
 
   const result = checkIpRateLimit(clientIp, tier);
