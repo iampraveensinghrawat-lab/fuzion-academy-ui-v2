@@ -99,7 +99,7 @@ export interface SpeakingAssessmentRecord {
 
 export interface AppState {
   currentRole: UserRole;
-  activeTab: 'dashboard' | 'games' | 'speaking' | 'leaderboard' | 'profile' | 'materials' | 'faculty' | 'online-classes' | 'recorded-classes';
+  activeTab: 'dashboard' | 'games' | 'speaking' | 'leaderboard' | 'profile' | 'materials' | 'faculty' | 'online-classes' | 'recorded-classes' | 'activities';
   theme: 'light' | 'dark';
   toggleTheme: () => void;
   setTheme: (theme: 'light' | 'dark') => void;

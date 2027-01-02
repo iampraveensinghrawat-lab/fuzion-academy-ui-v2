@@ -53,6 +53,13 @@ const StudentRecordedClassesTab = dynamic(
     loading: () => <TabLoadingSkeleton />,
   }
 );
+const ActivitiesAndGalleryTab = dynamic(
+  () => import('@/components/activities/ActivitiesAndGalleryTab'),
+  {
+    ssr: false,
+    loading: () => <TabLoadingSkeleton />,
+  }
+);
 const GameModal = dynamic(() => import('@/components/GameModal'), { ssr: false });
 const CertificateModal = dynamic(() => import('@/components/CertificateModal'), { ssr: false });
 
@@ -132,7 +139,8 @@ export default function StudentDashboardPage() {
       <FernlyShell>
         {(activeTab === 'dashboard' ||
           (!FEATURE_FLAGS.SPEAKING_LAB_ENABLED && activeTab === 'speaking') ||
-          (!brand.features.recordedLectures && activeTab === 'recorded-classes')) && (
+          (!brand.features.recordedLectures && activeTab === 'recorded-classes') ||
+          (!brand.features.activityPlanner && activeTab === 'activities')) && (
           <DashboardTab />
         )}
         {activeTab === 'games' && <GamesHubTab />}
@@ -146,6 +154,12 @@ export default function StudentDashboardPage() {
         )}
         {brand.features.recordedLectures && activeTab === 'recorded-classes' && (
           <StudentRecordedClassesTab />
+        )}
+        {brand.features.activityPlanner && activeTab === 'activities' && (
+          <ActivitiesAndGalleryTab
+            role="student"
+            studentBatch={currentUser?.batch}
+          />
         )}
         {activeTab === 'profile' && <ProfileCertificatesTab />}
       </FernlyShell>

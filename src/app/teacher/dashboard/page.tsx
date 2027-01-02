@@ -26,6 +26,7 @@ import {
   ClipboardCheck,
   Video,
   PlayCircle,
+  CalendarDays,
   Copy,
   Check,
 } from 'lucide-react';
@@ -76,8 +77,15 @@ const StaffRecordedLecturesTab = dynamic(
     loading: () => <TabLoadingSkeleton />,
   }
 );
+const ActivitiesAndGalleryTab = dynamic(
+  () => import('@/components/activities/ActivitiesAndGalleryTab'),
+  {
+    ssr: false,
+    loading: () => <TabLoadingSkeleton />,
+  }
+);
 
-type TeacherSection = 'overview' | 'faculty' | 'online-classes' | 'recorded-lectures' | 'games' | 'materials' | 'leaderboard';
+type TeacherSection = 'overview' | 'faculty' | 'online-classes' | 'recorded-lectures' | 'activities' | 'games' | 'materials' | 'leaderboard';
 
 interface BatchSummary {
   id: string;
@@ -443,6 +451,9 @@ export default function TeacherDashboardPage() {
       : []),
     ...(brand.features.recordedLectures
       ? [{ id: 'recorded-lectures', label: 'Recorded Lectures', icon: PlayCircle }]
+      : []),
+    ...(brand.features.activityPlanner
+      ? [{ id: 'activities', label: 'Activities & Gallery', icon: CalendarDays }]
       : []),
     ...(hasGamesArcade
       ? [
@@ -941,6 +952,9 @@ export default function TeacherDashboardPage() {
           )}
           {brand.features.recordedLectures && activeSection === 'recorded-lectures' && (
             <StaffRecordedLecturesTab batches={batches} />
+          )}
+          {brand.features.activityPlanner && activeSection === 'activities' && (
+            <ActivitiesAndGalleryTab role="teacher" />
           )}
           {hasGamesArcade && activeSection === 'games' && <GamesHubTab />}
           {hasStudyLibrary && activeSection === 'materials' && <MaterialsTab />}

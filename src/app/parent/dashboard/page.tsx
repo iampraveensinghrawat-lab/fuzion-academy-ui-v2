@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import {
   getAcademyCodePrefixFromName,
@@ -53,7 +54,13 @@ import {
   MessageCircle,
   FileText,
   ExternalLink,
+  CalendarDays,
 } from 'lucide-react';
+
+const ActivitiesAndGalleryTab = dynamic(
+  () => import('@/components/activities/ActivitiesAndGalleryTab'),
+  { ssr: false }
+);
 
 function formatDuration(totalSeconds: number): string {
   const s = Math.max(0, Math.round(totalSeconds || 0));
@@ -65,7 +72,7 @@ function formatDuration(totalSeconds: number): string {
   return `${hrs}h ${mins}m`;
 }
 
-type ParentSection = 'overview' | 'homework' | 'fees' | 'certificates' | 'children';
+type ParentSection = 'overview' | 'homework' | 'activities' | 'fees' | 'certificates' | 'children';
 
 interface LinkedChildProfile {
   id: string;
@@ -147,6 +154,31 @@ export default function ParentDashboardPage() {
   const [linkMessage, setLinkMessage] = useState<{ text: string; success: boolean } | null>(null);
   const [isLinking, setIsLinking] = useState(false);
   const linkedCodesKey = linkedCodes.join(',');
+
+  const [upcomingActivities, setUpcomingActivities] = useState<
+    Array<{ id: string; title: string; eventDate: string; activityType: string; targetBatch: string; venue?: string | null }>
+  >([]);
+
+  useEffect(() => {
+    if (!brand.features.activityPlanner || !currentUser || currentUser.role !== 'parent') {
+      setUpcomingActivities([]);
+      return;
+    }
+    let active = true;
+    fetch(`/api/activities?t=${Date.now()}`, { cache: 'no-store', credentials: 'include' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!active || !Array.isArray(data?.activities)) return;
+        const scheduled = data.activities
+          .filter((a: any) => a.status === 'scheduled')
+          .slice(0, 3);
+        setUpcomingActivities(scheduled);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [brand.features.activityPlanner, currentUser]);
 
   const loadChildren = useCallback(
     async (codesOverride?: string[]) => {
@@ -488,6 +520,9 @@ export default function ParentDashboardPage() {
       icon: BookOpen,
       pill: pendingHomeworkCount > 0 ? pendingHomeworkCount : undefined,
     },
+    ...(brand.features.activityPlanner
+      ? [{ id: 'activities', label: 'Activities & Gallery', icon: CalendarDays }]
+      : []),
     {
       id: 'fees',
       label: 'Fees & Receipts',
@@ -841,6 +876,7 @@ export default function ParentDashboardPage() {
               <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
                 {activeSection === 'overview' && 'Child Progress Overview'}
                 {activeSection === 'homework' && 'Assigned Homework & Tasks'}
+                {activeSection === 'activities' && 'Activities & Center Gallery'}
                 {activeSection === 'fees' && 'Fees & Payment History'}
                 {activeSection === 'certificates' && 'Certificates & Academic Report'}
                 {activeSection === 'children' && 'Linked Children & Guardian'}
@@ -1546,7 +1582,66 @@ export default function ParentDashboardPage() {
                       )}
                     </div>
                   </div>
+
+                  {brand.features.activityPlanner && upcomingActivities.length > 0 && (
+                    <div
+                      className="rounded-3xl border p-5 space-y-3 shadow-2xs"
+                      style={{
+                        backgroundColor: 'var(--fernly-surface)',
+                        borderColor: 'var(--fernly-border)',
+                      }}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <CalendarDays className="w-4 h-4" style={{ color: 'var(--fernly-accent-text)' }} />
+                          <h3 className="text-sm font-extrabold">Upcoming Center Activities</h3>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setActiveSection('activities')}
+                          className="text-xs font-bold cursor-pointer hover:underline"
+                          style={{ color: 'var(--fernly-accent-text)' }}
+                        >
+                          View Calendar &amp; Gallery
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                        {upcomingActivities.slice(0, 3).map((act) => (
+                          <button
+                            key={act.id}
+                            type="button"
+                            onClick={() => setActiveSection('activities')}
+                            className="rounded-2xl border p-3 text-left space-y-1 cursor-pointer hover:opacity-90"
+                            style={{
+                              backgroundColor: 'var(--fernly-canvas)',
+                              borderColor: 'var(--fernly-border)',
+                            }}
+                          >
+                            <p className="text-[10px] font-bold uppercase tracking-wider" style={{ color: 'var(--fernly-accent-text)' }}>
+                              {act.eventDate} &bull; {act.targetBatch}
+                            </p>
+                            <p className="text-xs font-bold truncate">{act.title}</p>
+                            {act.venue && (
+                              <p className="text-[11px] truncate" style={{ color: 'var(--fernly-text-muted)' }}>
+                                {act.venue}
+                              </p>
+                            )}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
+              )}
+
+              {/* SECTION: ACTIVITIES & CENTER GALLERY */}
+              {brand.features.activityPlanner && activeSection === 'activities' && (
+                <ActivitiesAndGalleryTab
+                  role="parent"
+                  childStudentIds={linkedStudents
+                    .flatMap((s) => [s.id, s.studentCode])
+                    .filter(Boolean) as string[]}
+                />
               )}
 
               {/* SECTION 2: HOMEWORK & TASKS */}

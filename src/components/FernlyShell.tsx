@@ -45,6 +45,7 @@ import {
   Copy,
   Video,
   PlayCircle,
+  Calendar,
   PanelLeftClose,
   PanelLeftOpen,
   Download,
@@ -1040,7 +1041,7 @@ export default function FernlyShell({
   };
 
   const navigateToTab = useCallback(
-    (tab: 'dashboard' | 'games' | 'speaking' | 'materials' | 'leaderboard' | 'profile' | 'faculty' | 'online-classes' | 'recorded-classes') => {
+    (tab: 'dashboard' | 'games' | 'speaking' | 'materials' | 'leaderboard' | 'profile' | 'faculty' | 'online-classes' | 'recorded-classes' | 'activities') => {
       setShellView('tab');
       setActiveTab(tab);
       setMobileMoreOpen(false);
@@ -1113,6 +1114,9 @@ export default function FernlyShell({
       ...(brand.features.recordedLectures
         ? [{ id: 'recorded-classes' as const, label: 'Recorded Classes', icon: PlayCircle }]
         : []),
+      ...(brand.features.activityPlanner
+        ? [{ id: 'activities' as const, label: 'Activities & Gallery', icon: Calendar }]
+        : []),
       ...(FEATURE_FLAGS.SPEAKING_LAB_ENABLED && brand.features.aiSpeakingCoach
         ? [{ id: 'speaking' as const, label: 'Speaking Lab', icon: Mic }]
         : []),
@@ -1131,6 +1135,7 @@ export default function FernlyShell({
       canViewSharedEslGames,
       brand.features.onlineClasses,
       brand.features.recordedLectures,
+      brand.features.activityPlanner,
       brand.features.aiSpeakingCoach,
     ]
   );
@@ -1155,6 +1160,9 @@ export default function FernlyShell({
         : []),
       ...(brand.features.recordedLectures
         ? [{ id: 'recorded-classes', label: 'Recorded Classes & Catch-Up', category: 'Videos', action: () => navigateToTab('recorded-classes') }]
+        : []),
+      ...(brand.features.activityPlanner
+        ? [{ id: 'activities', label: 'Activities & Center Gallery', category: 'Events', action: () => navigateToTab('activities') }]
         : []),
       { id: 'quizzes', label: 'Batch Quizzes & Mastery Tests', category: 'Quizzes', action: () => openShellView('quizzes') },
       ...(FEATURE_FLAGS.SPEAKING_LAB_ENABLED && brand.features.aiSpeakingCoach
@@ -1184,6 +1192,7 @@ export default function FernlyShell({
       canViewSharedEslGames,
       brand.features.onlineClasses,
       brand.features.recordedLectures,
+      brand.features.activityPlanner,
       brand.features.aiSpeakingCoach,
       navigateToTab,
       openShellView,

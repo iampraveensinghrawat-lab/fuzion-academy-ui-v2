@@ -141,6 +141,7 @@ interface EdgeAcademyFeatures {
   shared_pdf_library_enabled: boolean;
   pdf_uploader_enabled: boolean;
   html_game_uploader_enabled: boolean;
+  activity_planner_enabled: boolean;
 }
 
 type EdgeAcademyAccessResult =
@@ -348,6 +349,7 @@ async function fetchAcademyAccessEdge(lookup: {
       shared_pdf_library_enabled: flagRow.shared_pdf_library_enabled !== false,
       pdf_uploader_enabled: flagRow.pdf_uploader_enabled !== false,
       html_game_uploader_enabled: flagRow.html_game_uploader_enabled === true,
+      activity_planner_enabled: flagRow.activity_planner_enabled !== false,
     };
   }
 
@@ -1140,6 +1142,13 @@ export async function proxy(req: NextRequest) {
             access.features.parent_portal_enabled === false
           ) {
             disabledService = 'parent_portal';
+          } else if (
+            (pathname.startsWith('/api/activities') ||
+              (pathname.startsWith('/api/gallery') &&
+                !req.nextUrl.searchParams.has('publicSlug'))) &&
+            access.features.activity_planner_enabled === false
+          ) {
+            disabledService = 'activity_planner';
           }
 
           if (disabledService) {
@@ -1172,6 +1181,8 @@ export async function proxy(req: NextRequest) {
     tier = 'auth';
   } else if (
     pathname.startsWith('/api/admin/') ||
+    pathname.startsWith('/api/activities') ||
+    pathname.startsWith('/api/gallery') ||
     pathname.startsWith('/api/fees/') ||
     pathname.startsWith('/api/lectures') ||
     pathname.startsWith('/api/super-admin/') ||

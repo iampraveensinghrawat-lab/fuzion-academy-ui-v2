@@ -39,6 +39,7 @@ export interface TenantFeatures {
   sharedPdfLibrary: boolean;
   pdfUploader: boolean;
   htmlGameUploader: boolean;
+  activityPlanner: boolean;
 }
 
 export const DEFAULT_TENANT_FEATURES: TenantFeatures = {
@@ -55,6 +56,7 @@ export const DEFAULT_TENANT_FEATURES: TenantFeatures = {
   sharedPdfLibrary: true,
   pdfUploader: true,
   htmlGameUploader: false,
+  activityPlanner: true,
 };
 
 export type TenantSuspensionReason =
@@ -206,6 +208,7 @@ function mapFeatures(
     sharedPdfLibrary: rawFeatures?.shared_pdf_library_enabled !== false,
     pdfUploader: rawFeatures?.pdf_uploader_enabled !== false,
     htmlGameUploader: rawFeatures?.html_game_uploader_enabled === true,
+    activityPlanner: rawFeatures?.activity_planner_enabled !== false,
   };
 }
 

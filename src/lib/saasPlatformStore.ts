@@ -16,6 +16,7 @@ export interface PlanFeatureDefaults {
   shared_pdf_library_enabled: boolean;
   pdf_uploader_enabled: boolean;
   html_game_uploader_enabled: boolean;
+  activity_planner_enabled: boolean;
 }
 
 export interface SubscriptionPlanRecord {
@@ -85,6 +86,7 @@ export const DEFAULT_FEATURES: PlanFeatureDefaults = {
   shared_pdf_library_enabled: true,
   pdf_uploader_enabled: true,
   html_game_uploader_enabled: false,
+  activity_planner_enabled: true,
 };
 
 const PLANS_JSON_PATH = 'system/saas-plans.json';
@@ -138,6 +140,7 @@ function getSeedPlans(): SubscriptionPlanRecord[] {
         ai_crm_enabled: false,
         fee_collection_enabled: false,
         recorded_lectures_enabled: false,
+        activity_planner_enabled: false,
       },
       isActive: true,
       sortOrder: 2,
@@ -756,6 +759,7 @@ function mapFeatureFlagsRow(row: Record<string, unknown>): PlanFeatureDefaults {
     shared_pdf_library_enabled: row.shared_pdf_library_enabled !== false,
     pdf_uploader_enabled: row.pdf_uploader_enabled !== false,
     html_game_uploader_enabled: row.html_game_uploader_enabled === true,
+    activity_planner_enabled: row.activity_planner_enabled !== false,
   };
 }
 
@@ -826,7 +830,13 @@ export async function getAcademyFeatureFlags(
       const missingSharedPdf = !('shared_pdf_library_enabled' in row);
       const missingPdfUploader = !('pdf_uploader_enabled' in row);
       const missingHtmlGameUploader = !('html_game_uploader_enabled' in row);
-      if (missingSharedPdf || missingPdfUploader || missingHtmlGameUploader) {
+      const missingActivityPlanner = !('activity_planner_enabled' in row);
+      if (
+        missingSharedPdf ||
+        missingPdfUploader ||
+        missingHtmlGameUploader ||
+        missingActivityPlanner
+      ) {
         const jsonMap = await readFeatureFlagsJsonCached();
         const fallback = jsonMap ? jsonMap[cleanId] : undefined;
         if (missingSharedPdf && typeof fallback?.shared_pdf_library_enabled === 'boolean') {
@@ -840,6 +850,9 @@ export async function getAcademyFeatureFlags(
           typeof fallback?.html_game_uploader_enabled === 'boolean'
         ) {
           mapped.html_game_uploader_enabled = fallback.html_game_uploader_enabled;
+        }
+        if (missingActivityPlanner && typeof fallback?.activity_planner_enabled === 'boolean') {
+          mapped.activity_planner_enabled = fallback.activity_planner_enabled;
         }
       }
       cache.set(cleanId, { value: mapped, expiresAt: Date.now() + FEATURE_FLAGS_CACHE_TTL_MS });
@@ -939,10 +952,15 @@ export async function upsertAcademyFeatureFlags(
       typeof patch.html_game_uploader_enabled === 'boolean'
         ? patch.html_game_uploader_enabled
         : current.html_game_uploader_enabled,
+    activity_planner_enabled:
+      typeof patch.activity_planner_enabled === 'boolean'
+        ? patch.activity_planner_enabled
+        : current.activity_planner_enabled,
   };
 
   if (isSupabaseServerConfigured) {
     const optionalCols: Array<keyof PlanFeatureDefaults> = [
+      'activity_planner_enabled',
       'html_game_uploader_enabled',
       'pdf_uploader_enabled',
       'shared_pdf_library_enabled',

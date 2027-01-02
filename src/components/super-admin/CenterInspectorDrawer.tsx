@@ -71,6 +71,7 @@ const FEATURE_LABELS: Array<{ key: keyof PlanFeatureDefaults; label: string }> =
   { key: 'recorded_lectures_enabled', label: 'Recorded Lectures' },
   { key: 'shared_pdf_library_enabled', label: 'Shared 120+ PDFs' },
   { key: 'pdf_uploader_enabled', label: 'PDF Uploader' },
+  { key: 'activity_planner_enabled', label: 'Activity Planner & Gallery' },
 ];
 
 export default function CenterInspectorDrawer({

@@ -134,6 +134,7 @@ const DEFAULT_FEATURE_FLAGS: PlanFeatureDefaults = {
   shared_pdf_library_enabled: true,
   pdf_uploader_enabled: true,
   html_game_uploader_enabled: false,
+  activity_planner_enabled: true,
 };
 
 const MASTER_FEATURE_ITEMS: Array<{
@@ -205,6 +206,11 @@ const MASTER_FEATURE_ITEMS: Array<{
     key: 'pdf_uploader_enabled',
     title: 'PDF Uploader',
     desc: 'Allow teachers & admins to upload, watermark, batch-scope, and assign their own branded PDFs.',
+  },
+  {
+    key: 'activity_planner_enabled',
+    title: 'Activity Planner & Gallery',
+    desc: 'Enable date-wise event calendar, student registration, photo-gated closure & center photo gallery.',
   },
 ];
 

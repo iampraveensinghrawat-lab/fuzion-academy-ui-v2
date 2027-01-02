@@ -25,6 +25,7 @@ const FLAG_KEYS: Array<keyof PlanFeatureDefaults> = [
   'shared_pdf_library_enabled',
   'pdf_uploader_enabled',
   'html_game_uploader_enabled',
+  'activity_planner_enabled',
 ];
 
 export async function GET(

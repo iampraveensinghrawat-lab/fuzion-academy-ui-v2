@@ -470,6 +470,9 @@ export default function DashboardTab() {
     }
   });
   const [upcomingClasses, setUpcomingClasses] = useState<UpcomingOnlineClass[]>([]);
+  const [upcomingActivities, setUpcomingActivities] = useState<
+    Array<{ id: string; title: string; eventDate: string; activityType: string; status: string }>
+  >([]);
 
   const studentIdentityKey = currentUser?.studentCode || currentUser?.email || '';
 
@@ -710,6 +713,27 @@ export default function DashboardTab() {
       window.removeEventListener('focus', onFocus);
     };
   }, [canOpenOnlineClasses, currentUser]);
+
+  useEffect(() => {
+    if (!brand.features.activityPlanner || !currentUser || currentUser.role !== 'student') {
+      setUpcomingActivities([]);
+      return;
+    }
+    let active = true;
+    fetch(`/api/activities?t=${Date.now()}`, { cache: 'no-store', credentials: 'include' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!active || !Array.isArray(data?.activities)) return;
+        const scheduled = data.activities
+          .filter((a: any) => a.status === 'scheduled')
+          .slice(0, 3);
+        setUpcomingActivities(scheduled);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [brand.features.activityPlanner, currentUser]);
 
   const handleDismissFeeReminder = () => {
     if (!feeReminder) return;
@@ -1138,6 +1162,16 @@ export default function DashboardTab() {
       });
     }
 
+    for (const act of upcomingActivities.slice(0, 2)) {
+      items.push({
+        id: `up-act-${act.id}`,
+        time: act.eventDate || 'Event',
+        title: act.title,
+        dotColor: '#8b5cf6',
+        onClick: () => setActiveTab('activities'),
+      });
+    }
+
     if (items.length < 4) {
       for (const quiz of liveQuizzes.slice(0, 4 - items.length)) {
         items.push({
@@ -1152,7 +1186,7 @@ export default function DashboardTab() {
 
     return items.slice(0, 4);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [upcomingClasses, displayedHomeworks, liveQuizzes, setActiveTab]);
+  }, [upcomingClasses, displayedHomeworks, upcomingActivities, liveQuizzes, setActiveTab]);
 
   const pendingHomeworkCount = Math.max(0, displayedHomeworks.length - completedHomeworkCount);
 

@@ -46,6 +46,7 @@ const FALLBACK_FEATURES: PlanFeatureDefaults = {
   shared_pdf_library_enabled: true,
   pdf_uploader_enabled: true,
   html_game_uploader_enabled: false,
+  activity_planner_enabled: true,
 };
 
 interface TenantPortalClientProps {
@@ -87,6 +88,15 @@ export default function TenantPortalClient({
   const [loading, setLoading] = useState(!hasInitial);
   const [notFound, setNotFound] = useState(hasInitial && initialAcademy === null);
   const [upiCopied, setUpiCopied] = useState(false);
+  const [publicPromos, setPublicPromos] = useState<
+    Array<{ id: string; albumTitle: string; caption?: string | null; imageUrl: string; eventDate?: string }>
+  >([]);
+  const [lightboxPromo, setLightboxPromo] = useState<{
+    id: string;
+    albumTitle: string;
+    caption?: string | null;
+    imageUrl: string;
+  } | null>(null);
 
   useEffect(() => {
     if (!slug) return;
@@ -138,6 +148,26 @@ export default function TenantPortalClient({
       active = false;
     };
   }, [slug, hasInitial, initialAcademy?.slug]);
+
+  useEffect(() => {
+    if (!academy?.slug || features.activity_planner_enabled === false) {
+      setPublicPromos([]);
+      return;
+    }
+    let active = true;
+    fetch(`/api/gallery?publicSlug=${encodeURIComponent(academy.slug)}`, { cache: 'no-store' })
+      .then(async (res) => {
+        if (!active || !res.ok) return;
+        const data = await res.json().catch(() => null);
+        if (active && Array.isArray(data?.items)) {
+          setPublicPromos(data.items);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [academy?.slug, features.activity_planner_enabled]);
 
   useEffect(() => {
     if (!academy) return;
@@ -825,6 +855,47 @@ export default function TenantPortalClient({
             )}
           </div>
 
+          {/* Optional Public New Batches & Announcements Poster Strip */}
+          {publicPromos.length > 0 && (
+            <section className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm sm:text-base font-bold">
+                  New Batches &amp; Announcements
+                </h3>
+                <span className="text-[11px] font-semibold text-[#646D67] dark:text-[#9BA69F]">
+                  {publicPromos.length} {publicPromos.length === 1 ? 'poster' : 'posters'}
+                </span>
+              </div>
+              <div className="flex gap-3 overflow-x-auto pb-2 snap-x">
+                {publicPromos.map((promo) => (
+                  <button
+                    key={promo.id}
+                    type="button"
+                    onClick={() => setLightboxPromo(promo)}
+                    className="snap-start shrink-0 w-56 sm:w-64 rounded-2xl border border-[#E3E7E4] dark:border-[#243029] bg-white dark:bg-[#172019] overflow-hidden text-left shadow-2xs hover:shadow-md transition-shadow cursor-pointer"
+                  >
+                    <div className="aspect-[4/3] w-full bg-[#F3F5F4] dark:bg-black/20 overflow-hidden">
+                      <img
+                        src={promo.imageUrl}
+                        alt={promo.albumTitle}
+                        className="w-full h-full object-cover"
+                        loading="lazy"
+                      />
+                    </div>
+                    <div className="p-3 space-y-0.5">
+                      <p className="text-xs font-bold truncate">{promo.albumTitle}</p>
+                      {promo.caption && (
+                        <p className="text-[11px] text-[#646D67] dark:text-[#9BA69F] line-clamp-2">
+                          {promo.caption}
+                        </p>
+                      )}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
+
           {/* Optional Compact Center Fee Payment / UPI Card */}
           {academy.upiId && (
             <section className="rounded-3xl bg-white dark:bg-[#172019] border border-[#E3E7E4] dark:border-[#243029] p-5 flex flex-col sm:flex-row sm:items-center gap-4 shadow-2xs">
@@ -934,6 +1005,43 @@ export default function TenantPortalClient({
           </a>
         </div>
       </main>
+
+      {lightboxPromo && (
+        <div
+          className="fixed inset-0 z-[120] bg-black/80 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setLightboxPromo(null)}
+        >
+          <div
+            className="relative max-w-3xl w-full rounded-3xl overflow-hidden bg-white dark:bg-[#111714] border border-white/10 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-3 px-5 py-3.5 border-b border-[#E3E7E4] dark:border-[#243029]">
+              <div className="min-w-0">
+                <p className="text-sm font-bold truncate">{lightboxPromo.albumTitle}</p>
+                {lightboxPromo.caption && (
+                  <p className="text-xs text-[#646D67] dark:text-[#9BA69F] truncate">
+                    {lightboxPromo.caption}
+                  </p>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setLightboxPromo(null)}
+                className="px-3 py-1.5 rounded-full text-xs font-bold border border-[#E3E7E4] dark:border-[#243029] cursor-pointer hover:opacity-80"
+              >
+                Close
+              </button>
+            </div>
+            <div className="bg-black/90 flex items-center justify-center max-h-[75vh] overflow-hidden">
+              <img
+                src={lightboxPromo.imageUrl}
+                alt={lightboxPromo.albumTitle}
+                className="max-h-[75vh] w-auto object-contain"
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -53,6 +53,7 @@ import {
   Save,
   X,
   IndianRupee,
+  CalendarDays,
   AlertCircle,
   Layers,
   Briefcase,
@@ -87,8 +88,12 @@ const StaffRecordedLecturesTab = dynamic(
   () => import('@/components/lectures/StaffRecordedLecturesTab'),
   { ssr: false }
 );
+const ActivitiesAndGalleryTab = dynamic(
+  () => import('@/components/activities/ActivitiesAndGalleryTab'),
+  { ssr: false }
+);
 
-type AdminSection = 'overview' | 'teachers' | 'users' | 'lms' | 'fees' | 'expenses' | 'online-classes' | 'recorded-lectures' | 'notifications' | 'audit';
+type AdminSection = 'overview' | 'teachers' | 'users' | 'lms' | 'fees' | 'expenses' | 'online-classes' | 'recorded-lectures' | 'activities' | 'notifications' | 'audit';
 
 interface CloudNotifItem {
   id: string;
@@ -1082,6 +1087,9 @@ export default function AdminDashboardPage() {
     ...(brand.features.recordedLectures
       ? [{ id: 'recorded-lectures', label: 'Recorded Lectures', icon: PlayCircle }]
       : []),
+    ...(brand.features.activityPlanner
+      ? [{ id: 'activities', label: 'Activities & Gallery', icon: CalendarDays }]
+      : []),
     { id: 'crm', label: 'AI CRM & Leads', icon: Briefcase, pill: 'CRM' },
     {
       id: 'notifications',
@@ -1292,6 +1300,7 @@ export default function AdminDashboardPage() {
                 {activeTab === 'expenses' && 'Expense & Profit Tracker'}
                 {activeTab === 'online-classes' && 'Online Classes Master Control'}
                 {activeTab === 'recorded-lectures' && 'Recorded Lectures'}
+                {activeTab === 'activities' && 'Activities & Center Gallery'}
                 {activeTab === 'notifications' && 'Notifications & Announcements'}
                 {activeTab === 'audit' && 'Security & Audit Trail'}
               </h1>
@@ -2848,6 +2857,11 @@ export default function AdminDashboardPage() {
         {/* SECTION: RECORDED LECTURES LIBRARY */}
         {brand.features.recordedLectures && activeTab === 'recorded-lectures' && (
           <StaffRecordedLecturesTab batches={batches} />
+        )}
+
+        {/* SECTION: ACTIVITIES & CENTER GALLERY */}
+        {brand.features.activityPlanner && activeTab === 'activities' && (
+          <ActivitiesAndGalleryTab role="admin" />
         )}
 
         {/* SECTION: ONLINE FEE COLLECTION & AUTO-RECEIPTS */}
